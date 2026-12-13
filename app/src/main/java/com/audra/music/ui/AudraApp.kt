@@ -360,7 +360,8 @@ fun AudraApp(
                             onAddToQueueNext = { actionSheetTrack = it },
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
                             onSignInYouTube = { showYouTubeLogin = true },
-                            onOpenSettings = { showSettings = true }
+                            onOpenSettings = { showSettings = true },
+                            onOpenSearch = { activeTab = AudraTab.SEARCH }
                         )
 
                         AudraTab.EXPLORE -> ExploreScreen(

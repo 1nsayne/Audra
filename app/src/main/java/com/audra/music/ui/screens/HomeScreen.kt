@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +72,8 @@ fun HomeScreen(
     onAddToQueueNext: (Track) -> Unit,
     onRequestAudioPermission: () -> Unit,
     onSignInYouTube: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenSearch: () -> Unit = {}
 ) {
     val featuredCollection = uiState.collections.first()
     val jumpBackItems = uiState.collections.take(6)
@@ -133,6 +135,25 @@ fun HomeScreen(
 
                 val signedInAccount = uiState.settings.ytAccount.takeIf { uiState.settings.ytMusicSignedIn }
                 val avatarUrl = signedInAccount?.avatarUrl
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1A1A1E))
+                        .border(0.85.dp, AudraGlassBorder, CircleShape)
+                        .clickable(onClick = onOpenSearch)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        tint = AudraTextPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Box(
                     contentAlignment = Alignment.Center,
