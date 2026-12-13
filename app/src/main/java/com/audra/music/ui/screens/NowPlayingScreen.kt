@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -91,6 +92,7 @@ fun NowPlayingScreen(
     onCycleRepeat: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleDownload: () -> Unit,
+    onAddToPlaylist: () -> Unit = {},
     onToggleLyrics: () -> Unit,
     onRetryLyrics: () -> Unit,
     onOpenAudioEngine: () -> Unit,
@@ -294,6 +296,14 @@ fun NowPlayingScreen(
                                     )
                                 }
                             }
+                        }
+
+                        IconButton(onClick = onAddToPlaylist) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                contentDescription = "Add to playlist",
+                                tint = Color.White.copy(alpha = 0.82f)
+                            )
                         }
 
                         IconButton(onClick = onToggleFavorite) {

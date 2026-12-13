@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stream
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,6 +63,7 @@ fun ExploreScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
     onToggleDownload: (Track) -> Unit,
+    onTrackMore: (Track) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onSignInYouTube: () -> Unit,
     onMoodClick: (String) -> Unit
@@ -279,6 +281,17 @@ fun ExploreScreen(
                                         tint = if (track.isDownloaded) AudraAccentCyan else AudraTextSecondary
                                     )
                                 }
+                            }
+                            IconButton(
+                                onClick = { onTrackMore(track) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Track options",
+                                    tint = AudraTextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }

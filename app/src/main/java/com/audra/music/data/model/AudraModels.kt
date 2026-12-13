@@ -99,7 +99,8 @@ data class MusicCollection(
     val trackIds: List<String>,
     val year: Int = 2025,
     val description: String = "",
-    val ytBrowseId: String? = null
+    val ytBrowseId: String? = null,
+    val isCustomEditable: Boolean = false
 )
 
 enum class CollectionType(val label: String) {

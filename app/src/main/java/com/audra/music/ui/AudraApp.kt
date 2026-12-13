@@ -58,9 +58,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.audra.music.data.model.MusicCollection
+import com.audra.music.data.model.Track
 import com.audra.music.ui.components.FloatingMiniPlayer
 import com.audra.music.ui.screens.AudioEngineBottomSheet
 import com.audra.music.ui.screens.CollectionDetailScreen
+import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
+import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
 import com.audra.music.ui.screens.ExploreScreen
 import com.audra.music.ui.screens.HomeScreen
 import com.audra.music.ui.screens.LibraryScreen
@@ -69,6 +72,7 @@ import com.audra.music.ui.screens.OutputAndTimerSheet
 import com.audra.music.ui.screens.QueueBottomSheet
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
+import com.audra.music.ui.screens.TrackActionsAndPlaylistSheet
 import com.audra.music.ui.screens.YouTubeLoginScreen
 import com.audra.music.ui.state.AudraViewModel
 import com.audra.music.ui.theme.AudraAccentRose
@@ -100,10 +104,15 @@ fun AudraApp(
     var showSettings by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
 
-    // Modal Bottom Sheets
+    // Modal Bottom Sheets & Playlist Dialogs
     var showAudioEngineSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showOutputSheet by remember { mutableStateOf(false) }
+    var actionSheetTrack by remember { mutableStateOf<Track?>(null) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var initialTrackForNewPlaylist by remember { mutableStateOf<Track?>(null) }
+    var playlistToRename by remember { mutableStateOf<MusicCollection?>(null) }
+    var playlistToDelete by remember { mutableStateOf<MusicCollection?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -218,7 +227,11 @@ fun AudraApp(
                         onPlayCollection = { shuffle -> viewModel.playCollection(col, shuffle) },
                         onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
                         onToggleFavorite = viewModel::toggleFavorite,
-                        onAddToQueueNext = viewModel::addToQueueNext
+                        onAddToQueueNext = { actionSheetTrack = it },
+                        onRenamePlaylist = { playlistToRename = it },
+                        onDeletePlaylist = { playlistToDelete = it },
+                        onMoveTrack = viewModel::moveTrackInCustomPlaylist,
+                        onRemoveTrack = viewModel::removeTrackFromCustomPlaylist
                     )
                 }
 
@@ -231,7 +244,7 @@ fun AudraApp(
                             onOpenCollection = openCollectionAction,
                             onPlayCollection = { col, shuffle -> viewModel.playCollection(col, shuffle) },
                             onToggleFavorite = viewModel::toggleFavorite,
-                            onAddToQueueNext = viewModel::addToQueueNext,
+                            onAddToQueueNext = { actionSheetTrack = it },
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
                             onSignInYouTube = { showYouTubeLogin = true },
                             onOpenSettings = { showSettings = true }
@@ -243,6 +256,7 @@ fun AudraApp(
                             onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
                             onOpenCollection = openCollectionAction,
                             onToggleDownload = viewModel::toggleDownload,
+                            onTrackMore = { actionSheetTrack = it },
                             onRefreshExplore = viewModel::refreshExploreTracks,
                             onSignInYouTube = { showYouTubeLogin = true },
                             onMoodClick = { mood ->
@@ -259,7 +273,11 @@ fun AudraApp(
                             onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
                             onOpenCollection = openCollectionAction,
                             onToggleFavorite = viewModel::toggleFavorite,
-                            onAddToQueueNext = viewModel::addToQueueNext,
+                            onAddToQueueNext = { actionSheetTrack = it },
+                            onCreatePlaylist = {
+                                initialTrackForNewPlaylist = null
+                                showCreatePlaylistDialog = true
+                            },
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
                             onRescanLibrary = viewModel::rescanLocalLibrary
                         )
@@ -274,7 +292,7 @@ fun AudraApp(
                             onOpenCollection = openCollectionAction,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onToggleDownload = viewModel::toggleDownload,
-                            onAddToQueueNext = viewModel::addToQueueNext
+                            onAddToQueueNext = { actionSheetTrack = it }
                         )
                     }
                 }
@@ -343,6 +361,7 @@ fun AudraApp(
                     onCycleRepeat = viewModel::cycleRepeatMode,
                     onToggleFavorite = { viewModel.toggleFavorite(uiState.currentTrack.id) },
                     onToggleDownload = { viewModel.toggleDownloadById(uiState.currentTrack.id) },
+                    onAddToPlaylist = { actionSheetTrack = uiState.currentTrack },
                     onToggleLyrics = viewModel::toggleLyricsView,
                     onRetryLyrics = viewModel::retryFetchLyrics,
                     onOpenAudioEngine = { showAudioEngineSheet = true },
@@ -420,6 +439,70 @@ fun AudraApp(
                 onDismiss = { showOutputSheet = false },
                 onSelectOutput = viewModel::selectOutputDevice,
                 onSetSleepTimer = viewModel::setSleepTimer
+            )
+        }
+
+        // Track Actions & Add-to-Playlist Sheet
+        actionSheetTrack?.let { selectedTrack ->
+            val liveTrack = uiState.tracks.find { it.id == selectedTrack.id } ?: selectedTrack
+            TrackActionsAndPlaylistSheet(
+                track = liveTrack,
+                customPlaylists = uiState.customPlaylists,
+                onDismiss = { actionSheetTrack = null },
+                onPlayNext = { viewModel.addToQueueNext(liveTrack) },
+                onToggleFavorite = { viewModel.toggleFavorite(liveTrack.id) },
+                onToggleDownload = { viewModel.toggleDownload(liveTrack) },
+                onToggleInPlaylist = { plId -> viewModel.toggleTrackInCustomPlaylist(plId, liveTrack) },
+                onCreateNewPlaylistWithTrack = {
+                    initialTrackForNewPlaylist = liveTrack
+                    actionSheetTrack = null
+                    showCreatePlaylistDialog = true
+                }
+            )
+        }
+
+        // Create New Custom Playlist Dialog
+        if (showCreatePlaylistDialog) {
+            CreateOrRenamePlaylistDialog(
+                title = "New Playlist",
+                confirmLabel = "Create",
+                onDismiss = {
+                    showCreatePlaylistDialog = false
+                    initialTrackForNewPlaylist = null
+                },
+                onConfirm = { name, desc ->
+                    viewModel.createCustomPlaylist(name, desc, initialTrackForNewPlaylist)
+                    showCreatePlaylistDialog = false
+                    initialTrackForNewPlaylist = null
+                }
+            )
+        }
+
+        // Rename Custom Playlist Dialog
+        playlistToRename?.let { pl ->
+            CreateOrRenamePlaylistDialog(
+                title = "Edit Playlist",
+                confirmLabel = "Save",
+                initialName = pl.title,
+                initialDescription = pl.description,
+                onDismiss = { playlistToRename = null },
+                onConfirm = { newName, newDesc ->
+                    viewModel.renameCustomPlaylist(pl.id, newName, newDesc)
+                    playlistToRename = null
+                }
+            )
+        }
+
+        // Delete Custom Playlist Confirm Dialog
+        playlistToDelete?.let { pl ->
+            DeletePlaylistConfirmDialog(
+                playlistName = pl.title,
+                onDismiss = { playlistToDelete = null },
+                onConfirmDelete = {
+                    viewModel.deleteCustomPlaylist(pl.id)
+                    if (activeCollection?.id == pl.id) activeCollection = null
+                    playlistToDelete = null
+                }
             )
         }
     }

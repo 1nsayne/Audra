@@ -29,6 +29,7 @@ import com.audra.music.data.model.RepeatMode
 import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.Track
 import com.audra.music.data.model.YouTubeAccountInfo
+import com.audra.music.data.playlists.CustomPlaylistStore
 import com.audra.music.data.prefs.AudraPreferences
 import com.audra.music.data.remote.LrclibClient
 import com.audra.music.data.remote.YouTubeMusicClient
@@ -54,6 +55,7 @@ import kotlinx.coroutines.launch
 data class AudraUiState(
     val tracks: List<Track> = SampleCatalog.tracks,
     val collections: List<MusicCollection> = SampleCatalog.collections,
+    val customPlaylists: List<MusicCollection> = emptyList(),
     val artists: List<ArtistItem> = SampleCatalog.artists,
     val localFolders: List<Pair<String, Int>> = SampleCatalog.folders,
     val exploreTracks: List<Track> = emptyList(),
@@ -111,6 +113,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val ytMusicClient = YouTubeMusicClient()
     private val lrclibClient = LrclibClient(appContext)
     private val downloadManager = OfflineDownloadManager(appContext)
+    private val customPlaylistStore = CustomPlaylistStore(appContext)
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
 
@@ -187,6 +190,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         observeOutputDevices()
         observeLiveEngineTelemetry()
         observeDownloads()
+        observeCustomPlaylists()
         startPositionTicker()
     }
 
@@ -238,6 +242,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
             pushDspToBridge()
             downloadManager.loadSavedDownloads(currentFavoriteIds)
+            customPlaylistStore.load()
 
             if (checkAudioPermission()) {
                 scanLocalLibraryInternal(silent = true)
@@ -287,9 +292,21 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun observeCustomPlaylists() {
+        viewModelScope.launch {
+            customPlaylistStore.playlists.collectLatest { entities ->
+                _uiState.update { it.copy(customPlaylists = entities.map { pl -> pl.toMusicCollection() }) }
+                rebuildMergedLibrary()
+            }
+        }
+    }
+
     private fun rebuildMergedLibrary() {
         val downloads = downloadManager.downloadedTracks.value
         val downloadedById = downloads.associateBy { it.id }
+        val customEntities = customPlaylistStore.playlists.value
+        val customCollections = customEntities.map { it.toMusicCollection() }
+        val customTracks = customEntities.flatMap { it.tracks }
         val explore = _uiState.value.exploreTracks
         val hasRealLocal = cachedLocalTracks.isNotEmpty()
         val hasYtAccountData = cachedYtLikedTracks.isNotEmpty() || cachedYtPlaylists.isNotEmpty()
@@ -301,6 +318,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 addAll(cachedLocalTracks)
             }
             addAll(downloads)
+            if (customTracks.isNotEmpty()) {
+                addAll(customTracks.map { downloadedById[it.id] ?: it.copy(isFavorite = it.id in currentFavoriteIds) })
+            }
             if (cachedYtLikedTracks.isNotEmpty()) {
                 addAll(cachedYtLikedTracks.map { downloadedById[it.id] ?: it })
             }
@@ -316,6 +336,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }.distinctBy { it.id }
 
         val mergedCollections = buildList {
+            if (customCollections.isNotEmpty()) {
+                addAll(customCollections)
+            }
             if (hasRealLocal) {
                 addAll(cachedLocalCollections)
             }
@@ -357,7 +380,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-            if (!hasRealLocal && !hasYtAccountData) {
+            if (!hasRealLocal && !hasYtAccountData && customCollections.isEmpty()) {
                 addAll(SampleCatalog.collections)
             }
         }
@@ -367,9 +390,65 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 tracks = mergedTracks,
                 collections = mergedCollections.ifEmpty { SampleCatalog.collections },
+                customPlaylists = customCollections,
                 currentTrack = currentStillExists?.copy(lyrics = state.currentTrack.lyrics.ifEmpty { currentStillExists.lyrics })
                     ?: state.currentTrack
             )
+        }
+    }
+
+    // Custom Playlist CRUD & Reordering
+    fun createCustomPlaylist(name: String, description: String = "", initialTrack: Track? = null) {
+        viewModelScope.launch {
+            val created = customPlaylistStore.createPlaylist(name, description, initialTrack)
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = if (initialTrack != null)
+                        "Created \"${created.name}\" and added \"${initialTrack.title}\""
+                    else
+                        "Created playlist \"${created.name}\""
+                )
+            }
+        }
+    }
+
+    fun renameCustomPlaylist(playlistId: String, newName: String, newDescription: String) {
+        viewModelScope.launch {
+            customPlaylistStore.renamePlaylist(playlistId, newName, newDescription)
+            _uiState.update { it.copy(snackbarMessage = "Updated playlist \"$newName\"") }
+        }
+    }
+
+    fun deleteCustomPlaylist(playlistId: String) {
+        viewModelScope.launch {
+            val title = customPlaylistStore.playlists.value.find { it.id == playlistId }?.name ?: "Playlist"
+            customPlaylistStore.deletePlaylist(playlistId)
+            _uiState.update { it.copy(snackbarMessage = "Deleted \"$title\"") }
+        }
+    }
+
+    fun toggleTrackInCustomPlaylist(playlistId: String, track: Track) {
+        viewModelScope.launch {
+            val pl = customPlaylistStore.playlists.value.find { it.id == playlistId } ?: return@launch
+            if (pl.tracks.any { it.id == track.id }) {
+                customPlaylistStore.removeTrack(playlistId, track.id)
+                _uiState.update { it.copy(snackbarMessage = "Removed \"${track.title}\" from \"${pl.name}\"") }
+            } else {
+                customPlaylistStore.addTrack(playlistId, track)
+                _uiState.update { it.copy(snackbarMessage = "Added \"${track.title}\" to \"${pl.name}\"") }
+            }
+        }
+    }
+
+    fun removeTrackFromCustomPlaylist(playlistId: String, trackId: String) {
+        viewModelScope.launch {
+            customPlaylistStore.removeTrack(playlistId, trackId)
+        }
+    }
+
+    fun moveTrackInCustomPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            customPlaylistStore.moveTrack(playlistId, fromIndex, toIndex)
         }
     }
 

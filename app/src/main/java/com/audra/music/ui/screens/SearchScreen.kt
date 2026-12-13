@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -365,6 +366,17 @@ fun SearchScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                        }
+                        IconButton(
+                            onClick = { onAddToQueueNext(track) },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Track options",
+                                tint = AudraTextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }

@@ -115,6 +115,7 @@ fun LibraryScreenPreview() {
                 onOpenCollection = {},
                 onToggleFavorite = {},
                 onAddToQueueNext = {},
+                onCreatePlaylist = {},
                 onRequestAudioPermission = {},
                 onRescanLibrary = {}
             )

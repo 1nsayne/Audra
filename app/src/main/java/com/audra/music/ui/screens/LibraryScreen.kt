@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -68,6 +69,7 @@ fun LibraryScreen(
     onOpenCollection: (MusicCollection) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddToQueueNext: (Track) -> Unit,
+    onCreatePlaylist: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onRescanLibrary: () -> Unit
 ) {
@@ -307,6 +309,39 @@ fun LibraryScreen(
             }
 
             LibraryCategoryTab.PLAYLISTS -> {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(AudraAccentCyan.copy(alpha = 0.14f))
+                            .border(0.85.dp, AudraAccentCyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                            .clickable(onClick = onCreatePlaylist)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(AudraAccentCyan.copy(alpha = 0.22f))
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = AudraAccentCyan)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Create New Playlist", style = MaterialTheme.typography.titleMedium, color = AudraTextPrimary)
+                            Text(
+                                "Mix Local Hi-Res & YouTube Music tracks",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AudraTextSecondary
+                            )
+                        }
+                    }
+                }
+
                 val playlists = filteredCollections.filter { it.type != CollectionType.ALBUM }
                 items(playlists, key = { it.id }) { playlist ->
                     Row(
@@ -316,7 +351,11 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(AudraSurfaceElevated.copy(alpha = 0.85f))
-                            .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
+                            .border(
+                                0.75.dp,
+                                if (playlist.isCustomEditable) AudraAccentCyan.copy(alpha = 0.35f) else AudraGlassBorder,
+                                RoundedCornerShape(16.dp)
+                            )
                             .clickable { onOpenCollection(playlist) }
                             .padding(10.dp)
                     ) {
@@ -330,9 +369,17 @@ fun LibraryScreen(
                             Text(playlist.title, style = MaterialTheme.typography.titleMedium, color = AudraTextPrimary)
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                "${playlist.type.label} • ${playlist.trackIds.size} tracks • ${playlist.source.shortLabel}",
+                                if (playlist.isCustomEditable) playlist.subtitle
+                                else "${playlist.type.label} • ${playlist.trackIds.size} tracks • ${playlist.source.shortLabel}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AudraTextSecondary
+                            )
+                        }
+                        if (playlist.isCustomEditable) {
+                            Text(
+                                text = "CUSTOM",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AudraAccentCyan
                             )
                         }
                     }
