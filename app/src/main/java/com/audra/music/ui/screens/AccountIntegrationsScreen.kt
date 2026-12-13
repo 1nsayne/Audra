@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CloudQueue
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
@@ -70,12 +69,8 @@ fun AccountIntegrationsScreen(
     onSignInYouTube: () -> Unit,
     onSyncYouTube: () -> Unit,
     onSignOutYouTube: () -> Unit,
-    onConnectSpotify: () -> Unit,
-    onImportSpotifyLink: () -> Unit,
-    onSyncSpotify: () -> Unit,
-    onDisconnectSpotify: () -> Unit,
-    onConfigureDiscordRpc: () -> Unit,
-    onToggleDiscordRpc: (Boolean) -> Unit,
+    onOpenSpotifySettings: () -> Unit,
+    onOpenDiscordSettings: () -> Unit,
     onConfigureListenBrainz: () -> Unit,
     onToggleListenBrainz: (Boolean) -> Unit,
     onConfigureLastFm: () -> Unit,
@@ -234,7 +229,7 @@ fun AccountIntegrationsScreen(
             }
         }
 
-        // SPOTIFY Section (matches reference screenshot!)
+        // SPOTIFY Section (opens dedicated Spotify screen)
         item {
             Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 Text(
@@ -248,112 +243,37 @@ fun AccountIntegrationsScreen(
                     modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                 )
 
-                Column(
+                val spAcc = settings.spotifyAccount
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(SubCardBg)
+                        .clickable(onClick = onOpenSpotifySettings)
+                        .padding(horizontal = 16.dp, vertical = 15.dp)
                 ) {
-                    val spAcc = settings.spotifyAccount
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !settings.spotifyConnected, onClick = onConnectSpotify)
-                            .padding(horizontal = 16.dp, vertical = 15.dp)
-                    ) {
-                        SpotifyGlyphIcon(modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Spotify",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (settings.spotifyConnected && spAcc != null) {
-                                    if (spAcc.playlistCount > 0) "${spAcc.name} • ${spAcc.playlistCount} playlists" else spAcc.name
-                                } else {
-                                    "Tap to connect"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SubGray
-                            )
-                        }
-                        if (settings.spotifyConnected) {
-                            IconButton(
-                                onClick = onSyncSpotify,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Sync Spotify",
-                                    tint = SubGray,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onDisconnectSpotify,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                    contentDescription = "Disconnect Spotify",
-                                    tint = AudraAccentYtRed,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        } else {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = SubGray,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    SpotifyGlyphIcon(modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Spotify",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (settings.spotifyConnected && spAcc != null) spAcc.name else "Tap to connect",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SubGray
+                        )
                     }
-
-                    HorizontalDivider(
-                        color = SubDivider,
-                        thickness = 0.6.dp,
-                        modifier = Modifier.padding(start = 52.dp, end = 16.dp)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = SubGray,
+                        modifier = Modifier.size(20.dp)
                     )
-
-                    // Direct Import Public Spotify Playlist URL Row
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onImportSpotifyLink)
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Link,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Import playlist by link",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Paste any public Spotify playlist or album URL",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SubGray
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = SubGray,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
 
                 Text(
@@ -365,7 +285,7 @@ fun AccountIntegrationsScreen(
             }
         }
 
-        // RICH PRESENCE Section (Discord)
+        // RICH PRESENCE Section (opens dedicated Discord screen)
         item {
             Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 Text(
@@ -385,7 +305,7 @@ fun AccountIntegrationsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(SubCardBg)
-                        .clickable(onClick = onConfigureDiscordRpc)
+                        .clickable(onClick = onOpenDiscordSettings)
                         .padding(horizontal = 16.dp, vertical = 15.dp)
                 ) {
                     DiscordGlyphIcon(modifier = Modifier.size(24.dp))
@@ -403,19 +323,12 @@ fun AccountIntegrationsScreen(
                             color = SubGray
                         )
                     }
-                    if (settings.discordTokenConfigured) {
-                        AudraIosSwitch(
-                            checked = settings.discordRichPresence,
-                            onCheckedChange = onToggleDiscordRpc
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = SubGray,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = SubGray,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
 
                 Text(
@@ -585,7 +498,7 @@ fun AccountIntegrationsScreen(
 }
 
 @Composable
-private fun SpotifyGlyphIcon(modifier: Modifier = Modifier) {
+internal fun SpotifyGlyphIcon(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -610,7 +523,7 @@ private fun SpotifyGlyphIcon(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DiscordGlyphIcon(modifier: Modifier = Modifier) {
+internal fun DiscordGlyphIcon(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height

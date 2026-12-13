@@ -40,6 +40,8 @@ class SpotifyClient(
         private const val SPOTIFY_GREEN = 0xFF1DB954.toInt()
         private const val SPOTIFY_DARK = 0xFF0A2E1A.toInt()
         private const val SPOTIFY_ACCENT = 0xFF6EF3A5.toInt()
+        private const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
     }
 
     private val importedFile = File(context.filesDir, "spotify_imported_urls.json")
@@ -49,13 +51,20 @@ class SpotifyClient(
             val req = Request.Builder()
                 .url("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
                 .header("Cookie", "sp_dc=$spDc")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .header("User-Agent", DESKTOP_UA)
+                .header("Accept", "application/json")
+                .header("Referer", "https://open.spotify.com/")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "fetchAccessTokenFromSpDc HTTP ${resp.code}")
+                    return@use null
+                }
                 val body = resp.body?.string().orEmpty()
                 if (body.isBlank()) return@use null
-                JSONObject(body).optString("accessToken").takeIf { it.isNotBlank() }
+                val json = JSONObject(body)
+                if (json.optBoolean("isAnonymous", false)) return@use null
+                json.optString("accessToken").takeIf { it.isNotBlank() }
             }
         }.getOrNull()
     }
@@ -65,9 +74,16 @@ class SpotifyClient(
             val req = Request.Builder()
                 .url("https://api.spotify.com/v1/me")
                 .header("Authorization", "Bearer $accessToken")
+                .header("User-Agent", DESKTOP_UA)
+                .header("Accept", "application/json")
+                .header("Origin", "https://open.spotify.com")
+                .header("Referer", "https://open.spotify.com/")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "fetchProfile HTTP ${resp.code}")
+                    return@use null
+                }
                 val json = JSONObject(resp.body?.string().orEmpty())
                 val name = json.optString("display_name").ifBlank { json.optString("id", "Spotify User") }
                 val images = json.optJSONArray("images")
@@ -83,11 +99,18 @@ class SpotifyClient(
     suspend fun fetchUserPlaylists(accessToken: String): List<MusicCollection> = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
-                .url("https://api.spotify.com/v1/me/playlists?limit=40")
+                .url("https://api.spotify.com/v1/me/playlists?limit=50")
                 .header("Authorization", "Bearer $accessToken")
+                .header("User-Agent", DESKTOP_UA)
+                .header("Accept", "application/json")
+                .header("Origin", "https://open.spotify.com")
+                .header("Referer", "https://open.spotify.com/")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList()
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "fetchUserPlaylists HTTP ${resp.code}")
+                    return@use emptyList()
+                }
                 val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use emptyList()
                 buildList {
                     for (i in 0 until items.length()) {
@@ -132,6 +155,10 @@ class SpotifyClient(
                 val req = Request.Builder()
                     .url("https://api.spotify.com/v1/playlists/$playlistId/tracks?limit=60")
                     .header("Authorization", "Bearer $accessToken")
+                    .header("User-Agent", DESKTOP_UA)
+                    .header("Accept", "application/json")
+                    .header("Origin", "https://open.spotify.com")
+                    .header("Referer", "https://open.spotify.com/")
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use emptyList()

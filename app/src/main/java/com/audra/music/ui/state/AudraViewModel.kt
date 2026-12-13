@@ -287,7 +287,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         listenBrainzScrobbling = saved.listenBrainzEnabled,
                         listenBrainzUsername = saved.listenBrainzUsername,
                         discordRichPresence = saved.discordRpcEnabled,
-                        discordTokenConfigured = !saved.discordToken.isNullOrBlank()
+                        discordTokenConfigured = !saved.discordToken.isNullOrBlank(),
+                        discordLeadWithSong = saved.discordLeadWithSong,
+                        discordShowAudioQuality = saved.discordShowAudioQuality,
+                        discordShowTimestamps = saved.discordShowTimestamps
                     ),
                     audioEngine = state.audioEngine.copy(
                         bitPerfectEnabled = saved.bitPerfectEnabled,
@@ -305,6 +308,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
             pushDspToBridge()
             pushScrobbleCredentials()
+            discordRpc.updateOptions(
+                leadWithSong = saved.discordLeadWithSong,
+                showAudioQuality = saved.discordShowAudioQuality,
+                showTimestamps = saved.discordShowTimestamps
+            )
             discordRpc.configure(saved.discordRpcEnabled, saved.discordToken)
             downloadManager.loadSavedDownloads(currentFavoriteIds)
             customPlaylistStore.load()
@@ -751,15 +759,32 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun expireDomainCookies(vararg urls: String) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            for (url in urls) {
+                val raw = cm.getCookie(url).orEmpty()
+                raw.split(";").forEach { pair ->
+                    val name = pair.substringBefore("=").trim()
+                    if (name.isNotBlank()) {
+                        cm.setCookie(url, "$name=; Max-Age=0; path=/")
+                    }
+                }
+            }
+            cm.flush()
+        }
+    }
+
     fun disconnectSpotify() {
         savedSpotifySpDc = null
         savedSpotifyAccessToken = null
         cachedSpotifyPlaylists = emptyList()
         cachedSpotifyPlaylistTracksMap.clear()
-        runCatching {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-        }
+        expireDomainCookies(
+            "https://open.spotify.com",
+            "https://spotify.com",
+            "https://accounts.spotify.com"
+        )
         viewModelScope.launch {
             preferences.clearSpotifyAccount()
             _uiState.update {
@@ -864,10 +889,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         cachedYtPlaylists = emptyList()
         cachedYtPlaylistTracksMap.clear()
 
-        runCatching {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-        }
+        expireDomainCookies(
+            "https://music.youtube.com",
+            "https://www.youtube.com",
+            "https://youtube.com",
+            "https://accounts.google.com"
+        )
 
         viewModelScope.launch {
             preferences.clearYouTubeAccount()
@@ -1124,16 +1151,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connectDiscordRpc(token: String) {
-        savedDiscordToken = token.trim()
+        val clean = token.trim().trim('"')
         viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Verifying Discord session...") }
+            val username = discordRpc.fetchUsernameForToken(clean)
+            if (username == null) {
+                _uiState.update {
+                    it.copy(snackbarMessage = "Could not verify Discord token — please try signing in again")
+                }
+                return@launch
+            }
+            savedDiscordToken = clean
             preferences.saveDiscordRpc(true, savedDiscordToken)
             _uiState.update {
                 it.copy(
                     settings = it.settings.copy(
                         discordRichPresence = true,
-                        discordTokenConfigured = true
+                        discordTokenConfigured = true,
+                        discordRpcStatus = "Connected as $username"
                     ),
-                    snackbarMessage = "Connecting Discord Rich Presence..."
+                    snackbarMessage = "Connected Discord as $username"
                 )
             }
             discordRpc.configure(true, savedDiscordToken)
@@ -1168,6 +1205,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val st = _uiState.value
                 discordRpc.updatePlayback(st.currentTrack, st.isPlaying, st.positionSec)
             }
+        }
+    }
+
+    fun updateDiscordOptions(
+        leadWithSong: Boolean = _uiState.value.settings.discordLeadWithSong,
+        showAudioQuality: Boolean = _uiState.value.settings.discordShowAudioQuality,
+        showTimestamps: Boolean = _uiState.value.settings.discordShowTimestamps
+    ) {
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(
+                    discordLeadWithSong = leadWithSong,
+                    discordShowAudioQuality = showAudioQuality,
+                    discordShowTimestamps = showTimestamps
+                )
+            )
+        }
+        discordRpc.updateOptions(leadWithSong, showAudioQuality, showTimestamps)
+        viewModelScope.launch {
+            preferences.saveDiscordOptions(leadWithSong, showAudioQuality, showTimestamps)
         }
     }
 

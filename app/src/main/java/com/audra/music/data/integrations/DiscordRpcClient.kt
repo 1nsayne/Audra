@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -37,7 +38,7 @@ class DiscordRpcClient(
     private val _status = MutableStateFlow("Disconnected")
     val status: StateFlow<String> = _status.asStateFlow()
 
-    private var webSocket: WebSocket? = null
+    private var activeSocket: WebSocket? = null
     private var heartbeatJob: Job? = null
     private var lastSequence: Int? = null
     private var currentToken: String? = null
@@ -53,8 +54,31 @@ class DiscordRpcClient(
         val positionSec: Int
     )
 
+    /**
+     * Validates a Discord user token via GET /api/v10/users/@me and returns the user's
+     * display name or username if valid, or null if rejected.
+     */
+    suspend fun fetchUsernameForToken(token: String): String? = withContext(Dispatchers.IO) {
+        val clean = token.trim().trim('"')
+        if (clean.length < 20) return@withContext null
+        runCatching {
+            val req = Request.Builder()
+                .url("https://discord.com/api/v10/users/@me")
+                .header("Authorization", clean)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val json = JSONObject(resp.body?.string().orEmpty())
+                val globalName = json.optString("global_name").takeIf { it.isNotBlank() && it != "null" }
+                val username = json.optString("username").takeIf { it.isNotBlank() && it != "null" }
+                globalName ?: username
+            }
+        }.getOrNull()
+    }
+
     fun configure(enabled: Boolean, token: String?) {
-        val cleanToken = token?.trim()?.takeIf { it.isNotBlank() }
+        val cleanToken = token?.trim()?.trim('"')?.takeIf { it.isNotBlank() }
         val changed = this.enabled != enabled || this.currentToken != cleanToken
         this.enabled = enabled
         this.currentToken = cleanToken
@@ -63,7 +87,7 @@ class DiscordRpcClient(
             disconnect()
             return
         }
-        if (changed || webSocket == null) {
+        if (changed || activeSocket == null) {
             connect(cleanToken)
         }
     }
@@ -80,7 +104,7 @@ class DiscordRpcClient(
         val snapshot = PresenceSnapshot(track, isPlaying, positionSec)
         lastPresenceState.set(snapshot)
         if (!enabled || currentToken.isNullOrBlank()) return
-        if (webSocket == null) {
+        if (activeSocket == null) {
             connect(currentToken!!)
         } else {
             sendPresence(snapshot)
@@ -95,8 +119,8 @@ class DiscordRpcClient(
             .url("wss://gateway.discord.gg/?v=10&encoding=json")
             .build()
 
-        webSocket = httpClient.newWebSocket(req, object : WebSocketListener() {
-            override fun onMessage(ws: WebSocket, text: String) {
+        activeSocket = httpClient.newWebSocket(req, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
                 runCatching {
                     val payload = JSONObject(text)
                     val op = payload.optInt("op", -1)
@@ -108,14 +132,16 @@ class DiscordRpcClient(
                             val intervalMs = payload.optJSONObject("d")
                                 ?.optLong("heartbeat_interval", 41250L)
                                 ?: 41250L
-                            startHeartbeat(ws, intervalMs)
-                            sendIdentify(ws, token)
+                            startHeartbeat(webSocket, intervalMs)
+                            sendIdentify(webSocket, token)
                         }
                         0 -> { // DISPATCH
                             val eventName = payload.optString("t")
                             if (eventName == "READY") {
                                 val userObj = payload.optJSONObject("d")?.optJSONObject("user")
-                                val handle = userObj?.optString("username").orEmpty()
+                                val handle = userObj?.optString("global_name")
+                                    ?.takeIf { it.isNotBlank() && it != "null" }
+                                    ?: userObj?.optString("username").orEmpty()
                                 _status.value = if (handle.isNotBlank()) "Connected as $handle" else "Connected"
                                 lastPresenceState.get()?.let { sendPresence(it) }
                             }
@@ -133,21 +159,21 @@ class DiscordRpcClient(
                 }
             }
 
-            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 heartbeatJob?.cancel()
-                webSocket = null
+                activeSocket = null
                 _status.value = if (enabled) "Offline (will retry)" else "Disconnected"
             }
 
-            override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 heartbeatJob?.cancel()
-                webSocket = null
+                activeSocket = null
                 _status.value = if (code == 4004) "Invalid Discord token" else "Disconnected"
             }
         })
     }
 
-    private fun startHeartbeat(ws: WebSocket, intervalMs: Long) {
+    private fun startHeartbeat(webSocket: WebSocket, intervalMs: Long) {
         heartbeatJob?.cancel()
         heartbeatJob = scope.launch {
             delay((intervalMs * 0.25).toLong().coerceAtLeast(1000L))
@@ -156,13 +182,13 @@ class DiscordRpcClient(
                     put("op", 1)
                     put("d", lastSequence ?: JSONObject.NULL)
                 }
-                ws.send(hb.toString())
+                webSocket.send(hb.toString())
                 delay(intervalMs)
             }
         }
     }
 
-    private fun sendIdentify(ws: WebSocket, token: String) {
+    private fun sendIdentify(webSocket: WebSocket, token: String) {
         val identify = JSONObject().apply {
             put("op", 2)
             put(
@@ -181,11 +207,11 @@ class DiscordRpcClient(
                 }
             )
         }
-        ws.send(identify.toString())
+        webSocket.send(identify.toString())
     }
 
     private fun sendPresence(snapshot: PresenceSnapshot) {
-        val ws = webSocket ?: return
+        val ws = activeSocket ?: return
         val activities = JSONArray()
 
         if (snapshot.isPlaying) {
@@ -244,8 +270,8 @@ class DiscordRpcClient(
     fun disconnect(updateStatus: Boolean = true) {
         heartbeatJob?.cancel()
         heartbeatJob = null
-        runCatching { webSocket?.close(1000, "Audra disconnect") }
-        webSocket = null
+        runCatching { activeSocket?.close(1000, "Audra disconnect") }
+        activeSocket = null
         if (updateStatus) {
             _status.value = "Disconnected"
         }

@@ -65,7 +65,9 @@ import com.audra.music.ui.screens.AudioEngineBottomSheet
 import com.audra.music.ui.screens.CollectionDetailScreen
 import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
 import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
+import com.audra.music.ui.screens.DiscordLoginScreen
 import com.audra.music.ui.screens.DiscordRpcConnectDialog
+import com.audra.music.ui.screens.DiscordSettingsScreen
 import com.audra.music.ui.screens.ExploreScreen
 import com.audra.music.ui.screens.HomeScreen
 import com.audra.music.ui.screens.LastFmConnectDialog
@@ -79,6 +81,7 @@ import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
 import com.audra.music.ui.screens.SpotifyImportPlaylistDialog
 import com.audra.music.ui.screens.SpotifyLoginScreen
+import com.audra.music.ui.screens.SpotifySettingsScreen
 import com.audra.music.ui.screens.TrackActionsAndPlaylistSheet
 import com.audra.music.ui.screens.YouTubeLoginScreen
 import com.audra.music.ui.state.AudraViewModel
@@ -110,9 +113,12 @@ fun AudraApp(
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAccountIntegrations by remember { mutableStateOf(false) }
+    var showDiscordSettings by remember { mutableStateOf(false) }
+    var showSpotifySettings by remember { mutableStateOf(false) }
     var showListenTogether by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
     var showSpotifyLogin by remember { mutableStateOf(false) }
+    var showDiscordLogin by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
 
     // Modal Bottom Sheets & Playlist Dialogs
@@ -161,11 +167,18 @@ fun AudraApp(
     }
 
     // System back button hierarchy
-    BackHandler(enabled = showSpotifyLogin || showYouTubeLogin || uiState.isNowPlayingExpanded || showListenTogether || showAccountIntegrations || showSettings || activeCollection != null) {
+    BackHandler(
+        enabled = showDiscordLogin || showSpotifyLogin || showYouTubeLogin ||
+            uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
+            showListenTogether || showAccountIntegrations || showSettings || activeCollection != null
+    ) {
         when {
+            showDiscordLogin -> showDiscordLogin = false
             showSpotifyLogin -> showSpotifyLogin = false
             showYouTubeLogin -> showYouTubeLogin = false
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
+            showDiscordSettings -> showDiscordSettings = false
+            showSpotifySettings -> showSpotifySettings = false
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
             showSettings -> showSettings = false
@@ -217,6 +230,39 @@ fun AudraApp(
 
             // Primary Screen Content
             when {
+                showDiscordSettings -> {
+                    DiscordSettingsScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showDiscordSettings = false },
+                        onSignInDiscord = { showDiscordLogin = true },
+                        onEnterToken = { showDiscordRpcDialog = true },
+                        onDisconnectDiscord = viewModel::disconnectDiscordRpc,
+                        onToggleEnabled = viewModel::toggleDiscordRpcEnabled,
+                        onToggleLeadWithSong = { viewModel.updateDiscordOptions(leadWithSong = it) },
+                        onToggleShowQuality = { viewModel.updateDiscordOptions(showAudioQuality = it) },
+                        onToggleShowTimestamps = { viewModel.updateDiscordOptions(showTimestamps = it) }
+                    )
+                }
+
+                showSpotifySettings -> {
+                    SpotifySettingsScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showSpotifySettings = false },
+                        onSignInSpotify = { showSpotifyLogin = true },
+                        onImportLink = { showSpotifyImportDialog = true },
+                        onSyncSpotify = viewModel::syncSpotifyLibrary,
+                        onDisconnectSpotify = viewModel::disconnectSpotify,
+                        onOpenPlaylist = { col ->
+                            showSpotifySettings = false
+                            showAccountIntegrations = false
+                            showSettings = false
+                            openCollectionAction(col)
+                        }
+                    )
+                }
+
                 showListenTogether -> {
                     ListenTogetherScreen(
                         state = uiState.listenTogether,
@@ -237,12 +283,8 @@ fun AudraApp(
                         onSignInYouTube = { showYouTubeLogin = true },
                         onSyncYouTube = viewModel::syncYouTubeLibrary,
                         onSignOutYouTube = viewModel::signOutYouTubeMusic,
-                        onConnectSpotify = { showSpotifyLogin = true },
-                        onImportSpotifyLink = { showSpotifyImportDialog = true },
-                        onSyncSpotify = viewModel::syncSpotifyLibrary,
-                        onDisconnectSpotify = viewModel::disconnectSpotify,
-                        onConfigureDiscordRpc = { showDiscordRpcDialog = true },
-                        onToggleDiscordRpc = viewModel::toggleDiscordRpcEnabled,
+                        onOpenSpotifySettings = { showSpotifySettings = true },
+                        onOpenDiscordSettings = { showDiscordSettings = true },
                         onConfigureListenBrainz = { showListenBrainzDialog = true },
                         onToggleListenBrainz = viewModel::toggleListenBrainzEnabled,
                         onConfigureLastFm = { showLastFmDialog = true },
@@ -387,6 +429,8 @@ fun AudraApp(
                     onSelectTab = { tab ->
                         activeTab = tab
                         activeCollection = null
+                        showDiscordSettings = false
+                        showSpotifySettings = false
                         showListenTogether = false
                         showAccountIntegrations = false
                         showSettings = false
@@ -458,6 +502,25 @@ fun AudraApp(
                         showSpotifyImportDialog = true
                     },
                     onDismiss = { showSpotifyLogin = false }
+                )
+            }
+
+            // Full-Screen Discord Sign-In WebView
+            AnimatedVisibility(
+                visible = showDiscordLogin,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
+            ) {
+                DiscordLoginScreen(
+                    onTokenCaptured = { token ->
+                        showDiscordLogin = false
+                        viewModel.connectDiscordRpc(token)
+                    },
+                    onEnterTokenInstead = {
+                        showDiscordLogin = false
+                        showDiscordRpcDialog = true
+                    },
+                    onDismiss = { showDiscordLogin = false }
                 )
             }
 
