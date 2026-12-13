@@ -10,6 +10,7 @@ import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.Track
+import com.audra.music.data.remote.AudraNewPipeDownloader
 import com.audra.music.data.remote.ResolvedAudioStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,7 +116,7 @@ class OfflineDownloadManager(
         val downloadedOk = runCatching {
             val req = Request.Builder()
                 .url(resolved.streamUrl)
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
+                .header("User-Agent", AudraNewPipeDownloader.DEFAULT_USER_AGENT)
                 .build()
 
             httpClient.newCall(req).execute().use { resp ->
