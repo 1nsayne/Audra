@@ -1,5 +1,6 @@
 package com.audra.music.data.remote
 
+import android.util.Log
 import androidx.compose.ui.graphics.Color
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.ArtworkStyle
@@ -15,7 +16,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 data class ResolvedAudioStream(
@@ -28,10 +36,17 @@ data class ResolvedAudioStream(
 
 class YouTubeMusicClient(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(18, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 ) {
+    companion object {
+        private const val TAG = "AudraYTMusic"
+        private val newPipeInitialized = AtomicBoolean(false)
+    }
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private val paletteSeeds = listOf(
@@ -42,6 +57,16 @@ class YouTubeMusicClient(
         Triple(Color(0xFFFF6B4A), Color(0xFF6D1B4D), Color(0xFFFFD166))
     )
 
+    private fun ensureNewPipeInitialized() {
+        if (newPipeInitialized.compareAndSet(false, true)) {
+            NewPipe.init(
+                AudraNewPipeDownloader(httpClient),
+                Localization.DEFAULT,
+                ContentCountry.DEFAULT
+            )
+        }
+    }
+
     suspend fun searchSongs(query: String, limit: Int = 18): List<Track> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext emptyList()
@@ -50,7 +75,6 @@ class YouTubeMusicClient(
             val payload = JSONObject().apply {
                 put("context", webRemixContext())
                 put("query", trimmed)
-                // InnerTube filter params for YouTube Music "Songs"
                 put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D")
             }
 
@@ -70,11 +94,14 @@ class YouTubeMusicClient(
                 if (body.isBlank()) return@use emptyList()
                 parseSearchSongsResponse(JSONObject(body), limit)
             }
-        }.getOrElse { emptyList() }
+        }.getOrElse { e ->
+            Log.w(TAG, "Search failed for '$query'", e)
+            emptyList()
+        }
     }
 
     suspend fun fetchTrendingExplore(): List<Track> = withContext(Dispatchers.IO) {
-        val queries = listOf("top hits 2026 official audio", "chill synthwave lo-fi hi-res")
+        val queries = listOf("top hits 2026 official audio", "chill synthwave lo-fi")
         val combined = mutableListOf<Track>()
         for (q in queries) {
             combined.addAll(searchSongs(q, limit = 8))
@@ -82,119 +109,96 @@ class YouTubeMusicClient(
         combined.distinctBy { it.youtubeVideoId ?: it.id }.take(14)
     }
 
+    /**
+     * Resolves a verified, deciphered YouTube audio stream via NewPipeExtractor v0.27.1
+     * (handles signature deciphering, n-parameter transforms, and client fallback automatically).
+     */
     suspend fun resolveAudioStream(videoId: String): ResolvedAudioStream? = withContext(Dispatchers.IO) {
-        val clients = listOf(
-            PlayerClientSpec(
-                clientName = "ANDROID_VR",
-                clientVersion = "1.60.19",
-                clientHeaderId = "28",
-                userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-                extraFields = mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "osName" to "Android", "osVersion" to "12L")
-            ),
-            PlayerClientSpec(
-                clientName = "IOS",
-                clientVersion = "20.10.4",
-                clientHeaderId = "5",
-                userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-                extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82")
-            ),
-            PlayerClientSpec(
-                clientName = "ANDROID_MUSIC",
-                clientVersion = "7.29.52",
-                clientHeaderId = "21",
-                userAgent = "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 14) gzip",
-                extraFields = mapOf("osName" to "Android", "osVersion" to "14", "androidSdkVersion" to 34)
-            )
-        )
+        ensureNewPipeInitialized()
 
-        for (spec in clients) {
-            val resolved = tryResolveWithClient(videoId, spec)
-            if (resolved != null) return@withContext resolved
-        }
-        null
-    }
+        runCatching {
+            val url = "https://www.youtube.com/watch?v=$videoId"
+            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+            val durationSec = info.duration.toInt().coerceAtLeast(0)
 
-    private fun tryResolveWithClient(videoId: String, spec: PlayerClientSpec): ResolvedAudioStream? {
-        return runCatching {
-            val clientObj = JSONObject().apply {
-                put("clientName", spec.clientName)
-                put("clientVersion", spec.clientVersion)
-                put("hl", "en")
-                put("gl", "US")
-                spec.extraFields.forEach { (k, v) -> put(k, v) }
-            }
-
-            val payload = JSONObject().apply {
-                put("context", JSONObject().put("client", clientObj))
-                put("videoId", videoId)
-                put("contentCheckOk", true)
-                put("racyCheckOk", true)
-            }
-
-            val req = Request.Builder()
-                .url("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false")
-                .header("User-Agent", spec.userAgent)
-                .header("X-YouTube-Client-Name", spec.clientHeaderId)
-                .header("X-YouTube-Client-Version", spec.clientVersion)
-                .post(payload.toString().toRequestBody(jsonMediaType))
-                .build()
-
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) return@use null
-
-                val root = JSONObject(body)
-                val streamingData = root.optJSONObject("streamingData") ?: return@use null
-                val adaptive = streamingData.optJSONArray("adaptiveFormats") ?: return@use null
-                val videoLengthSec = root.optJSONObject("videoDetails")
-                    ?.optString("lengthSeconds")
-                    ?.toIntOrNull() ?: 0
-
-                val audioFormats = mutableListOf<JSONObject>()
-                for (i in 0 until adaptive.length()) {
-                    val fmt = adaptive.optJSONObject(i) ?: continue
-                    val mime = fmt.optString("mimeType")
-                    val directUrl = fmt.optString("url")
-                    if (mime.startsWith("audio/") && directUrl.isNotBlank()) {
-                        audioFormats.add(fmt)
+            val progressiveAudio = info.audioStreams
+                .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && !it.content.isNullOrBlank() }
+                .sortedWith(
+                    compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
+                        val mime = it.format?.mimeType?.lowercase().orEmpty()
+                        val codecBoost = if (mime.contains("mp4") || mime.contains("m4a")) 25 else if (mime.contains("opus") || mime.contains("webm")) 20 else 0
+                        it.averageBitrate + codecBoost
                     }
-                }
-                if (audioFormats.isEmpty()) return@use null
+                )
 
-                // Prefer highest-bitrate Opus/WebM, falling back to highest-bitrate M4A/AAC
-                val best = audioFormats.maxByOrNull { fmt ->
-                    val mime = fmt.optString("mimeType").lowercase()
-                    val bitrate = fmt.optInt("averageBitrate", fmt.optInt("bitrate", 0))
-                    val opusBonus = if (mime.contains("opus") || mime.contains("webm")) 40_000 else 0
-                    bitrate + opusBonus
-                } ?: return@use null
+            // Pick the first stream whose URL verifies HTTP 200/206 on YouTube CDN
+            val chosen = progressiveAudio.firstOrNull { stream ->
+                verifyStreamReachable(stream.content)
+            } ?: progressiveAudio.firstOrNull()
 
-                val url = best.optString("url")
-                val mime = best.optString("mimeType").substringBefore(";")
-                val bitrateBps = best.optInt("averageBitrate", best.optInt("bitrate", 160_000))
-                val sampleRate = best.optString("audioSampleRate").toIntOrNull() ?: 48000
-                val isOpus = mime.contains("webm", ignoreCase = true) || best.optString("mimeType").contains("opus", ignoreCase = true)
+            if (chosen != null) {
+                val mime = chosen.format?.mimeType ?: "audio/mp4"
+                val isOpus = mime.contains("webm", ignoreCase = true) ||
+                    chosen.codec.orEmpty().contains("opus", ignoreCase = true)
                 val codec = if (isOpus) "OPUS" else "AAC"
                 val ext = if (isOpus) "webm" else "m4a"
-                val kbps = (bitrateBps / 1000).coerceAtLeast(64)
+                val kbps = chosen.averageBitrate.takeIf { it > 0 } ?: 128
 
-                ResolvedAudioStream(
-                    streamUrl = url,
+                Log.i(TAG, "Resolved $videoId -> $codec ${kbps}kbps ($mime)")
+                return@runCatching ResolvedAudioStream(
+                    streamUrl = chosen.content,
                     mimeType = mime,
                     fileExtension = ext,
                     formatInfo = AudioFormatInfo(
                         codec = codec,
                         bitDepth = null,
-                        sampleRateHz = sampleRate,
+                        sampleRateHz = if (isOpus) 48000 else 44100,
                         bitrateKbps = kbps,
                         qualityTier = if (isOpus || kbps >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
                         bitPerfectEligible = false
                     ),
-                    durationSec = videoLengthSec
+                    durationSec = durationSec
                 )
             }
-        }.getOrNull()
+
+            // Fallback to HLS audio manifest if progressive streams are unavailable
+            val hlsUrl = info.hlsUrl
+            if (!hlsUrl.isNullOrBlank()) {
+                Log.i(TAG, "Resolved $videoId via HLS manifest fallback")
+                return@runCatching ResolvedAudioStream(
+                    streamUrl = hlsUrl,
+                    mimeType = "application/x-mpegURL",
+                    fileExtension = "m4a",
+                    formatInfo = AudioFormatInfo(
+                        codec = "AAC HLS",
+                        bitDepth = null,
+                        sampleRateHz = 44100,
+                        bitrateKbps = 128,
+                        qualityTier = QualityTier.STANDARD,
+                        bitPerfectEligible = false
+                    ),
+                    durationSec = durationSec
+                )
+            }
+
+            null
+        }.getOrElse { e ->
+            Log.e(TAG, "NewPipeExtractor failed for $videoId", e)
+            null
+        }
+    }
+
+    private fun verifyStreamReachable(streamUrl: String): Boolean {
+        return runCatching {
+            val req = Request.Builder()
+                .url(streamUrl)
+                .header("User-Agent", AudraNewPipeDownloader.DEFAULT_USER_AGENT)
+                .header("Range", "bytes=0-1023")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                resp.code == 200 || resp.code == 206
+            }
+        }.getOrDefault(false)
     }
 
     private fun parseSearchSongsResponse(root: JSONObject, limit: Int): List<Track> {
@@ -313,7 +317,6 @@ class YouTubeMusicClient(
         if (thumbs.length() == 0) return null
         val url = thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
         if (url.isBlank()) return null
-        // Upgrade Google thumbnail size parameter to sharp 544x544 square artwork
         return url.replace(Regex("""=w\d+-h\d+"""), "=w544-h544")
     }
 
@@ -364,13 +367,5 @@ class YouTubeMusicClient(
             put("hl", "en")
             put("gl", "US")
         }
-    )
-
-    private data class PlayerClientSpec(
-        val clientName: String,
-        val clientVersion: String,
-        val clientHeaderId: String,
-        val userAgent: String,
-        val extraFields: Map<String, Any>
     )
 }

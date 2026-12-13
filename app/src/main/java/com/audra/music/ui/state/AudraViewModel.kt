@@ -157,6 +157,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             }
             _uiState.update { it.copy(repeatMode = mapped) }
         }
+
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            _uiState.update {
+                it.copy(
+                    isPlaying = false,
+                    isResolvingStream = false,
+                    snackbarMessage = "Playback error (${error.errorCodeName}) — try another track"
+                )
+            }
+        }
     }
 
     init {

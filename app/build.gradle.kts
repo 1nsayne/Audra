@@ -36,6 +36,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -65,13 +66,17 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
 
-    // Phase 2: Media3 Audio Engine, Coil Album Art, Dynamic Palette & DataStore
+    // Phase 2 & 3: Media3 Audio Engine, NewPipeExtractor, Coil Album Art, Palette & DataStore
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
+    implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.common)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
+    implementation(libs.newpipe.extractor)
     implementation(libs.androidx.palette.ktx)
     implementation(libs.androidx.datastore.preferences)
 
