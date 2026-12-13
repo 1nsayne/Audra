@@ -8,6 +8,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
@@ -33,9 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.audra.music.data.remote.YouTubeAuthHelper
+import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraAccentYtRed
 import com.audra.music.ui.theme.AudraObsidian
 import com.audra.music.ui.theme.AudraSurface
@@ -79,14 +85,39 @@ fun YouTubeLoginScreen(
             Spacer(modifier = Modifier.width(6.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Sign in to YouTube Music",
+                    text = "Sign in with Google",
                     style = MaterialTheme.typography.titleMedium,
                     color = AudraTextPrimary
                 )
                 Text(
-                    text = "Sync your Liked Songs, Playlists & Recommendations",
+                    text = "Connect YouTube Music to Audra",
                     style = MaterialTheme.typography.bodySmall,
                     color = AudraTextSecondary
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(AudraAccentCyan.copy(alpha = 0.16f))
+                    .clickable {
+                        val cm = CookieManager.getInstance()
+                        cm.flush()
+                        val merged = YouTubeAuthHelper.mergeCookies(
+                            cm.getCookie("https://youtube.com"),
+                            cm.getCookie("https://www.youtube.com"),
+                            cm.getCookie("https://music.youtube.com")
+                        )
+                        if (YouTubeAuthHelper.isValidAuthCookie(merged)) {
+                            captured = true
+                            onLoginSuccess(merged)
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "Done",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = AudraAccentCyan
                 )
             }
         }
@@ -126,11 +157,12 @@ fun YouTubeLoginScreen(
                     webViewClient = object : WebViewClient() {
                         private fun checkAuthCookies(currentUrl: String?) {
                             if (captured || currentUrl.isNullOrBlank()) return
-                            if (currentUrl.startsWith("https://music.youtube.com")) {
+                            if (currentUrl.contains("music.youtube.com") || currentUrl.contains("m.youtube.com") || currentUrl.contains("www.youtube.com")) {
                                 cookieManager.flush()
                                 val ytMusicCookies = cookieManager.getCookie("https://music.youtube.com")
                                 val ytCookies = cookieManager.getCookie("https://www.youtube.com")
-                                val merged = YouTubeAuthHelper.mergeCookies(ytCookies, ytMusicCookies)
+                                val baseCookies = cookieManager.getCookie("https://youtube.com")
+                                val merged = YouTubeAuthHelper.mergeCookies(baseCookies, ytCookies, ytMusicCookies)
                                 if (YouTubeAuthHelper.isValidAuthCookie(merged)) {
                                     captured = true
                                     onLoginSuccess(merged)

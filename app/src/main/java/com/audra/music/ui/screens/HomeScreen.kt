@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.audra.music.R
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
@@ -49,6 +52,7 @@ import com.audra.music.ui.components.QualityBadge
 import com.audra.music.ui.components.SourcePill
 import com.audra.music.ui.components.TrackRow
 import com.audra.music.ui.state.AudraUiState
+import com.audra.music.ui.theme.AudraAccentYtRed
 import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
@@ -64,6 +68,7 @@ fun HomeScreen(
     onToggleFavorite: (String) -> Unit,
     onAddToQueueNext: (Track) -> Unit,
     onRequestAudioPermission: () -> Unit,
+    onSignInYouTube: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val featuredCollection = uiState.collections.first()
@@ -101,10 +106,29 @@ fun HomeScreen(
                         color = AudraTextPrimary
                     )
                     Text(
-                        text = "Listen Now",
+                        text = uiState.settings.ytAccount?.let { "Welcome, ${it.name}" } ?: "Listen Now",
                         style = MaterialTheme.typography.bodySmall,
-                        color = AudraTextSecondary
+                        color = AudraTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                if (uiState.settings.ytMusicSignedIn && uiState.settings.ytAccount != null) {
+                    val avatarUrl = uiState.settings.ytAccount.avatarUrl
+                    if (!avatarUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = "Account",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, AudraAccentYtRed.copy(alpha = 0.65f), CircleShape)
+                                .clickable(onClick = onOpenSettings)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                 }
 
                 IconButton(onClick = onOpenSettings) {
@@ -113,6 +137,91 @@ fun HomeScreen(
                         contentDescription = "Settings",
                         tint = AudraTextPrimary
                     )
+                }
+            }
+        }
+
+        // Sign in with Google card when no YouTube Music account is connected
+        if (!uiState.settings.ytMusicSignedIn) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF1A1D2B),
+                                    Color(0xFF221628),
+                                    Color(0xFF171A24)
+                                )
+                            )
+                        )
+                        .border(0.85.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.10f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = AudraTextPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "No Connected Account",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AudraTextPrimary
+                            )
+                            Text(
+                                text = "Sign in with Google to sync your YouTube Music playlists, Liked Songs & recommendations.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AudraTextSecondary
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Color.White)
+                            .clickable(onClick = onSignInYouTube)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF4285F4))
+                        ) {
+                            Text(
+                                text = "G",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color.White
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Sign in with Google",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFF111318)
+                        )
+                    }
                 }
             }
         }

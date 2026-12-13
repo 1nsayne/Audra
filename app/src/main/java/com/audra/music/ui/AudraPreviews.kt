@@ -36,6 +36,7 @@ fun HomeScreenPreview() {
                 onToggleFavorite = {},
                 onAddToQueueNext = {},
                 onRequestAudioPermission = {},
+                onSignInYouTube = {},
                 onOpenSettings = {}
             )
         }

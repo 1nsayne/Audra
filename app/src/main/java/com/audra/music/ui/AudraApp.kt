@@ -233,6 +233,7 @@ fun AudraApp(
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToQueueNext = viewModel::addToQueueNext,
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
+                            onSignInYouTube = { showYouTubeLogin = true },
                             onOpenSettings = { showSettings = true }
                         )
 
