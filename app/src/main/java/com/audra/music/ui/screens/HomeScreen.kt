@@ -139,31 +139,29 @@ fun HomeScreen(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1A1A1E))
-                        .border(0.85.dp, AudraGlassBorder, CircleShape)
                         .clickable(onClick = onOpenSearch)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
                         tint = AudraTextPrimary,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF1A1A1E))
                         .border(
-                            width = 1.dp,
-                            color = if (!avatarUrl.isNullOrBlank()) Color.White.copy(alpha = 0.24f) else AudraGlassBorder,
+                            width = 0.85.dp,
+                            color = if (!avatarUrl.isNullOrBlank()) Color.White.copy(alpha = 0.22f) else AudraGlassBorder,
                             shape = CircleShape
                         )
                         .clickable(onClick = onOpenSettings)
@@ -180,7 +178,7 @@ fun HomeScreen(
                         signedInAccount != null && signedInAccount.name.isNotBlank() -> {
                             Text(
                                 text = signedInAccount.name.take(1).uppercase(),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = AudraTextPrimary
                             )
                         }
@@ -189,7 +187,7 @@ fun HomeScreen(
                                 imageVector = Icons.Rounded.Person,
                                 contentDescription = "Settings & Profile",
                                 tint = AudraTextPrimary,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }

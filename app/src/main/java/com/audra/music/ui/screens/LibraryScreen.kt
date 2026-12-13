@@ -139,17 +139,15 @@ fun LibraryScreen(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1A1A1E))
-                        .border(0.85.dp, AudraGlassBorder, CircleShape)
                         .clickable(onClick = onOpenSearch)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
                         tint = AudraTextPrimary,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
