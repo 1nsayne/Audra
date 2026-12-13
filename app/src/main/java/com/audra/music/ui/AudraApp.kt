@@ -191,7 +191,6 @@ fun AudraApp(
                             onPlayCollection = { col, shuffle -> viewModel.playCollection(col, shuffle) },
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToQueueNext = viewModel::addToQueueNext,
-                            onOpenAudioEngine = { showAudioEngineSheet = true },
                             onOpenSettings = { showSettings = true }
                         )
 

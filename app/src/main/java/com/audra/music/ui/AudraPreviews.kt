@@ -35,7 +35,6 @@ fun HomeScreenPreview() {
                 onPlayCollection = { _, _ -> },
                 onToggleFavorite = {},
                 onAddToQueueNext = {},
-                onOpenAudioEngine = {},
                 onOpenSettings = {}
             )
         }

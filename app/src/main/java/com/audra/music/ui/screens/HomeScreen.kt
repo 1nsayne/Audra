@@ -20,14 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +49,6 @@ import com.audra.music.ui.components.QualityBadge
 import com.audra.music.ui.components.SourcePill
 import com.audra.music.ui.components.TrackRow
 import com.audra.music.ui.state.AudraUiState
-import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
@@ -67,7 +63,6 @@ fun HomeScreen(
     onPlayCollection: (MusicCollection, Boolean) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddToQueueNext: (Track) -> Unit,
-    onOpenAudioEngine: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val featuredCollection = uiState.collections.first()
@@ -110,32 +105,6 @@ fun HomeScreen(
                         color = AudraTextSecondary
                     )
                 }
-
-                // Live Output / Bit-Perfect Pill
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(AudraAccentCyan.copy(alpha = 0.14f))
-                        .border(0.75.dp, AudraAccentCyan.copy(alpha = 0.45f), CircleShape)
-                        .clickable(onClick = onOpenAudioEngine)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (uiState.audioEngine.bitPerfectEnabled) Icons.Rounded.Usb else Icons.Rounded.GraphicEq,
-                        contentDescription = "Audio Engine",
-                        tint = AudraAccentCyan,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (uiState.audioEngine.bitPerfectEnabled) "BIT-PERFECT" else uiState.audioEngine.activePreset.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AudraAccentCyan
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
 
                 IconButton(onClick = onOpenSettings) {
                     Icon(
