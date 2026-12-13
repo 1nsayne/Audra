@@ -1,0 +1,415 @@
+package com.audra.music.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.audra.music.data.model.MusicCollection
+import com.audra.music.ui.components.FloatingMiniPlayer
+import com.audra.music.ui.screens.AudioEngineBottomSheet
+import com.audra.music.ui.screens.CollectionDetailScreen
+import com.audra.music.ui.screens.ExploreScreen
+import com.audra.music.ui.screens.HomeScreen
+import com.audra.music.ui.screens.LibraryScreen
+import com.audra.music.ui.screens.NowPlayingScreen
+import com.audra.music.ui.screens.OutputAndTimerSheet
+import com.audra.music.ui.screens.QueueBottomSheet
+import com.audra.music.ui.screens.SearchScreen
+import com.audra.music.ui.screens.SettingsScreen
+import com.audra.music.ui.state.AudraViewModel
+import com.audra.music.ui.theme.AudraAccentRose
+import com.audra.music.ui.theme.AudraAccentViolet
+import com.audra.music.ui.theme.AudraDynamicPalette
+import com.audra.music.ui.theme.AudraGlassBorder
+import com.audra.music.ui.theme.AudraObsidian
+import com.audra.music.ui.theme.AudraPitchBlack
+import com.audra.music.ui.theme.AudraSurfaceElevated
+import com.audra.music.ui.theme.AudraTextPrimary
+import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.AudraTheme
+
+private enum class AudraTab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Rounded.Home),
+    EXPLORE("Explore", Icons.Rounded.Explore),
+    LIBRARY("Library", Icons.Rounded.LibraryMusic),
+    SEARCH("Search", Icons.Rounded.Search)
+}
+
+@Composable
+fun AudraApp(
+    viewModel: AudraViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    var activeTab by remember { mutableStateOf(AudraTab.HOME) }
+    var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+
+    // Modal Bottom Sheets
+    var showAudioEngineSheet by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var showOutputSheet by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.dismissSnackbar()
+        }
+    }
+
+    // System back button hierarchy
+    BackHandler(enabled = uiState.isNowPlayingExpanded || showSettings || activeCollection != null) {
+        when {
+            uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
+            showSettings -> showSettings = false
+            activeCollection != null -> activeCollection = null
+        }
+    }
+
+    // Dynamic Artwork-Driven Palette
+    val animatedPrimary by animateColorAsState(
+        targetValue = if (uiState.settings.dynamicArtworkTheme) uiState.currentTrack.artwork.primaryColor else AudraAccentRose,
+        animationSpec = tween(600),
+        label = "themePrimary"
+    )
+    val animatedSecondary by animateColorAsState(
+        targetValue = if (uiState.settings.dynamicArtworkTheme) uiState.currentTrack.artwork.secondaryColor else AudraAccentViolet,
+        animationSpec = tween(600),
+        label = "themeSecondary"
+    )
+
+    val palette = AudraDynamicPalette(
+        primaryGlow = animatedPrimary,
+        secondaryGlow = animatedSecondary,
+        deepTint = animatedSecondary.copy(alpha = 0.28f),
+        amoledPureBlack = uiState.settings.amoledPureBlack
+    )
+
+    AudraTheme(dynamicPalette = palette) {
+        val baseBg = if (uiState.settings.amoledPureBlack) AudraPitchBlack else AudraObsidian
+        // Space reserved at bottom of scrolling lists for Floating MiniPlayer + Glass Bottom Bar
+        val bottomListInset = 186.dp
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            animatedSecondary.copy(alpha = if (uiState.settings.amoledPureBlack) 0.14f else 0.28f),
+                            baseBg,
+                            baseBg
+                        )
+                    )
+                )
+        ) {
+            // Primary Screen Content
+            when {
+                showSettings -> {
+                    SettingsScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showSettings = false },
+                        onOpenAudioEngine = { showAudioEngineSheet = true },
+                        onUpdateSettings = viewModel::updateSettings
+                    )
+                }
+
+                activeCollection != null -> {
+                    val col = activeCollection!!
+                    CollectionDetailScreen(
+                        collection = col,
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { activeCollection = null },
+                        onPlayCollection = { shuffle -> viewModel.playCollection(col, shuffle) },
+                        onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onAddToQueueNext = viewModel::addToQueueNext
+                    )
+                }
+
+                else -> {
+                    when (activeTab) {
+                        AudraTab.HOME -> HomeScreen(
+                            uiState = uiState,
+                            bottomContentPadding = bottomListInset,
+                            onPlayTrack = { track -> viewModel.playTrack(track) },
+                            onOpenCollection = { activeCollection = it },
+                            onPlayCollection = { col, shuffle -> viewModel.playCollection(col, shuffle) },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToQueueNext = viewModel::addToQueueNext,
+                            onOpenAudioEngine = { showAudioEngineSheet = true },
+                            onOpenSettings = { showSettings = true }
+                        )
+
+                        AudraTab.EXPLORE -> ExploreScreen(
+                            uiState = uiState,
+                            bottomContentPadding = bottomListInset,
+                            onPlayTrack = { track -> viewModel.playTrack(track) },
+                            onOpenCollection = { activeCollection = it },
+                            onToggleDownload = viewModel::toggleDownload,
+                            onMoodClick = { mood ->
+                                viewModel.setSearchQuery(mood.substringBefore(" "))
+                                activeTab = AudraTab.SEARCH
+                            }
+                        )
+
+                        AudraTab.LIBRARY -> LibraryScreen(
+                            uiState = uiState,
+                            bottomContentPadding = bottomListInset,
+                            onSelectSourceFilter = viewModel::setLibrarySourceFilter,
+                            onSelectCategoryTab = viewModel::setLibraryCategoryTab,
+                            onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
+                            onOpenCollection = { activeCollection = it },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToQueueNext = viewModel::addToQueueNext
+                        )
+
+                        AudraTab.SEARCH -> SearchScreen(
+                            uiState = uiState,
+                            bottomContentPadding = bottomListInset,
+                            onQueryChange = viewModel::setSearchQuery,
+                            onSourceFilterChange = viewModel::setSearchFilterSource,
+                            onClearRecent = viewModel::clearRecentSearches,
+                            onPlayTrack = { track -> viewModel.playTrack(track) },
+                            onOpenCollection = { activeCollection = it },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToQueueNext = viewModel::addToQueueNext
+                        )
+                    }
+                }
+            }
+
+            // Floating Mini-Player + Floating Glass Navigation Bar Dock
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                baseBg.copy(alpha = 0.85f),
+                                baseBg.copy(alpha = 0.98f)
+                            )
+                        )
+                    )
+                    .navigationBarsPadding()
+                    .padding(bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FloatingMiniPlayer(
+                    track = uiState.currentTrack,
+                    isPlaying = uiState.isPlaying,
+                    progress = uiState.progress,
+                    bitPerfectActive = uiState.audioEngine.bitPerfectEnabled,
+                    onExpand = { viewModel.setNowPlayingExpanded(true) },
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onNext = viewModel::skipNext
+                )
+
+                AudraGlassBottomNav(
+                    activeTab = activeTab,
+                    accentColor = animatedPrimary,
+                    onSelectTab = { tab ->
+                        activeTab = tab
+                        activeCollection = null
+                        showSettings = false
+                    }
+                )
+            }
+
+            // Full-Screen Expandable Now Playing Sheet
+            AnimatedVisibility(
+                visible = uiState.isNowPlayingExpanded,
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                ) + fadeIn(tween(220)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = tween(260)
+                ) + fadeOut(tween(180))
+            ) {
+                NowPlayingScreen(
+                    uiState = uiState,
+                    onCollapse = { viewModel.setNowPlayingExpanded(false) },
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSeek = viewModel::seekTo,
+                    onSeekSeconds = viewModel::seekToSeconds,
+                    onNext = viewModel::skipNext,
+                    onPrevious = viewModel::skipPrevious,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeatMode,
+                    onToggleFavorite = { viewModel.toggleFavorite(uiState.currentTrack.id) },
+                    onToggleDownload = { viewModel.toggleDownload(uiState.currentTrack.id) },
+                    onToggleLyrics = viewModel::toggleLyricsView,
+                    onOpenAudioEngine = { showAudioEngineSheet = true },
+                    onOpenQueue = { showQueueSheet = true },
+                    onOpenOutput = { showOutputSheet = true }
+                )
+            }
+
+            // Toast / Snackbar Feedback
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp, start = 20.dp, end = 20.dp)
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = AudraSurfaceElevated,
+                    contentColor = AudraTextPrimary,
+                    shape = RoundedCornerShape(14.dp)
+                )
+            }
+        }
+
+        // Audiophile Audio Engine & 10-Band EQ Modal Sheet
+        if (showAudioEngineSheet) {
+            AudioEngineBottomSheet(
+                track = uiState.currentTrack,
+                engine = uiState.audioEngine,
+                onDismiss = { showAudioEngineSheet = false },
+                onToggleBitPerfect = viewModel::toggleBitPerfect,
+                onToggleEq = viewModel::toggleEqEnabled,
+                onSelectPreset = viewModel::selectEqPreset,
+                onUpdateBand = viewModel::updateEqBand,
+                onUpdatePreamp = viewModel::updatePreamp,
+                onToggleLimiter = viewModel::togglePeakLimiter,
+                onToggleLoudness = viewModel::toggleLoudnessNormalization,
+                onToggleGapless = viewModel::toggleGapless,
+                onToggleAutomix = viewModel::toggleAutomix,
+                onCrossfadeChange = viewModel::setCrossfadeSeconds
+            )
+        }
+
+        // Up Next & History Queue Sheet
+        if (showQueueSheet) {
+            QueueBottomSheet(
+                uiState = uiState,
+                onDismiss = { showQueueSheet = false },
+                onPlayTrack = { track -> viewModel.playTrack(track) },
+                onRemoveFromQueue = viewModel::removeFromQueue
+            )
+        }
+
+        // Output Route & Sleep Timer Sheet
+        if (showOutputSheet) {
+            OutputAndTimerSheet(
+                activeRoute = uiState.audioEngine.outputRoute,
+                sleepTimerMinutes = uiState.settings.sleepTimerMinutes,
+                onDismiss = { showOutputSheet = false },
+                onSelectOutput = viewModel::selectOutputRoute,
+                onSetSleepTimer = viewModel::setSleepTimer
+            )
+        }
+    }
+}
+
+@Composable
+private fun AudraGlassBottomNav(
+    activeTab: AudraTab,
+    accentColor: Color,
+    onSelectTab: (AudraTab) -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(64.dp)
+            .shadow(18.dp, RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xFF131622).copy(alpha = 0.94f))
+            .border(0.8.dp, AudraGlassBorder, RoundedCornerShape(24.dp))
+            .padding(horizontal = 8.dp)
+    ) {
+        AudraTab.entries.forEach { tab ->
+            val selected = tab == activeTab
+            val interactionSource = remember { MutableInteractionSource() }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (selected) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onSelectTab(tab) }
+                    )
+                    .padding(vertical = 8.dp)
+            ) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = tab.label,
+                    tint = if (selected) accentColor else AudraTextSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) Color.White else AudraTextSecondary
+                )
+            }
+        }
+    }
+}

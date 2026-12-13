@@ -1,0 +1,50 @@
+package com.audra.music.ui.theme
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+
+@Immutable
+data class AudraDynamicPalette(
+    val primaryGlow: Color = AudraAccentRose,
+    val secondaryGlow: Color = AudraAccentViolet,
+    val deepTint: Color = Color(0xFF1A1124),
+    val amoledPureBlack: Boolean = false
+)
+
+val LocalAudraPalette = staticCompositionLocalOf { AudraDynamicPalette() }
+
+@Composable
+fun AudraTheme(
+    dynamicPalette: AudraDynamicPalette = AudraDynamicPalette(),
+    content: @Composable () -> Unit
+) {
+    val bg = if (dynamicPalette.amoledPureBlack) AudraPitchBlack else AudraObsidian
+    val colorScheme = darkColorScheme(
+        primary = dynamicPalette.primaryGlow,
+        onPrimary = Color.White,
+        secondary = dynamicPalette.secondaryGlow,
+        onSecondary = Color.White,
+        tertiary = AudraAccentCyan,
+        background = bg,
+        onBackground = AudraTextPrimary,
+        surface = AudraSurface,
+        onSurface = AudraTextPrimary,
+        surfaceVariant = AudraSurfaceElevated,
+        onSurfaceVariant = AudraTextSecondary,
+        outline = AudraGlassBorder,
+        outlineVariant = AudraGlassBorderSubtle
+    )
+
+    CompositionLocalProvider(LocalAudraPalette provides dynamicPalette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = AudraTypography,
+            content = content
+        )
+    }
+}
