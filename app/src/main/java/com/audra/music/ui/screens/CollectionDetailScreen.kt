@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,8 +61,9 @@ fun CollectionDetailScreen(
     onToggleFavorite: (String) -> Unit,
     onAddToQueueNext: (Track) -> Unit
 ) {
-    val tracks = collection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
-    val primary = collection.artwork.primaryColor
+    val liveCollection = uiState.collections.find { it.id == collection.id } ?: collection
+    val tracks = liveCollection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
+    val primary = liveCollection.artwork.primaryColor
 
     Box(
         modifier = Modifier
@@ -196,18 +198,31 @@ fun CollectionDetailScreen(
             item { Spacer(modifier = Modifier.height(8.dp)) }
 
             // Tracklist
-            itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
-                TrackRow(
-                    track = track,
-                    isActive = uiState.currentTrack.id == track.id,
-                    isPlaying = uiState.isPlaying,
-                    showQualityBadge = uiState.settings.showBitrateBadges,
-                    trackIndex = index + 1,
-                    onClick = { onPlayTrack(track, tracks) },
-                    onFavoriteClick = { onToggleFavorite(track.id) },
-                    onMoreClick = { onAddToQueueNext(track) },
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
+            if (uiState.isLoadingCollection && tracks.isEmpty()) {
+                item {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp)
+                    ) {
+                        CircularProgressIndicator(color = primary, strokeWidth = 2.5.dp)
+                    }
+                }
+            } else {
+                itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
+                    TrackRow(
+                        track = track,
+                        isActive = uiState.currentTrack.id == track.id,
+                        isPlaying = uiState.isPlaying,
+                        showQualityBadge = uiState.settings.showBitrateBadges,
+                        trackIndex = index + 1,
+                        onClick = { onPlayTrack(track, tracks) },
+                        onFavoriteClick = { onToggleFavorite(track.id) },
+                        onMoreClick = { onAddToQueueNext(track) },
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
+                }
             }
         }
     }

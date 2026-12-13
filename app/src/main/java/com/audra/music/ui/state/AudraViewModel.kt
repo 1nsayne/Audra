@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.webkit.CookieManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,7 @@ import com.audra.music.data.local.LocalMusicRepository
 import com.audra.music.data.model.ArtistItem
 import com.audra.music.data.model.AudioEngineState
 import com.audra.music.data.model.AudioSource
+import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
@@ -26,6 +28,7 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.RepeatMode
 import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.Track
+import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.prefs.AudraPreferences
 import com.audra.music.data.remote.LrclibClient
 import com.audra.music.data.remote.YouTubeMusicClient
@@ -36,6 +39,8 @@ import com.audra.music.player.AudraEngineBridge
 import com.audra.music.player.AudraPlaybackService
 import com.audra.music.player.DspConfig
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +83,10 @@ data class AudraUiState(
     val isScanningLocal: Boolean = false,
     val isDeviceLibraryLoaded: Boolean = false,
     val localTrackCount: Int = 0,
+    val isSyncingYtAccount: Boolean = false,
+    val isLoadingCollection: Boolean = false,
+    val ytLikedCount: Int = 0,
+    val ytPlaylistCount: Int = 0,
     val snackbarMessage: String? = null
 ) {
     val progress: Float
@@ -113,6 +122,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var currentFavoriteIds: Set<String> = emptySet()
     private var cachedLocalTracks: List<Track> = emptyList()
     private var cachedLocalCollections: List<MusicCollection> = emptyList()
+    private var cachedYtLikedTracks: List<Track> = emptyList()
+    private var cachedYtPlaylists: List<MusicCollection> = emptyList()
+    private var cachedYtPlaylistTracksMap: MutableMap<String, List<Track>> = mutableMapOf()
 
     private val _uiState = MutableStateFlow(
         AudraUiState(hasAudioPermission = checkAudioPermission())
@@ -176,7 +188,6 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         observeLiveEngineTelemetry()
         observeDownloads()
         startPositionTicker()
-        refreshExploreTracks()
     }
 
     private fun checkAudioPermission(): Boolean {
@@ -193,12 +204,23 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             val saved = preferences.stateFlow.first()
             currentFavoriteIds = saved.favoriteIds
 
+            val restoredAccount = if (!saved.ytCookie.isNullOrBlank()) {
+                ytMusicClient.authCookie = saved.ytCookie
+                YouTubeAccountInfo(
+                    name = saved.ytAccountName ?: "YouTube Music",
+                    email = saved.ytAccountEmail.orEmpty(),
+                    avatarUrl = saved.ytAccountAvatarUrl
+                )
+            } else null
+
             _uiState.update { state ->
                 state.copy(
                     settings = state.settings.copy(
                         amoledPureBlack = saved.amoledPureBlack,
                         dynamicArtworkTheme = saved.dynamicArtworkTheme,
-                        showBitrateBadges = saved.showBitrateBadges
+                        showBitrateBadges = saved.showBitrateBadges,
+                        ytMusicSignedIn = restoredAccount != null,
+                        ytAccount = restoredAccount
                     ),
                     audioEngine = state.audioEngine.copy(
                         bitPerfectEnabled = saved.bitPerfectEnabled,
@@ -221,6 +243,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 scanLocalLibraryInternal(silent = true)
             } else {
                 rebuildMergedLibrary()
+            }
+
+            if (restoredAccount != null) {
+                syncYouTubeLibraryInternal(silent = true)
+            } else {
+                refreshExploreTracks()
             }
         }
     }
@@ -261,17 +289,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun rebuildMergedLibrary() {
         val downloads = downloadManager.downloadedTracks.value
+        val downloadedById = downloads.associateBy { it.id }
         val explore = _uiState.value.exploreTracks
         val hasRealLocal = cachedLocalTracks.isNotEmpty()
+        val hasYtAccountData = cachedYtLikedTracks.isNotEmpty() || cachedYtPlaylists.isNotEmpty()
+
+        val allPlaylistTracks = cachedYtPlaylistTracksMap.values.flatten()
 
         val mergedTracks = buildList {
             if (hasRealLocal) {
                 addAll(cachedLocalTracks)
             }
             addAll(downloads)
+            if (cachedYtLikedTracks.isNotEmpty()) {
+                addAll(cachedYtLikedTracks.map { downloadedById[it.id] ?: it })
+            }
+            if (allPlaylistTracks.isNotEmpty()) {
+                addAll(allPlaylistTracks.map { downloadedById[it.id] ?: it })
+            }
             if (explore.isNotEmpty()) {
-                val existingIds = map { it.id }.toSet()
-                addAll(explore.filterNot { it.id in existingIds })
+                addAll(explore.map { downloadedById[it.id] ?: it })
             }
             if (isEmpty()) {
                 addAll(SampleCatalog.tracks)
@@ -282,13 +319,37 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             if (hasRealLocal) {
                 addAll(cachedLocalCollections)
             }
+            if (cachedYtLikedTracks.isNotEmpty()) {
+                add(
+                    MusicCollection(
+                        id = "yt_liked_songs",
+                        title = "YT Music Liked Songs",
+                        subtitle = "${cachedYtLikedTracks.size} synced liked songs",
+                        type = CollectionType.PLAYLIST,
+                        source = AudioSource.YOUTUBE_MUSIC,
+                        artwork = cachedYtLikedTracks.first().artwork,
+                        trackIds = cachedYtLikedTracks.map { it.id },
+                        description = "Synced live from your YouTube Music account."
+                    )
+                )
+            }
+            if (cachedYtPlaylists.isNotEmpty()) {
+                addAll(
+                    cachedYtPlaylists.map { pl ->
+                        val loadedTracks = pl.ytBrowseId?.let { cachedYtPlaylistTracksMap[it] }
+                        if (!loadedTracks.isNullOrEmpty()) {
+                            pl.copy(trackIds = loadedTracks.map { it.id })
+                        } else pl
+                    }
+                )
+            }
             if (downloads.isNotEmpty()) {
                 add(
                     MusicCollection(
                         id = "pl_offline_downloads",
                         title = "Offline Downloads",
                         subtitle = "${downloads.size} cached YouTube Music tracks",
-                        type = com.audra.music.data.model.CollectionType.PLAYLIST,
+                        type = CollectionType.PLAYLIST,
                         source = AudioSource.DOWNLOADED,
                         artwork = downloads.first().artwork,
                         trackIds = downloads.map { it.id },
@@ -296,7 +357,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-            if (!hasRealLocal) {
+            if (!hasRealLocal && !hasYtAccountData) {
                 addAll(SampleCatalog.collections)
             }
         }
@@ -309,6 +370,119 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 currentTrack = currentStillExists?.copy(lyrics = state.currentTrack.lyrics.ifEmpty { currentStillExists.lyrics })
                     ?: state.currentTrack
             )
+        }
+    }
+
+    fun onYouTubeLoginSuccess(cookie: String) {
+        ytMusicClient.authCookie = cookie
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingYtAccount = true) }
+            val profile = ytMusicClient.fetchAccountInfo(cookie)
+                ?: YouTubeAccountInfo(name = "YouTube Music Account", email = "Signed in")
+
+            preferences.saveYouTubeAccount(
+                cookie = cookie,
+                name = profile.name,
+                email = profile.email,
+                avatarUrl = profile.avatarUrl
+            )
+
+            _uiState.update { state ->
+                state.copy(
+                    settings = state.settings.copy(
+                        ytMusicSignedIn = true,
+                        ytAccount = profile
+                    ),
+                    snackbarMessage = "Signed in as ${profile.name} — syncing library..."
+                )
+            }
+            syncYouTubeLibraryInternal(silent = false)
+        }
+    }
+
+    fun syncYouTubeLibrary() {
+        viewModelScope.launch {
+            syncYouTubeLibraryInternal(silent = false)
+        }
+    }
+
+    private suspend fun syncYouTubeLibraryInternal(silent: Boolean) {
+        val cookie = ytMusicClient.authCookie ?: return
+        _uiState.update { it.copy(isSyncingYtAccount = true, isLoadingExplore = true) }
+        coroutineScope {
+            val likedDef = async { ytMusicClient.fetchLikedSongs(cookie) }
+            val playlistsDef = async { ytMusicClient.fetchUserPlaylists(cookie) }
+            val homeDef = async { ytMusicClient.fetchHomeRecommendations(cookie) }
+
+            val liked = likedDef.await()
+            val playlists = playlistsDef.await()
+            val home = homeDef.await()
+
+            cachedYtLikedTracks = liked
+            cachedYtPlaylists = playlists
+
+            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+            val enrichedHome = (if (home.isNotEmpty()) home else liked.take(14)).map { t ->
+                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds || liked.any { it.id == t.id })
+            }
+
+            _uiState.update { state ->
+                state.copy(
+                    exploreTracks = enrichedHome.ifEmpty { state.exploreTracks },
+                    isSyncingYtAccount = false,
+                    isLoadingExplore = false,
+                    ytLikedCount = liked.size,
+                    ytPlaylistCount = playlists.size,
+                    snackbarMessage = if (!silent) {
+                        "Synced ${liked.size} liked songs & ${playlists.size} YouTube Music playlists"
+                    } else null
+                )
+            }
+            rebuildMergedLibrary()
+        }
+    }
+
+    fun loadCollectionTracksIfNeeded(collection: MusicCollection) {
+        val browseId = collection.ytBrowseId ?: return
+        if (cachedYtPlaylistTracksMap.containsKey(browseId)) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCollection = true) }
+            val fetched = ytMusicClient.fetchPlaylistTracks(browseId, ytMusicClient.authCookie)
+            if (fetched.isNotEmpty()) {
+                cachedYtPlaylistTracksMap[browseId] = fetched
+                rebuildMergedLibrary()
+            }
+            _uiState.update { it.copy(isLoadingCollection = false) }
+        }
+    }
+
+    fun signOutYouTubeMusic() {
+        ytMusicClient.authCookie = null
+        cachedYtLikedTracks = emptyList()
+        cachedYtPlaylists = emptyList()
+        cachedYtPlaylistTracksMap.clear()
+
+        runCatching {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        }
+
+        viewModelScope.launch {
+            preferences.clearYouTubeAccount()
+            _uiState.update { state ->
+                state.copy(
+                    settings = state.settings.copy(
+                        ytMusicSignedIn = false,
+                        ytAccount = null
+                    ),
+                    ytLikedCount = 0,
+                    ytPlaylistCount = 0,
+                    snackbarMessage = "Signed out of YouTube Music"
+                )
+            }
+            rebuildMergedLibrary()
+            refreshExploreTracks()
         }
     }
 

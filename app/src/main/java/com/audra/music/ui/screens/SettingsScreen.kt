@@ -22,12 +22,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stream
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +48,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.audra.music.R
 import com.audra.music.data.model.SettingsState
 import com.audra.music.ui.state.AudraUiState
@@ -64,6 +69,9 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenAudioEngine: () -> Unit,
     onRescanLibrary: () -> Unit,
+    onSignInYouTube: () -> Unit,
+    onSyncYouTube: () -> Unit,
+    onSignOutYouTube: () -> Unit,
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit
 ) {
     val settings = uiState.settings
@@ -207,12 +215,77 @@ fun SettingsScreen(
                 icon = Icons.Rounded.Stream,
                 accent = AudraAccentYtRed
             ) {
-                SettingsToggleRow(
-                    title = "YouTube Music Account",
-                    subtitle = if (settings.ytMusicSignedIn) "Connected • Syncing playlists & library" else "Not signed in (connect in Phase 2)",
-                    checked = settings.ytMusicSignedIn,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(ytMusicSignedIn = v) } }
-                )
+                val account = settings.ytAccount
+                if (settings.ytMusicSignedIn && account != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp)
+                    ) {
+                        if (!account.avatarUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = account.avatarUrl,
+                                contentDescription = account.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, AudraAccentYtRed.copy(alpha = 0.6f), CircleShape)
+                            )
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(AudraAccentYtRed.copy(alpha = 0.2f))
+                            ) {
+                                Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = AudraAccentYtRed)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(account.name, style = MaterialTheme.typography.titleMedium, color = AudraTextPrimary)
+                            Text(
+                                text = buildString {
+                                    if (account.email.isNotBlank()) append("${account.email} • ")
+                                    append("${uiState.ytLikedCount} liked • ${uiState.ytPlaylistCount} playlists")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AudraTextSecondary
+                            )
+                        }
+                        if (uiState.isSyncingYtAccount) {
+                            CircularProgressIndicator(
+                                color = AudraAccentCyan,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            IconButton(onClick = onSyncYouTube) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Sync library",
+                                    tint = AudraAccentCyan
+                                )
+                            }
+                        }
+                        IconButton(onClick = onSignOutYouTube) {
+                            Icon(
+                                imageVector = Icons.Rounded.Logout,
+                                contentDescription = "Sign out",
+                                tint = AudraAccentYtRed
+                            )
+                        }
+                    }
+                } else {
+                    SettingsActionRow(
+                        title = "Sign in to YouTube Music",
+                        subtitle = "Sync your Liked Songs, Playlists & personalized recommendations",
+                        onClick = onSignInYouTube
+                    )
+                }
                 SettingsActionRow(
                     title = "Streaming Quality",
                     subtitle = settings.ytStreamingQuality,

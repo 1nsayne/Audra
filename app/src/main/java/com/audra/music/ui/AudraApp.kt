@@ -69,6 +69,7 @@ import com.audra.music.ui.screens.OutputAndTimerSheet
 import com.audra.music.ui.screens.QueueBottomSheet
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
+import com.audra.music.ui.screens.YouTubeLoginScreen
 import com.audra.music.ui.state.AudraViewModel
 import com.audra.music.ui.theme.AudraAccentRose
 import com.audra.music.ui.theme.AudraAccentViolet
@@ -97,6 +98,7 @@ fun AudraApp(
     var activeTab by remember { mutableStateOf(AudraTab.HOME) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showYouTubeLogin by remember { mutableStateOf(false) }
 
     // Modal Bottom Sheets
     var showAudioEngineSheet by remember { mutableStateOf(false) }
@@ -136,8 +138,9 @@ fun AudraApp(
     }
 
     // System back button hierarchy
-    BackHandler(enabled = uiState.isNowPlayingExpanded || showSettings || activeCollection != null) {
+    BackHandler(enabled = showYouTubeLogin || uiState.isNowPlayingExpanded || showSettings || activeCollection != null) {
         when {
+            showYouTubeLogin -> showYouTubeLogin = false
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
             showSettings -> showSettings = false
             activeCollection != null -> activeCollection = null
@@ -181,6 +184,11 @@ fun AudraApp(
                     )
                 )
         ) {
+            val openCollectionAction: (MusicCollection) -> Unit = { col ->
+                activeCollection = col
+                viewModel.loadCollectionTracksIfNeeded(col)
+            }
+
             // Primary Screen Content
             when {
                 showSettings -> {
@@ -193,12 +201,15 @@ fun AudraApp(
                             if (uiState.hasAudioPermission) viewModel.rescanLocalLibrary()
                             else permissionLauncher.launch(requiredPermissions)
                         },
+                        onSignInYouTube = { showYouTubeLogin = true },
+                        onSyncYouTube = viewModel::syncYouTubeLibrary,
+                        onSignOutYouTube = viewModel::signOutYouTubeMusic,
                         onUpdateSettings = viewModel::updateSettings
                     )
                 }
 
                 activeCollection != null -> {
-                    val col = activeCollection!!
+                    val col = uiState.collections.find { it.id == activeCollection!!.id } ?: activeCollection!!
                     CollectionDetailScreen(
                         collection = col,
                         uiState = uiState,
@@ -217,7 +228,7 @@ fun AudraApp(
                             uiState = uiState,
                             bottomContentPadding = bottomListInset,
                             onPlayTrack = { track -> viewModel.playTrack(track) },
-                            onOpenCollection = { activeCollection = it },
+                            onOpenCollection = openCollectionAction,
                             onPlayCollection = { col, shuffle -> viewModel.playCollection(col, shuffle) },
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToQueueNext = viewModel::addToQueueNext,
@@ -229,9 +240,10 @@ fun AudraApp(
                             uiState = uiState,
                             bottomContentPadding = bottomListInset,
                             onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
-                            onOpenCollection = { activeCollection = it },
+                            onOpenCollection = openCollectionAction,
                             onToggleDownload = viewModel::toggleDownload,
                             onRefreshExplore = viewModel::refreshExploreTracks,
+                            onSignInYouTube = { showYouTubeLogin = true },
                             onMoodClick = { mood ->
                                 viewModel.setSearchQuery(mood)
                                 activeTab = AudraTab.SEARCH
@@ -244,7 +256,7 @@ fun AudraApp(
                             onSelectSourceFilter = viewModel::setLibrarySourceFilter,
                             onSelectCategoryTab = viewModel::setLibraryCategoryTab,
                             onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
-                            onOpenCollection = { activeCollection = it },
+                            onOpenCollection = openCollectionAction,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToQueueNext = viewModel::addToQueueNext,
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
@@ -258,7 +270,7 @@ fun AudraApp(
                             onSourceFilterChange = viewModel::setSearchFilterSource,
                             onClearRecent = viewModel::clearRecentSearches,
                             onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
-                            onOpenCollection = { activeCollection = it },
+                            onOpenCollection = openCollectionAction,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onToggleDownload = viewModel::toggleDownload,
                             onAddToQueueNext = viewModel::addToQueueNext
@@ -335,6 +347,21 @@ fun AudraApp(
                     onOpenAudioEngine = { showAudioEngineSheet = true },
                     onOpenQueue = { showQueueSheet = true },
                     onOpenOutput = { showOutputSheet = true }
+                )
+            }
+
+            // Full-Screen YouTube Music Sign-In WebView
+            AnimatedVisibility(
+                visible = showYouTubeLogin,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
+            ) {
+                YouTubeLoginScreen(
+                    onLoginSuccess = { cookie ->
+                        showYouTubeLogin = false
+                        viewModel.onYouTubeLoginSuccess(cookie)
+                    },
+                    onDismiss = { showYouTubeLogin = false }
                 )
             }
 

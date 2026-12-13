@@ -63,6 +63,7 @@ fun ExploreScreen(
     onOpenCollection: (MusicCollection) -> Unit,
     onToggleDownload: (Track) -> Unit,
     onRefreshExplore: () -> Unit,
+    onSignInYouTube: () -> Unit,
     onMoodClick: (String) -> Unit
 ) {
     val ytTracks = uiState.exploreTracks.ifEmpty {
@@ -92,8 +93,10 @@ fun ExploreScreen(
             }
         }
 
-        // YouTube Music Discovery Card
+        // YouTube Music Account / Discovery Banner
         item {
+            val ytAccount = uiState.settings.ytAccount
+            val isSignedIn = uiState.settings.ytMusicSignedIn && ytAccount != null
             Box(
                 modifier = Modifier
                     .padding(horizontal = 20.dp)
@@ -109,6 +112,7 @@ fun ExploreScreen(
                         )
                     )
                     .border(0.8.dp, AudraAccentYtRed.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+                    .clickable(enabled = !isSignedIn, onClick = onSignInYouTube)
                     .padding(18.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -129,15 +133,29 @@ fun ExploreScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "YouTube Music Bridge",
+                            text = if (isSignedIn) "YouTube Music • ${ytAccount!!.name}" else "Sign in to YouTube Music",
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Stream Opus 256 kbps & save offline tracks alongside your local FLAC library.",
+                            text = if (isSignedIn) {
+                                "${uiState.ytLikedCount} liked songs & ${uiState.ytPlaylistCount} playlists synced with Audra"
+                            } else {
+                                "Tap to sign in and sync your Liked Songs, Playlists & personalized picks."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = AudraTextSecondary
+                        )
+                    }
+                    if (!isSignedIn) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Sign In",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AudraAccentYtRed
                         )
                     }
                 }
