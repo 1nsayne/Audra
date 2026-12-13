@@ -128,7 +128,7 @@ fun SettingsScreen(
                         color = AudraTextPrimary
                     )
                     Text(
-                        text = "v0.2.0-engine  •  Media3 Local Hi-Res & DSP",
+                        text = "v0.3.0-streaming  •  Local Hi-Res, YT Music & LRCLIB",
                         style = MaterialTheme.typography.bodySmall,
                         color = AudraTextSecondary
                     )

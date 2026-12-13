@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +48,9 @@ import com.audra.music.ui.theme.AudraTextSecondary
 fun SyncedLyricsPane(
     track: Track,
     activeIndex: Int,
+    isLoading: Boolean,
     onSeekToSeconds: (Int) -> Unit,
+    onRetryLyrics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -93,9 +96,28 @@ fun SyncedLyricsPane(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (track.lyrics.isEmpty()) {
-            Box(
-                contentAlignment = Alignment.Center,
+        if (isLoading && track.lyrics.isEmpty()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                CircularProgressIndicator(
+                    color = track.artwork.accentColor,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(32.dp)
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Fetching synced lyrics from LRCLIB...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AudraTextSecondary
+                )
+            }
+        } else if (track.lyrics.isEmpty()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
                 modifier = Modifier.fillMaxSize()
             ) {
                 Text(
@@ -103,6 +125,20 @@ fun SyncedLyricsPane(
                     style = MaterialTheme.typography.bodyLarge,
                     color = AudraTextSecondary
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable(onClick = onRetryLyrics)
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = "Retry LRCLIB",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White
+                    )
+                }
             }
         } else {
             LazyColumn(

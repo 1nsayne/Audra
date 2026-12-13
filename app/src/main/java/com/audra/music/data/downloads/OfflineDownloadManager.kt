@@ -3,6 +3,7 @@ package com.audra.music.data.downloads
 import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.ArtworkStyle
 import com.audra.music.data.model.AudioFormatInfo
@@ -201,9 +202,9 @@ class OfflineDownloadManager(
                         put("sampleRateHz", t.format.sampleRateHz)
                         put("bitrateKbps", t.format.bitrateKbps)
                         put("imageUri", t.artwork.imageUri ?: "")
-                        put("primaryColor", t.artwork.primaryColor.value.toInt())
-                        put("secondaryColor", t.artwork.secondaryColor.value.toInt())
-                        put("accentColor", t.artwork.accentColor.value.toInt())
+                        put("primaryColor", t.artwork.primaryColor.toArgb())
+                        put("secondaryColor", t.artwork.secondaryColor.toArgb())
+                        put("accentColor", t.artwork.accentColor.toArgb())
                         put("filePath", path)
                     }
                 )

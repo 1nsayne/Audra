@@ -24,8 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.AudioSource
@@ -43,9 +47,12 @@ import com.audra.music.data.model.LibrarySourceFilter
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.data.repository.SampleCatalog
+import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.AudraFilterChip
+import com.audra.music.ui.components.QualityBadge
 import com.audra.music.ui.components.TrackRow
 import com.audra.music.ui.state.AudraUiState
+import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
@@ -60,9 +67,10 @@ fun SearchScreen(
     onQueryChange: (String) -> Unit,
     onSourceFilterChange: (LibrarySourceFilter) -> Unit,
     onClearRecent: () -> Unit,
-    onPlayTrack: (Track) -> Unit,
+    onPlayTrack: (Track, List<Track>?) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onToggleDownload: (Track) -> Unit,
     onAddToQueueNext: (Track) -> Unit
 ) {
     val accent = LocalAudraPalette.current.primaryGlow
@@ -270,15 +278,107 @@ fun SearchScreen(
                 }
             }
 
-            // Matching Tracks
+            // Live YouTube Music Search Results
+            if (uiState.searchFilterSource == LibrarySourceFilter.ALL || uiState.searchFilterSource == LibrarySourceFilter.YOUTUBE_MUSIC) {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        SectionHeader(
+                            title = "YouTube Music (${uiState.ytSearchResults.size})",
+                            subtitle = "Live streaming & offline download"
+                        )
+                        if (uiState.isSearchingYt) {
+                            CircularProgressIndicator(
+                                color = AudraAccentCyan,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                items(uiState.ytSearchResults, key = { "ytsearch_${it.id}" }) { track ->
+                    val dlProgress = uiState.downloadProgress[track.id]
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(AudraSurfaceElevated.copy(alpha = 0.72f))
+                            .clickable { onPlayTrack(track, uiState.ytSearchResults) }
+                            .padding(10.dp)
+                    ) {
+                        AudraArtwork(
+                            spec = track.artwork,
+                            modifier = Modifier.size(48.dp),
+                            cornerRadius = 10.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AudraTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AudraTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                QualityBadge(format = track.format, compact = true)
+                            }
+                        }
+                        if (dlProgress != null) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(38.dp)) {
+                                CircularProgressIndicator(
+                                    progress = { dlProgress },
+                                    color = AudraAccentCyan,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { onToggleDownload(track) },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                    contentDescription = "Download offline",
+                                    tint = if (track.isDownloaded) AudraAccentCyan else AudraTextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Matching Library / Local Tracks
             item {
                 SectionHeader(
-                    title = "Songs (${matchedTracks.size})",
+                    title = "In Your Library (${matchedTracks.size})",
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }
 
-            if (matchedTracks.isEmpty()) {
+            if (matchedTracks.isEmpty() && uiState.ytSearchResults.isEmpty() && !uiState.isSearchingYt) {
                 item {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -294,13 +394,13 @@ fun SearchScreen(
                     }
                 }
             } else {
-                items(matchedTracks, key = { it.id }) { track ->
+                items(matchedTracks, key = { "lib_${it.id}" }) { track ->
                     TrackRow(
                         track = track,
                         isActive = uiState.currentTrack.id == track.id,
                         isPlaying = uiState.isPlaying,
                         showQualityBadge = uiState.settings.showBitrateBadges,
-                        onClick = { onPlayTrack(track) },
+                        onClick = { onPlayTrack(track, matchedTracks) },
                         onFavoriteClick = { onToggleFavorite(track.id) },
                         onMoreClick = { onAddToQueueNext(track) },
                         modifier = Modifier.padding(horizontal = 8.dp)

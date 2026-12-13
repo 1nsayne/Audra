@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,6 +92,7 @@ fun NowPlayingScreen(
     onToggleFavorite: () -> Unit,
     onToggleDownload: () -> Unit,
     onToggleLyrics: () -> Unit,
+    onRetryLyrics: () -> Unit,
     onOpenAudioEngine: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenOutput: () -> Unit
@@ -209,7 +211,9 @@ fun NowPlayingScreen(
                         SyncedLyricsPane(
                             track = track,
                             activeIndex = uiState.activeLyricIndex,
-                            onSeekToSeconds = onSeekSeconds
+                            isLoading = uiState.isLoadingLyrics,
+                            onSeekToSeconds = onSeekSeconds,
+                            onRetryLyrics = onRetryLyrics
                         )
                     } else {
                         Column(
@@ -271,12 +275,24 @@ fun NowPlayingScreen(
                         }
 
                         if (track.source != AudioSource.LOCAL) {
-                            IconButton(onClick = onToggleDownload) {
-                                Icon(
-                                    imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                    contentDescription = "Download offline",
-                                    tint = if (track.isDownloaded) AudraAccentCyan else Color.White.copy(alpha = 0.78f)
-                                )
+                            val dlProg = uiState.downloadProgress[track.id]
+                            if (dlProg != null) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp)) {
+                                    CircularProgressIndicator(
+                                        progress = { dlProg },
+                                        color = AudraAccentCyan,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            } else {
+                                IconButton(onClick = onToggleDownload) {
+                                    Icon(
+                                        imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                        contentDescription = "Download offline",
+                                        tint = if (track.isDownloaded) AudraAccentCyan else Color.White.copy(alpha = 0.78f)
+                                    )
+                                }
                             }
                         }
 
@@ -388,12 +404,20 @@ fun NowPlayingScreen(
                         .background(Color.White)
                         .clickable(onClick = onTogglePlayPause)
                 ) {
-                    Icon(
-                        imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                        tint = Color.Black,
-                        modifier = Modifier.size(38.dp)
-                    )
+                    if (uiState.isResolvingStream) {
+                        CircularProgressIndicator(
+                            color = Color.Black,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                            tint = Color.Black,
+                            modifier = Modifier.size(38.dp)
+                        )
+                    }
                 }
 
                 IconButton(

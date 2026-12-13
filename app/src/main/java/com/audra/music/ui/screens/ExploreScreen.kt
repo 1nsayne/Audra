@@ -24,7 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stream
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,12 +59,15 @@ import com.audra.music.ui.theme.AudraTextSecondary
 fun ExploreScreen(
     uiState: com.audra.music.ui.state.AudraUiState,
     bottomContentPadding: Dp,
-    onPlayTrack: (Track) -> Unit,
+    onPlayTrack: (Track, List<Track>) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
-    onToggleDownload: (String) -> Unit,
+    onToggleDownload: (Track) -> Unit,
+    onRefreshExplore: () -> Unit,
     onMoodClick: (String) -> Unit
 ) {
-    val ytTracks = uiState.tracks.filter { it.source != AudioSource.LOCAL }
+    val ytTracks = uiState.exploreTracks.ifEmpty {
+        uiState.tracks.filter { it.source != AudioSource.LOCAL }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -166,13 +171,36 @@ fun ExploreScreen(
         // Trending YouTube Music Streams with Offline Download toggle
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                SectionHeader(
-                    title = "Streaming & Offline Ready",
-                    subtitle = "Tap download to cache for offline listening"
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SectionHeader(
+                        title = "YouTube Music • Live & Offline",
+                        subtitle = "Tap any song to stream or download for offline playback",
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (uiState.isLoadingExplore) {
+                        CircularProgressIndicator(
+                            color = AudraAccentCyan,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        IconButton(onClick = onRefreshExplore) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh explore",
+                                tint = AudraAccentCyan
+                            )
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ytTracks.forEach { track ->
+                        val dlProgress = uiState.downloadProgress[track.id]
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -180,7 +208,7 @@ fun ExploreScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(AudraSurfaceElevated.copy(alpha = 0.85f))
                                 .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
-                                .clickable { onPlayTrack(track) }
+                                .clickable { onPlayTrack(track, ytTracks) }
                                 .padding(10.dp)
                         ) {
                             AudraArtwork(
@@ -213,12 +241,26 @@ fun ExploreScreen(
                                     QualityBadge(format = track.format, compact = true)
                                 }
                             }
-                            IconButton(onClick = { onToggleDownload(track.id) }) {
-                                Icon(
-                                    imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                    contentDescription = "Download",
-                                    tint = if (track.isDownloaded) AudraAccentCyan else AudraTextSecondary
-                                )
+                            if (dlProgress != null) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        progress = { dlProgress },
+                                        color = AudraAccentCyan,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            } else {
+                                IconButton(onClick = { onToggleDownload(track) }) {
+                                    Icon(
+                                        imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                        contentDescription = "Download",
+                                        tint = if (track.isDownloaded) AudraAccentCyan else AudraTextSecondary
+                                    )
+                                }
                             }
                         }
                     }

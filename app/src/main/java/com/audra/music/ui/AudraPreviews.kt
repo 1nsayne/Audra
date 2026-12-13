@@ -60,6 +60,7 @@ fun NowPlayingPreview() {
             onToggleFavorite = {},
             onToggleDownload = {},
             onToggleLyrics = {},
+            onRetryLyrics = {},
             onOpenAudioEngine = {},
             onOpenQueue = {},
             onOpenOutput = {}
@@ -90,6 +91,7 @@ fun SyncedLyricsPreview() {
             onToggleFavorite = {},
             onToggleDownload = {},
             onToggleLyrics = {},
+            onRetryLyrics = {},
             onOpenAudioEngine = {},
             onOpenQueue = {},
             onOpenOutput = {}

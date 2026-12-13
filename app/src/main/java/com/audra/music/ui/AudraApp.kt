@@ -228,11 +228,12 @@ fun AudraApp(
                         AudraTab.EXPLORE -> ExploreScreen(
                             uiState = uiState,
                             bottomContentPadding = bottomListInset,
-                            onPlayTrack = { track -> viewModel.playTrack(track) },
+                            onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
                             onOpenCollection = { activeCollection = it },
                             onToggleDownload = viewModel::toggleDownload,
+                            onRefreshExplore = viewModel::refreshExploreTracks,
                             onMoodClick = { mood ->
-                                viewModel.setSearchQuery(mood.substringBefore(" "))
+                                viewModel.setSearchQuery(mood)
                                 activeTab = AudraTab.SEARCH
                             }
                         )
@@ -256,9 +257,10 @@ fun AudraApp(
                             onQueryChange = viewModel::setSearchQuery,
                             onSourceFilterChange = viewModel::setSearchFilterSource,
                             onClearRecent = viewModel::clearRecentSearches,
-                            onPlayTrack = { track -> viewModel.playTrack(track) },
+                            onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
                             onOpenCollection = { activeCollection = it },
                             onToggleFavorite = viewModel::toggleFavorite,
+                            onToggleDownload = viewModel::toggleDownload,
                             onAddToQueueNext = viewModel::addToQueueNext
                         )
                     }
@@ -327,8 +329,9 @@ fun AudraApp(
                     onToggleShuffle = viewModel::toggleShuffle,
                     onCycleRepeat = viewModel::cycleRepeatMode,
                     onToggleFavorite = { viewModel.toggleFavorite(uiState.currentTrack.id) },
-                    onToggleDownload = { viewModel.toggleDownload(uiState.currentTrack.id) },
+                    onToggleDownload = { viewModel.toggleDownloadById(uiState.currentTrack.id) },
                     onToggleLyrics = viewModel::toggleLyricsView,
+                    onRetryLyrics = viewModel::retryFetchLyrics,
                     onOpenAudioEngine = { showAudioEngineSheet = true },
                     onOpenQueue = { showQueueSheet = true },
                     onOpenOutput = { showOutputSheet = true }
