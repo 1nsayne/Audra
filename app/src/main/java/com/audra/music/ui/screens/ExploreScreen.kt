@@ -238,7 +238,7 @@ fun ExploreScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    items(SampleCatalog.artists, key = { it.id }) { artist ->
+                    items(uiState.artists, key = { it.id }) { artist ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier

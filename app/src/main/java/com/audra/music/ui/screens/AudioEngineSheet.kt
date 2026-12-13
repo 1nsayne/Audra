@@ -147,14 +147,14 @@ fun AudioEngineBottomSheet(
             // Master Bit-Perfect USB DAC Switch
             EngineToggleCard(
                 title = "Bit-Perfect Direct Output",
-                subtitle = if (engine.outputRoute.supportsBitPerfect) {
-                    "Bypasses Android mixer & EQ for pure PCM to ${engine.outputRoute.title}"
+                subtitle = if (engine.activeOutputDevice.supportsBitPerfect) {
+                    "Bypasses EQ & DSP for pure PCM to ${engine.activeOutputDevice.name}"
                 } else {
-                    "Switch output to a USB DAC to unlock native bit-perfect bypass"
+                    "Connect a USB-C DAC to unlock bit-perfect bypass (Current: ${engine.activeOutputDevice.name})"
                 },
                 checked = engine.bitPerfectEnabled,
                 accentColor = AudraAccentCyan,
-                enabled = engine.outputRoute.supportsBitPerfect,
+                enabled = engine.activeOutputDevice.supportsBitPerfect,
                 onCheckedChange = onToggleBitPerfect
             )
 
@@ -352,7 +352,7 @@ private fun SignalPathCard(
         PipelineNode(
             icon = Icons.Rounded.MusicNote,
             title = "Source • ${track.source.label}",
-            detail = "${track.format.compactSpec} (${track.format.bitrateKbps} kbps)",
+            detail = engine.liveCodecDetail ?: "${track.format.compactSpec} (${track.format.bitrateKbps} kbps)",
             accent = AudraAccentGold
         )
         PipelineConnector()
@@ -360,13 +360,13 @@ private fun SignalPathCard(
             icon = Icons.Rounded.Memory,
             title = "Audio Pipeline",
             detail = if (engine.bitPerfectEnabled) "Direct PCM Pass-Through (Zero Resampling)"
-            else "Float32 High-Precision Internal Bus",
+            else "Media3 ExoPlayer • Float32 PCM Bus",
             accent = AudraAccentEmerald
         )
         PipelineConnector()
         PipelineNode(
             icon = Icons.Rounded.Equalizer,
-            title = "DSP & Equalizer",
+            title = if (engine.dspHardwareAttached) "Hardware DSP • Active" else "DSP & Equalizer",
             detail = when {
                 engine.bitPerfectEnabled -> "Bypassed for Bit-Perfect Purity"
                 engine.eqEnabled -> "10-Band EQ (${engine.activePreset}) + ${if (engine.peakLimiterEnabled) "Peak Limiter" else "No Limiter"}"
@@ -377,8 +377,8 @@ private fun SignalPathCard(
         PipelineConnector()
         PipelineNode(
             icon = Icons.Rounded.Usb,
-            title = "Output • ${engine.outputRoute.title}",
-            detail = "${engine.outputRoute.subtitle} (${engine.outputRoute.maxSampleRate})",
+            title = "Output • ${engine.activeOutputDevice.name}",
+            detail = "${engine.activeOutputDevice.detail} (${engine.activeOutputDevice.maxSampleRateLabel})",
             accent = AudraAccentCyan
         )
     }

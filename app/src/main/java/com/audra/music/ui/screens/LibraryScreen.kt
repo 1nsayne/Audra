@@ -24,8 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +46,6 @@ import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
-import com.audra.music.data.repository.SampleCatalog
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.AudraFilterChip
 import com.audra.music.ui.components.TrackRow
@@ -65,7 +67,9 @@ fun LibraryScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onAddToQueueNext: (Track) -> Unit
+    onAddToQueueNext: (Track) -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onRescanLibrary: () -> Unit
 ) {
     val accent = LocalAudraPalette.current.primaryGlow
 
@@ -96,18 +100,77 @@ fun LibraryScreen(
     ) {
         // Header
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text(
-                    text = "Library",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = AudraTextPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${filteredTracks.size} tracks • ${uiState.tracks.count { it.source == AudioSource.LOCAL }} local hi-res • ${uiState.tracks.count { it.isDownloaded }} offline ready",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AudraTextSecondary
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Library",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = AudraTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (uiState.isDeviceLibraryLoaded) {
+                            "${filteredTracks.size} tracks • ${uiState.localTrackCount} scanned from device"
+                        } else {
+                            "${filteredTracks.size} tracks • Sample catalog preview"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AudraTextSecondary
+                    )
+                }
+                if (uiState.hasAudioPermission) {
+                    IconButton(onClick = onRescanLibrary) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Rescan local music",
+                            tint = AudraAccentCyan
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!uiState.hasAudioPermission) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(AudraSurfaceElevated)
+                        .border(0.85.dp, AudraAccentCyan.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .clickable(onClick = onRequestAudioPermission)
+                        .padding(14.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AudraAccentCyan.copy(alpha = 0.16f))
+                    ) {
+                        Icon(Icons.Rounded.SdStorage, contentDescription = null, tint = AudraAccentCyan)
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Scan Your Phone's Music",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AudraTextPrimary
+                        )
+                        Text(
+                            text = "Tap to grant audio permission and load local FLAC, WAV & MP3 files.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AudraTextSecondary
+                        )
+                    }
+                }
             }
         }
 
@@ -277,7 +340,7 @@ fun LibraryScreen(
             }
 
             LibraryCategoryTab.ARTISTS -> {
-                items(SampleCatalog.artists, key = { it.id }) { artist ->
+                items(uiState.artists, key = { it.id }) { artist ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -314,7 +377,7 @@ fun LibraryScreen(
             }
 
             LibraryCategoryTab.FOLDERS -> {
-                items(SampleCatalog.folders) { (path, count) ->
+                items(uiState.localFolders) { (path, count) ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier

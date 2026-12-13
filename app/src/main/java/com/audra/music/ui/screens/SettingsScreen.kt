@@ -63,6 +63,7 @@ fun SettingsScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onOpenAudioEngine: () -> Unit,
+    onRescanLibrary: () -> Unit,
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit
 ) {
     val settings = uiState.settings
@@ -127,7 +128,7 @@ fun SettingsScreen(
                         color = AudraTextPrimary
                     )
                     Text(
-                        text = "v0.1.0-ui  •  Local Hi-Res & YouTube Music",
+                        text = "v0.2.0-engine  •  Media3 Local Hi-Res & DSP",
                         style = MaterialTheme.typography.bodySmall,
                         color = AudraTextSecondary
                     )
@@ -145,9 +146,9 @@ fun SettingsScreen(
                 SettingsActionRow(
                     title = "Signal Pipeline, Bit-Perfect & 10-Band EQ",
                     subtitle = if (uiState.audioEngine.bitPerfectEnabled)
-                        "Bit-Perfect Active • ${uiState.audioEngine.outputRoute.title}"
+                        "Bit-Perfect Active • ${uiState.audioEngine.activeOutputDevice.name}"
                     else
-                        "Float32 DSP • Preset: ${uiState.audioEngine.activePreset}",
+                        "Float32 DSP • ${uiState.audioEngine.activeOutputDevice.name}",
                     onClick = onOpenAudioEngine
                 )
             }
@@ -189,9 +190,12 @@ fun SettingsScreen(
                 accent = AudraAccentGold
             ) {
                 SettingsActionRow(
-                    title = "Monitored Audio Folders",
-                    subtitle = settings.localScanFolders.joinToString(" • "),
-                    onClick = { }
+                    title = "Rescan Device Audio Library",
+                    subtitle = if (uiState.isDeviceLibraryLoaded)
+                        "${uiState.localTrackCount} tracks found in ${settings.localScanFolders.joinToString(" • ")}"
+                    else
+                        "Tap to scan MediaStore for FLAC, WAV, ALAC & MP3",
+                    onClick = onRescanLibrary
                 )
             }
         }

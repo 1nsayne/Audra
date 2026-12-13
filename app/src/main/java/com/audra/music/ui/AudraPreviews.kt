@@ -35,6 +35,7 @@ fun HomeScreenPreview() {
                 onPlayCollection = { _, _ -> },
                 onToggleFavorite = {},
                 onAddToQueueNext = {},
+                onRequestAudioPermission = {},
                 onOpenSettings = {}
             )
         }
@@ -110,7 +111,9 @@ fun LibraryScreenPreview() {
                 onPlayTrack = { _, _ -> },
                 onOpenCollection = {},
                 onToggleFavorite = {},
-                onAddToQueueNext = {}
+                onAddToQueueNext = {},
+                onRequestAudioPermission = {},
+                onRescanLibrary = {}
             )
         }
     }

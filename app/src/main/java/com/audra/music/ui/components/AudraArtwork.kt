@@ -16,8 +16,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.ArtworkStyle
 import kotlin.math.PI
@@ -283,6 +288,18 @@ fun AudraArtwork(
                     start = Offset(0f, 0f),
                     end = Offset(w * 0.65f, h * 0.65f)
                 )
+            )
+        }
+
+        if (!spec.imageUri.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(spec.imageUri)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

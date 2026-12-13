@@ -1,6 +1,10 @@
 package com.audra.music.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -101,6 +105,28 @@ fun AudraApp(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val requiredPermissions = remember {
+        buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.READ_MEDIA_AUDIO)
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+        }.toTypedArray()
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        viewModel.onAudioPermissionResult(results[audioPerm] == true)
+    }
+
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (msg != null) {
@@ -163,6 +189,10 @@ fun AudraApp(
                         bottomContentPadding = bottomListInset,
                         onBack = { showSettings = false },
                         onOpenAudioEngine = { showAudioEngineSheet = true },
+                        onRescanLibrary = {
+                            if (uiState.hasAudioPermission) viewModel.rescanLocalLibrary()
+                            else permissionLauncher.launch(requiredPermissions)
+                        },
                         onUpdateSettings = viewModel::updateSettings
                     )
                 }
@@ -191,6 +221,7 @@ fun AudraApp(
                             onPlayCollection = { col, shuffle -> viewModel.playCollection(col, shuffle) },
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToQueueNext = viewModel::addToQueueNext,
+                            onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
                             onOpenSettings = { showSettings = true }
                         )
 
@@ -214,7 +245,9 @@ fun AudraApp(
                             onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
                             onOpenCollection = { activeCollection = it },
                             onToggleFavorite = viewModel::toggleFavorite,
-                            onAddToQueueNext = viewModel::addToQueueNext
+                            onAddToQueueNext = viewModel::addToQueueNext,
+                            onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
+                            onRescanLibrary = viewModel::rescanLocalLibrary
                         )
 
                         AudraTab.SEARCH -> SearchScreen(
@@ -350,10 +383,11 @@ fun AudraApp(
         // Output Route & Sleep Timer Sheet
         if (showOutputSheet) {
             OutputAndTimerSheet(
-                activeRoute = uiState.audioEngine.outputRoute,
+                detectedDevices = uiState.audioEngine.detectedDevices,
+                activeDevice = uiState.audioEngine.activeOutputDevice,
                 sleepTimerMinutes = uiState.settings.sleepTimerMinutes,
                 onDismiss = { showOutputSheet = false },
-                onSelectOutput = viewModel::selectOutputRoute,
+                onSelectOutput = viewModel::selectOutputDevice,
                 onSetSleepTimer = viewModel::setSleepTimer
             )
         }

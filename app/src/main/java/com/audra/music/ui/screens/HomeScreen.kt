@@ -63,6 +63,7 @@ fun HomeScreen(
     onPlayCollection: (MusicCollection, Boolean) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddToQueueNext: (Track) -> Unit,
+    onRequestAudioPermission: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val featuredCollection = uiState.collections.first()
@@ -117,6 +118,42 @@ fun HomeScreen(
         }
 
         // Jump Back In — 2x3 Glass Quick Grid
+        if (!uiState.hasAudioPermission) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(AudraSurfaceElevated.copy(alpha = 0.92f))
+                        .border(0.85.dp, Color(0xFF47D7FF).copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .clickable(onClick = onRequestAudioPermission)
+                        .padding(14.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Connect Your Local Music",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AudraTextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Grant audio access to scan and play songs stored on your phone with Media3.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AudraTextSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Allow",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF47D7FF)
+                    )
+                }
+            }
+        }
+
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Text(

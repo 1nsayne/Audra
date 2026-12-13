@@ -1,0 +1,110 @@
+package com.audra.music.data.prefs
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.audraDataStore by preferencesDataStore(name = "audra_prefs")
+
+data class PersistedAudraState(
+    val favoriteIds: Set<String> = emptySet(),
+    val amoledPureBlack: Boolean = false,
+    val dynamicArtworkTheme: Boolean = true,
+    val showBitrateBadges: Boolean = true,
+    val bitPerfectEnabled: Boolean = false,
+    val eqEnabled: Boolean = true,
+    val peakLimiterEnabled: Boolean = true,
+    val loudnessNormalization: Boolean = false,
+    val gaplessPlayback: Boolean = true,
+    val crossfadeSeconds: Int = 0,
+    val preampDb: Float = 0f,
+    val activePreset: String = "Audiophile",
+    val eqBandsDb: List<Float> = listOf(1.5f, 1.0f, 0.4f, 0.0f, -0.3f, 0.2f, 1.0f, 1.8f, 2.2f, 1.6f)
+)
+
+class AudraPreferences(private val context: Context) {
+
+    private object Keys {
+        val FAVORITE_IDS = stringSetPreferencesKey("favorite_ids")
+        val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
+        val DYNAMIC_THEME = booleanPreferencesKey("dynamic_theme")
+        val SHOW_BADGES = booleanPreferencesKey("show_badges")
+        val BIT_PERFECT = booleanPreferencesKey("bit_perfect")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val PEAK_LIMITER = booleanPreferencesKey("peak_limiter")
+        val LOUDNESS_NORM = booleanPreferencesKey("loudness_norm")
+        val GAPLESS = booleanPreferencesKey("gapless")
+        val CROSSFADE_SEC = intPreferencesKey("crossfade_sec")
+        val PREAMP_DB = floatPreferencesKey("preamp_db")
+        val EQ_PRESET = stringPreferencesKey("eq_preset")
+        val EQ_BANDS_CSV = stringPreferencesKey("eq_bands_csv")
+    }
+
+    val stateFlow: Flow<PersistedAudraState> = context.audraDataStore.data.map { prefs ->
+        val defaultBands = listOf(1.5f, 1.0f, 0.4f, 0.0f, -0.3f, 0.2f, 1.0f, 1.8f, 2.2f, 1.6f)
+        val parsedBands = prefs[Keys.EQ_BANDS_CSV]
+            ?.split(",")
+            ?.mapNotNull { it.toFloatOrNull() }
+            ?.takeIf { it.size == 10 }
+            ?: defaultBands
+
+        PersistedAudraState(
+            favoriteIds = prefs[Keys.FAVORITE_IDS] ?: emptySet(),
+            amoledPureBlack = prefs[Keys.AMOLED_BLACK] ?: false,
+            dynamicArtworkTheme = prefs[Keys.DYNAMIC_THEME] ?: true,
+            showBitrateBadges = prefs[Keys.SHOW_BADGES] ?: true,
+            bitPerfectEnabled = prefs[Keys.BIT_PERFECT] ?: false,
+            eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
+            peakLimiterEnabled = prefs[Keys.PEAK_LIMITER] ?: true,
+            loudnessNormalization = prefs[Keys.LOUDNESS_NORM] ?: false,
+            gaplessPlayback = prefs[Keys.GAPLESS] ?: true,
+            crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0,
+            preampDb = prefs[Keys.PREAMP_DB] ?: 0f,
+            activePreset = prefs[Keys.EQ_PRESET] ?: "Audiophile",
+            eqBandsDb = parsedBands
+        )
+    }
+
+    suspend fun saveFavorites(ids: Set<String>) {
+        context.audraDataStore.edit { it[Keys.FAVORITE_IDS] = ids }
+    }
+
+    suspend fun saveAppearance(amoled: Boolean, dynamicTheme: Boolean, showBadges: Boolean) {
+        context.audraDataStore.edit {
+            it[Keys.AMOLED_BLACK] = amoled
+            it[Keys.DYNAMIC_THEME] = dynamicTheme
+            it[Keys.SHOW_BADGES] = showBadges
+        }
+    }
+
+    suspend fun saveAudioEngine(
+        bitPerfect: Boolean,
+        eqEnabled: Boolean,
+        peakLimiter: Boolean,
+        loudnessNorm: Boolean,
+        gapless: Boolean,
+        crossfadeSec: Int,
+        preampDb: Float,
+        preset: String,
+        bandsDb: List<Float>
+    ) {
+        context.audraDataStore.edit {
+            it[Keys.BIT_PERFECT] = bitPerfect
+            it[Keys.EQ_ENABLED] = eqEnabled
+            it[Keys.PEAK_LIMITER] = peakLimiter
+            it[Keys.LOUDNESS_NORM] = loudnessNorm
+            it[Keys.GAPLESS] = gapless
+            it[Keys.CROSSFADE_SEC] = crossfadeSec
+            it[Keys.PREAMP_DB] = preampDb
+            it[Keys.EQ_PRESET] = preset
+            it[Keys.EQ_BANDS_CSV] = bandsDb.joinToString(",")
+        }
+    }
+}

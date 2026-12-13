@@ -302,7 +302,7 @@ fun NowPlayingScreen(
                             onClick = onOpenAudioEngine
                         )
                         Text(
-                            text = uiState.audioEngine.outputRoute.title.substringBefore(" "),
+                            text = uiState.audioEngine.activeOutputDevice.name.substringBefore(" "),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.58f),
                             modifier = Modifier.clickable(onClick = onOpenOutput)

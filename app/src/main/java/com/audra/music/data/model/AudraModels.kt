@@ -12,8 +12,8 @@ enum class AudioSource(val label: String, val shortLabel: String) {
 enum class QualityTier(val badge: String) {
     HI_RES_LOSSLESS("HI-RES LOSSLESS"),
     LOSSLESS("LOSSLESS"),
-    HIGH_RES_STREAM("OPUS HI-FI"),
-    STANDARD("AAC 256K")
+    HIGH_RES_STREAM("HI-FI AUDIO"),
+    STANDARD("STANDARD")
 }
 
 enum class ArtworkStyle {
@@ -32,15 +32,15 @@ data class ArtworkSpec(
     val accentColor: Color,
     val style: ArtworkStyle,
     val monogram: String,
-    val imageUri: String? = null // Ready for local album art Uri or YT Music thumbnail URL
+    val imageUri: String? = null
 )
 
 @Immutable
 data class AudioFormatInfo(
-    val codec: String,            // e.g. "FLAC", "ALAC", "WAV", "OPUS"
-    val bitDepth: Int?,           // e.g. 24, 16, null for lossy
-    val sampleRateHz: Int,        // e.g. 192000, 96000, 48000, 44100
-    val bitrateKbps: Int,         // e.g. 4820, 1411, 256
+    val codec: String,
+    val bitDepth: Int?,
+    val sampleRateHz: Int,
+    val bitrateKbps: Int,
     val qualityTier: QualityTier,
     val bitPerfectEligible: Boolean = true
 ) {
@@ -53,8 +53,10 @@ data class AudioFormatInfo(
     val compactSpec: String
         get() = if (bitDepth != null) {
             "$codec ${bitDepth}-bit/${sampleRateLabel.replace(" ", "")}"
-        } else {
+        } else if (bitrateKbps > 0) {
             "$codec ${bitrateKbps} kbps"
+        } else {
+            "$codec ${sampleRateLabel}"
         }
 }
 
@@ -76,6 +78,7 @@ data class Track(
     val source: AudioSource,
     val format: AudioFormatInfo,
     val artwork: ArtworkSpec,
+    val mediaUri: String? = null,
     val folderPath: String? = null,
     val isDownloaded: Boolean = false,
     val isFavorite: Boolean = false,
@@ -141,26 +144,32 @@ enum class LibraryCategoryTab(val label: String) {
     FOLDERS("Folders")
 }
 
-enum class OutputRoute(
-    val title: String,
-    val subtitle: String,
-    val maxSampleRate: String,
-    val supportsBitPerfect: Boolean
-) {
-    USB_DAC("FiiO KA17 USB-C DAC", "Direct USB Audio Class 2.0", "32-bit / 384 kHz", true),
-    LDAC_BT("Sony WH-1000XM5", "Bluetooth LDAC 990 kbps", "24-bit / 96 kHz", false),
-    PHONE_SPEAKER("Phone Stereo Speakers", "Android AudioTrack Float32", "24-bit / 48 kHz", false)
+enum class OutputDeviceKind {
+    USB_DAC,
+    BLUETOOTH,
+    WIRED_HEADSET,
+    SPEAKER
 }
+
+@Immutable
+data class DetectedAudioDevice(
+    val id: Int,
+    val name: String,
+    val detail: String,
+    val maxSampleRateLabel: String,
+    val kind: OutputDeviceKind,
+    val supportsBitPerfect: Boolean
+)
 
 @Immutable
 data class EqPreset(
     val name: String,
-    val bandsDb: List<Float> // 10 bands: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k
+    val bandsDb: List<Float>
 )
 
 @Immutable
 data class AudioEngineState(
-    val bitPerfectEnabled: Boolean = true,
+    val bitPerfectEnabled: Boolean = false,
     val float32Pipeline: Boolean = true,
     val eqEnabled: Boolean = true,
     val peakLimiterEnabled: Boolean = true,
@@ -171,7 +180,26 @@ data class AudioEngineState(
     val preampDb: Float = 0.0f,
     val activePreset: String = "Audiophile",
     val eqBandsDb: List<Float> = listOf(1.5f, 1.0f, 0.4f, 0.0f, -0.3f, 0.2f, 1.0f, 1.8f, 2.2f, 1.6f),
-    val outputRoute: OutputRoute = OutputRoute.USB_DAC
+    val detectedDevices: List<DetectedAudioDevice> = listOf(
+        DetectedAudioDevice(
+            id = 0,
+            name = "Phone Stereo Speakers",
+            detail = "Android AudioTrack Float32",
+            maxSampleRateLabel = "48 kHz",
+            kind = OutputDeviceKind.SPEAKER,
+            supportsBitPerfect = false
+        )
+    ),
+    val activeOutputDevice: DetectedAudioDevice = DetectedAudioDevice(
+        id = 0,
+        name = "Phone Stereo Speakers",
+        detail = "Android AudioTrack Float32",
+        maxSampleRateLabel = "48 kHz",
+        kind = OutputDeviceKind.SPEAKER,
+        supportsBitPerfect = false
+    ),
+    val dspHardwareAttached: Boolean = false,
+    val liveCodecDetail: String? = null
 )
 
 @Immutable
@@ -183,9 +211,9 @@ data class SettingsState(
     val ytMusicSignedIn: Boolean = false,
     val ytStreamingQuality: String = "Opus 256 kbps (High)",
     val offlineDownloadQuality: String = "Opus 256 kbps + Cover Art",
-    val localScanFolders: List<String> = listOf("/Music/Hi-Res FLAC", "/Music/Studio Masters", "/Download/Audio"),
+    val localScanFolders: List<String> = listOf("/Music", "/Download"),
     val lrclibSyncedLyrics: Boolean = true,
-    val lastFmScrobbling: Boolean = true,
+    val lastFmScrobbling: Boolean = false,
     val listenBrainzScrobbling: Boolean = false,
     val discordRichPresence: Boolean = false,
     val sleepTimerMinutes: Int? = null

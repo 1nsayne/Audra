@@ -15,8 +15,8 @@ android {
         applicationId = "com.audra.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-ui"
+        versionCode = 2
+        versionName = "0.2.0-engine"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -63,6 +63,15 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.guava)
+
+    // Phase 2: Media3 Audio Engine, Coil Album Art, Dynamic Palette & DataStore
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.media3.common)
+    implementation(libs.coil.compose)
+    implementation(libs.androidx.palette.ktx)
+    implementation(libs.androidx.datastore.preferences)
 
     debugImplementation(libs.androidx.ui.tooling)
 }

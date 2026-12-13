@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Usb
@@ -43,7 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.audra.music.data.model.OutputRoute
+import com.audra.music.data.model.DetectedAudioDevice
+import com.audra.music.data.model.OutputDeviceKind
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
@@ -202,10 +204,11 @@ fun QueueBottomSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OutputAndTimerSheet(
-    activeRoute: OutputRoute,
+    detectedDevices: List<DetectedAudioDevice>,
+    activeDevice: DetectedAudioDevice,
     sleepTimerMinutes: Int?,
     onDismiss: () -> Unit,
-    onSelectOutput: (OutputRoute) -> Unit,
+    onSelectOutput: (DetectedAudioDevice) -> Unit,
     onSetSleepTimer: (Int?) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -226,19 +229,27 @@ fun OutputAndTimerSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = "Audio Output Route",
-                style = MaterialTheme.typography.headlineSmall,
-                color = AudraTextPrimary
-            )
+            Column {
+                Text(
+                    text = "Detected Audio Outputs",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = AudraTextPrimary
+                )
+                Text(
+                    text = "Live hardware detected by Android AudioManager",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AudraTextSecondary
+                )
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutputRoute.entries.forEach { route ->
-                    val selected = route == activeRoute
-                    val icon = when (route) {
-                        OutputRoute.USB_DAC -> Icons.Rounded.Usb
-                        OutputRoute.LDAC_BT -> Icons.Rounded.BluetoothAudio
-                        OutputRoute.PHONE_SPEAKER -> Icons.Rounded.Speaker
+                detectedDevices.forEach { device ->
+                    val selected = device.id == activeDevice.id && device.name == activeDevice.name
+                    val icon = when (device.kind) {
+                        OutputDeviceKind.USB_DAC -> Icons.Rounded.Usb
+                        OutputDeviceKind.BLUETOOTH -> Icons.Rounded.BluetoothAudio
+                        OutputDeviceKind.WIRED_HEADSET -> Icons.Rounded.Headphones
+                        OutputDeviceKind.SPEAKER -> Icons.Rounded.Speaker
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -254,7 +265,7 @@ fun OutputAndTimerSheet(
                                 color = if (selected) AudraAccentCyan else AudraGlassBorder,
                                 shape = RoundedCornerShape(16.dp)
                             )
-                            .clickable { onSelectOutput(route) }
+                            .clickable { onSelectOutput(device) }
                             .padding(14.dp)
                     ) {
                         Box(
@@ -275,9 +286,9 @@ fun OutputAndTimerSheet(
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(route.title, style = MaterialTheme.typography.titleMedium, color = AudraTextPrimary)
+                            Text(device.name, style = MaterialTheme.typography.titleMedium, color = AudraTextPrimary)
                             Text(
-                                "${route.subtitle} • ${route.maxSampleRate}",
+                                "${device.detail} • ${device.maxSampleRateLabel}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AudraTextSecondary
                             )
