@@ -42,6 +42,9 @@ data class PersistedAudraState(
     val listenBrainzUsername: String? = null,
     val discordRpcEnabled: Boolean = false,
     val discordToken: String? = null,
+    val discordLeadWithSong: Boolean = true,
+    val discordShowAudioQuality: Boolean = true,
+    val discordShowTimestamps: Boolean = true,
     val spotifySpDc: String? = null,
     val spotifyAccessToken: String? = null,
     val spotifyUserName: String? = null,
@@ -79,6 +82,9 @@ class AudraPreferences(private val context: Context) {
         val LB_USER = stringPreferencesKey("lb_user")
         val DISCORD_ENABLED = booleanPreferencesKey("discord_enabled")
         val DISCORD_TOKEN = stringPreferencesKey("discord_token")
+        val DISCORD_LEAD_SONG = booleanPreferencesKey("discord_lead_song")
+        val DISCORD_SHOW_QUALITY = booleanPreferencesKey("discord_show_quality")
+        val DISCORD_SHOW_TIMESTAMPS = booleanPreferencesKey("discord_show_timestamps")
         val SPOTIFY_SP_DC = stringPreferencesKey("spotify_sp_dc")
         val SPOTIFY_ACCESS_TOKEN = stringPreferencesKey("spotify_access_token")
         val SPOTIFY_USER_NAME = stringPreferencesKey("spotify_user_name")
@@ -122,6 +128,9 @@ class AudraPreferences(private val context: Context) {
             listenBrainzUsername = prefs[Keys.LB_USER]?.takeIf { it.isNotBlank() },
             discordRpcEnabled = prefs[Keys.DISCORD_ENABLED] ?: false,
             discordToken = prefs[Keys.DISCORD_TOKEN]?.takeIf { it.isNotBlank() },
+            discordLeadWithSong = prefs[Keys.DISCORD_LEAD_SONG] ?: true,
+            discordShowAudioQuality = prefs[Keys.DISCORD_SHOW_QUALITY] ?: true,
+            discordShowTimestamps = prefs[Keys.DISCORD_SHOW_TIMESTAMPS] ?: true,
             spotifySpDc = prefs[Keys.SPOTIFY_SP_DC]?.takeIf { it.isNotBlank() },
             spotifyAccessToken = prefs[Keys.SPOTIFY_ACCESS_TOKEN]?.takeIf { it.isNotBlank() },
             spotifyUserName = prefs[Keys.SPOTIFY_USER_NAME]?.takeIf { it.isNotBlank() },
@@ -230,6 +239,14 @@ class AudraPreferences(private val context: Context) {
 
     suspend fun setDiscordRpcEnabled(enabled: Boolean) {
         context.audraDataStore.edit { it[Keys.DISCORD_ENABLED] = enabled }
+    }
+
+    suspend fun saveDiscordOptions(leadWithSong: Boolean, showQuality: Boolean, showTimestamps: Boolean) {
+        context.audraDataStore.edit {
+            it[Keys.DISCORD_LEAD_SONG] = leadWithSong
+            it[Keys.DISCORD_SHOW_QUALITY] = showQuality
+            it[Keys.DISCORD_SHOW_TIMESTAMPS] = showTimestamps
+        }
     }
 
     suspend fun saveSpotifyAccount(

@@ -42,6 +42,9 @@ class DiscordRpcClient(
     private var lastSequence: Int? = null
     private var currentToken: String? = null
     private var enabled: Boolean = false
+    private var leadWithSong: Boolean = true
+    private var showAudioQuality: Boolean = true
+    private var showTimestamps: Boolean = true
     private val lastPresenceState = AtomicReference<PresenceSnapshot?>(null)
 
     private data class PresenceSnapshot(
@@ -63,6 +66,13 @@ class DiscordRpcClient(
         if (changed || webSocket == null) {
             connect(cleanToken)
         }
+    }
+
+    fun updateOptions(leadWithSong: Boolean, showAudioQuality: Boolean, showTimestamps: Boolean) {
+        this.leadWithSong = leadWithSong
+        this.showAudioQuality = showAudioQuality
+        this.showTimestamps = showTimestamps
+        lastPresenceState.get()?.let { sendPresence(it) }
     }
 
     fun updatePlayback(track: Track, isPlaying: Boolean, positionSec: Int) {
@@ -183,19 +193,29 @@ class DiscordRpcClient(
             val startMs = nowMs - (snapshot.positionSec * 1000L)
             val endMs = startMs + (snapshot.track.durationSec.coerceAtLeast(1) * 1000L)
 
+            val qualitySuffix = if (showAudioQuality) " • ${snapshot.track.format.compactSpec}" else ""
+            val detailsLine = if (leadWithSong) snapshot.track.title else snapshot.track.artist
+            val stateLine = if (leadWithSong) {
+                "by ${snapshot.track.artist}$qualitySuffix"
+            } else {
+                "${snapshot.track.title}$qualitySuffix"
+            }
+
             activities.put(
                 JSONObject().apply {
                     put("name", "Audra")
                     put("type", 2) // LISTENING
-                    put("details", snapshot.track.title.take(128))
-                    put("state", "by ${snapshot.track.artist} • ${snapshot.track.format.compactSpec}".take(128))
-                    put(
-                        "timestamps",
-                        JSONObject().apply {
-                            put("start", startMs)
-                            put("end", endMs)
-                        }
-                    )
+                    put("details", detailsLine.take(128))
+                    put("state", stateLine.take(128))
+                    if (showTimestamps) {
+                        put(
+                            "timestamps",
+                            JSONObject().apply {
+                                put("start", startMs)
+                                put("end", endMs)
+                            }
+                        )
+                    }
                     put(
                         "assets",
                         JSONObject().apply {

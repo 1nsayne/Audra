@@ -255,5 +255,8 @@ data class SettingsState(
     val discordRichPresence: Boolean = false,
     val discordRpcStatus: String = "Disconnected",
     val discordTokenConfigured: Boolean = false,
+    val discordLeadWithSong: Boolean = true,
+    val discordShowAudioQuality: Boolean = true,
+    val discordShowTimestamps: Boolean = true,
     val sleepTimerMinutes: Int? = null
 )
