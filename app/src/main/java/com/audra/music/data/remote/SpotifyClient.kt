@@ -1,0 +1,335 @@
+package com.audra.music.data.remote
+
+import android.content.Context
+import android.util.Log
+import androidx.compose.ui.graphics.Color
+import com.audra.music.data.model.ArtworkSpec
+import com.audra.music.data.model.ArtworkStyle
+import com.audra.music.data.model.AudioFormatInfo
+import com.audra.music.data.model.AudioSource
+import com.audra.music.data.model.CollectionType
+import com.audra.music.data.model.MusicCollection
+import com.audra.music.data.model.QualityTier
+import com.audra.music.data.model.SpotifyAccountInfo
+import com.audra.music.data.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+data class SpotifyImportedPlaylist(
+    val collection: MusicCollection,
+    val tracks: List<Track>
+)
+
+class SpotifyClient(
+    context: Context,
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(18, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+) {
+    companion object {
+        private const val TAG = "AudraSpotify"
+        private const val SPOTIFY_GREEN = 0xFF1DB954.toInt()
+        private const val SPOTIFY_DARK = 0xFF0A2E1A.toInt()
+        private const val SPOTIFY_ACCENT = 0xFF6EF3A5.toInt()
+    }
+
+    private val importedFile = File(context.filesDir, "spotify_imported_urls.json")
+
+    suspend fun fetchAccessTokenFromSpDc(spDc: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
+                .header("Cookie", "sp_dc=$spDc")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                JSONObject(body).optString("accessToken").takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+
+    suspend fun fetchProfile(accessToken: String): SpotifyAccountInfo? = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("https://api.spotify.com/v1/me")
+                .header("Authorization", "Bearer $accessToken")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val json = JSONObject(resp.body?.string().orEmpty())
+                val name = json.optString("display_name").ifBlank { json.optString("id", "Spotify User") }
+                val images = json.optJSONArray("images")
+                val avatar = images?.optJSONObject(0)?.optString("url")?.takeIf { it.isNotBlank() }
+                SpotifyAccountInfo(name = name, avatarUrl = avatar)
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "fetchProfile failed", e)
+            null
+        }
+    }
+
+    suspend fun fetchUserPlaylists(accessToken: String): List<MusicCollection> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("https://api.spotify.com/v1/me/playlists?limit=40")
+                .header("Authorization", "Bearer $accessToken")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use emptyList()
+                buildList {
+                    for (i in 0 until items.length()) {
+                        val obj = items.optJSONObject(i) ?: continue
+                        val plId = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                        val name = obj.optString("name", "Spotify Playlist")
+                        val count = obj.optJSONObject("tracks")?.optInt("total", 0) ?: 0
+                        val coverUrl = obj.optJSONArray("images")?.optJSONObject(0)?.optString("url")?.takeIf { it.isNotBlank() }
+                        add(
+                            MusicCollection(
+                                id = "sp_pl_$plId",
+                                title = name,
+                                subtitle = "$count tracks • Spotify",
+                                type = CollectionType.PLAYLIST,
+                                source = AudioSource.YOUTUBE_MUSIC,
+                                artwork = ArtworkSpec(
+                                    primaryColor = Color(SPOTIFY_GREEN),
+                                    secondaryColor = Color(SPOTIFY_DARK),
+                                    accentColor = Color(SPOTIFY_ACCENT),
+                                    style = ArtworkStyle.entries[abs(plId.hashCode()) % ArtworkStyle.entries.size],
+                                    monogram = name.take(2).uppercase(),
+                                    imageUri = coverUrl
+                                ),
+                                trackIds = emptyList(),
+                                description = "Synced from Spotify • Playback matched via YouTube Music",
+                                spotifyPlaylistId = plId
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "fetchUserPlaylists failed", e)
+            emptyList()
+        }
+    }
+
+    suspend fun fetchPlaylistTracks(playlistId: String, accessToken: String?): List<Track> = withContext(Dispatchers.IO) {
+        // 1) Try official Web API if bearer token is available
+        if (!accessToken.isNullOrBlank()) {
+            val apiTracks = runCatching {
+                val req = Request.Builder()
+                    .url("https://api.spotify.com/v1/playlists/$playlistId/tracks?limit=60")
+                    .header("Authorization", "Bearer $accessToken")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use emptyList()
+                    buildList {
+                        for (i in 0 until items.length()) {
+                            val t = items.optJSONObject(i)?.optJSONObject("track") ?: continue
+                            val trackId = t.optString("id").takeIf { it.isNotBlank() } ?: continue
+                            val title = t.optString("name").takeIf { it.isNotBlank() } ?: continue
+                            val artistsArr = t.optJSONArray("artists")
+                            val artist = buildString {
+                                if (artistsArr != null) {
+                                    for (a in 0 until artistsArr.length()) {
+                                        if (a > 0) append(", ")
+                                        append(artistsArr.optJSONObject(a)?.optString("name").orEmpty())
+                                    }
+                                }
+                            }.ifBlank { "Spotify Artist" }
+                            val albumObj = t.optJSONObject("album")
+                            val albumName = albumObj?.optString("name").orEmpty().ifBlank { "Spotify" }
+                            val cover = albumObj?.optJSONArray("images")?.optJSONObject(0)?.optString("url")?.takeIf { it.isNotBlank() }
+                            val durSec = (t.optLong("duration_ms", 200_000L) / 1000L).toInt().coerceAtLeast(1)
+
+                            add(
+                                Track(
+                                    id = "sp_$trackId",
+                                    title = title,
+                                    artist = artist,
+                                    album = albumName,
+                                    albumId = "sp_pl_$playlistId",
+                                    durationSec = durSec,
+                                    source = AudioSource.YOUTUBE_MUSIC,
+                                    format = AudioFormatInfo("OPUS", null, 48000, 160, QualityTier.HIGH_RES_STREAM, false),
+                                    artwork = ArtworkSpec(
+                                        primaryColor = Color(SPOTIFY_GREEN),
+                                        secondaryColor = Color(SPOTIFY_DARK),
+                                        accentColor = Color(SPOTIFY_ACCENT),
+                                        style = ArtworkStyle.entries[abs(trackId.hashCode()) % ArtworkStyle.entries.size],
+                                        monogram = title.take(2).uppercase(),
+                                        imageUri = cover
+                                    ),
+                                    spotifyUri = "spotify:track:$trackId",
+                                    trackNumber = i + 1
+                                )
+                            )
+                        }
+                    }
+                }
+            }.getOrElse { emptyList() }
+            if (apiTracks.isNotEmpty()) return@withContext apiTracks
+        }
+
+        // 2) Fallback: Spotify public embed JSON (works without API keys or login!)
+        importFromEmbed("playlist", playlistId)?.tracks.orEmpty()
+    }
+
+    /**
+     * Imports any public Spotify playlist or album from a link like:
+     * https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
+     * or https://open.spotify.com/album/... or spotify:playlist:...
+     */
+    suspend fun importPublicLink(rawInput: String): SpotifyImportedPlaylist? = withContext(Dispatchers.IO) {
+        val cleaned = rawInput.trim()
+        val match = Regex("""(?:open\.spotify\.com/(?:intl-[a-z]+/)?|spotify:)(playlist|album)[/:]([a-zA-Z0-9]+)""")
+            .find(cleaned)
+        val type = match?.groupValues?.getOrNull(1) ?: "playlist"
+        val id = match?.groupValues?.getOrNull(2) ?: cleaned.takeIf { it.matches(Regex("[a-zA-Z0-9]{22}")) }
+            ?: return@withContext null
+
+        val imported = importFromEmbed(type, id)
+        if (imported != null) {
+            saveImportedLink("$type:$id")
+        }
+        imported
+    }
+
+    suspend fun loadSavedImportedPlaylists(): List<SpotifyImportedPlaylist> = withContext(Dispatchers.IO) {
+        if (!importedFile.exists()) return@withContext emptyList()
+        val entries = runCatching {
+            val arr = JSONArray(importedFile.readText())
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.contains(":") } }
+        }.getOrElse { emptyList() }
+
+        entries.mapNotNull { entry ->
+            val parts = entry.split(":")
+            if (parts.size == 2) importFromEmbed(parts[0], parts[1]) else null
+        }
+    }
+
+    private fun saveImportedLink(key: String) {
+        runCatching {
+            val existing = if (importedFile.exists()) {
+                val arr = JSONArray(importedFile.readText())
+                (0 until arr.length()).map { arr.optString(it) }.toMutableList()
+            } else mutableListOf()
+            if (key !in existing) {
+                existing.add(0, key)
+                val out = JSONArray()
+                existing.take(20).forEach { out.put(it) }
+                importedFile.writeText(out.toString())
+            }
+        }
+    }
+
+    private fun importFromEmbed(type: String, id: String): SpotifyImportedPlaylist? {
+        return runCatching {
+            val req = Request.Builder()
+                .url("https://open.spotify.com/embed/$type/$id")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val html = resp.body?.string().orEmpty()
+                val marker = html.indexOf("__NEXT_DATA__")
+                if (marker < 0) return@use null
+                val jsonStart = html.indexOf('>', marker) + 1
+                val jsonEnd = html.indexOf("</script>", jsonStart)
+                if (jsonStart <= 0 || jsonEnd <= jsonStart) return@use null
+
+                val root = JSONObject(html.substring(jsonStart, jsonEnd))
+                val entity = root.optJSONObject("props")
+                    ?.optJSONObject("pageProps")
+                    ?.optJSONObject("state")
+                    ?.optJSONObject("data")
+                    ?.optJSONObject("entity")
+                    ?: return@use null
+
+                val name = entity.optString("name", "Spotify Playlist")
+                val coverUrl = entity.optJSONObject("coverArt")
+                    ?.optJSONArray("sources")
+                    ?.optJSONObject(0)
+                    ?.optString("url")
+                    ?.takeIf { it.isNotBlank() }
+
+                val trackList = entity.optJSONArray("trackList") ?: JSONArray()
+                val tracks = buildList {
+                    for (i in 0 until trackList.length()) {
+                        val t = trackList.optJSONObject(i) ?: continue
+                        val uri = t.optString("uri").ifBlank { "spotify:track:${id}_$i" }
+                        val trackId = uri.substringAfterLast(':')
+                        val title = t.optString("title").takeIf { it.isNotBlank() } ?: continue
+                        val artist = t.optString("subtitle", "Spotify Artist")
+                            .replace('\u00A0', ' ')
+                            .trim()
+                        val durSec = (t.optLong("duration", 200_000L) / 1000L).toInt().coerceAtLeast(1)
+
+                        add(
+                            Track(
+                                id = "sp_$trackId",
+                                title = title,
+                                artist = artist,
+                                album = name,
+                                albumId = "sp_${type}_$id",
+                                durationSec = durSec,
+                                source = AudioSource.YOUTUBE_MUSIC,
+                                format = AudioFormatInfo("OPUS", null, 48000, 160, QualityTier.HIGH_RES_STREAM, false),
+                                artwork = ArtworkSpec(
+                                    primaryColor = Color(SPOTIFY_GREEN),
+                                    secondaryColor = Color(SPOTIFY_DARK),
+                                    accentColor = Color(SPOTIFY_ACCENT),
+                                    style = ArtworkStyle.entries[abs(trackId.hashCode()) % ArtworkStyle.entries.size],
+                                    monogram = title.take(2).uppercase(),
+                                    imageUri = coverUrl
+                                ),
+                                spotifyUri = uri,
+                                trackNumber = i + 1
+                            )
+                        )
+                    }
+                }
+
+                if (tracks.isEmpty()) return@use null
+
+                val collection = MusicCollection(
+                    id = "sp_${type}_$id",
+                    title = name,
+                    subtitle = "${tracks.size} tracks • Spotify",
+                    type = if (type == "album") CollectionType.ALBUM else CollectionType.PLAYLIST,
+                    source = AudioSource.YOUTUBE_MUSIC,
+                    artwork = ArtworkSpec(
+                        primaryColor = Color(SPOTIFY_GREEN),
+                        secondaryColor = Color(SPOTIFY_DARK),
+                        accentColor = Color(SPOTIFY_ACCENT),
+                        style = ArtworkStyle.entries[abs(id.hashCode()) % ArtworkStyle.entries.size],
+                        monogram = name.take(2).uppercase(),
+                        imageUri = coverUrl
+                    ),
+                    trackIds = tracks.map { it.id },
+                    description = "Loaded from Spotify • Playback uses YouTube Music",
+                    spotifyPlaylistId = id
+                )
+
+                SpotifyImportedPlaylist(collection = collection, tracks = tracks)
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "importFromEmbed($type/$id) failed", e)
+            null
+        }
+    }
+}

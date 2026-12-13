@@ -71,11 +71,14 @@ import com.audra.music.ui.screens.HomeScreen
 import com.audra.music.ui.screens.LastFmConnectDialog
 import com.audra.music.ui.screens.LibraryScreen
 import com.audra.music.ui.screens.ListenBrainzConnectDialog
+import com.audra.music.ui.screens.ListenTogetherScreen
 import com.audra.music.ui.screens.NowPlayingScreen
 import com.audra.music.ui.screens.OutputAndTimerSheet
 import com.audra.music.ui.screens.QueueBottomSheet
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
+import com.audra.music.ui.screens.SpotifyImportPlaylistDialog
+import com.audra.music.ui.screens.SpotifyLoginScreen
 import com.audra.music.ui.screens.TrackActionsAndPlaylistSheet
 import com.audra.music.ui.screens.YouTubeLoginScreen
 import com.audra.music.ui.state.AudraViewModel
@@ -107,7 +110,10 @@ fun AudraApp(
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAccountIntegrations by remember { mutableStateOf(false) }
+    var showListenTogether by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
+    var showSpotifyLogin by remember { mutableStateOf(false) }
+    var showSpotifyImportDialog by remember { mutableStateOf(false) }
 
     // Modal Bottom Sheets & Playlist Dialogs
     var showAudioEngineSheet by remember { mutableStateOf(false) }
@@ -155,10 +161,12 @@ fun AudraApp(
     }
 
     // System back button hierarchy
-    BackHandler(enabled = showYouTubeLogin || uiState.isNowPlayingExpanded || showAccountIntegrations || showSettings || activeCollection != null) {
+    BackHandler(enabled = showSpotifyLogin || showYouTubeLogin || uiState.isNowPlayingExpanded || showListenTogether || showAccountIntegrations || showSettings || activeCollection != null) {
         when {
+            showSpotifyLogin -> showSpotifyLogin = false
             showYouTubeLogin -> showYouTubeLogin = false
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
+            showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
             showSettings -> showSettings = false
             activeCollection != null -> activeCollection = null
@@ -209,6 +217,18 @@ fun AudraApp(
 
             // Primary Screen Content
             when {
+                showListenTogether -> {
+                    ListenTogetherScreen(
+                        state = uiState.listenTogether,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showListenTogether = false },
+                        onCreateRoom = viewModel::createListenTogetherRoom,
+                        onJoinRoom = viewModel::joinListenTogetherRoom,
+                        onLeaveRoom = viewModel::leaveListenTogetherRoom,
+                        onCopiedNotice = viewModel::showToast
+                    )
+                }
+
                 showAccountIntegrations -> {
                     AccountIntegrationsScreen(
                         uiState = uiState,
@@ -217,6 +237,10 @@ fun AudraApp(
                         onSignInYouTube = { showYouTubeLogin = true },
                         onSyncYouTube = viewModel::syncYouTubeLibrary,
                         onSignOutYouTube = viewModel::signOutYouTubeMusic,
+                        onConnectSpotify = { showSpotifyLogin = true },
+                        onImportSpotifyLink = { showSpotifyImportDialog = true },
+                        onSyncSpotify = viewModel::syncSpotifyLibrary,
+                        onDisconnectSpotify = viewModel::disconnectSpotify,
                         onConfigureDiscordRpc = { showDiscordRpcDialog = true },
                         onToggleDiscordRpc = viewModel::toggleDiscordRpcEnabled,
                         onConfigureListenBrainz = { showListenBrainzDialog = true },
@@ -233,6 +257,7 @@ fun AudraApp(
                         bottomContentPadding = bottomListInset,
                         onBack = { showSettings = false },
                         onOpenAccountIntegrations = { showAccountIntegrations = true },
+                        onOpenListenTogether = { showListenTogether = true },
                         onOpenAudioEngine = { showAudioEngineSheet = true },
                         onToggleBitPerfect = viewModel::toggleBitPerfect,
                         onToggleGapless = viewModel::toggleGapless,
@@ -362,6 +387,7 @@ fun AudraApp(
                     onSelectTab = { tab ->
                         activeTab = tab
                         activeCollection = null
+                        showListenTogether = false
                         showAccountIntegrations = false
                         showSettings = false
                     }
@@ -413,6 +439,25 @@ fun AudraApp(
                         viewModel.onYouTubeLoginSuccess(cookie)
                     },
                     onDismiss = { showYouTubeLogin = false }
+                )
+            }
+
+            // Full-Screen Spotify Sign-In WebView
+            AnimatedVisibility(
+                visible = showSpotifyLogin,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
+            ) {
+                SpotifyLoginScreen(
+                    onLoginSuccess = { spDc, accessToken ->
+                        showSpotifyLogin = false
+                        viewModel.onSpotifyLoginSuccess(spDc, accessToken)
+                    },
+                    onImportLinkInstead = {
+                        showSpotifyLogin = false
+                        showSpotifyImportDialog = true
+                    },
+                    onDismiss = { showSpotifyLogin = false }
                 )
             }
 
@@ -565,6 +610,17 @@ fun AudraApp(
                 onDisconnect = {
                     showListenBrainzDialog = false
                     viewModel.disconnectListenBrainz()
+                }
+            )
+        }
+
+        // Import Spotify Public Playlist Dialog
+        if (showSpotifyImportDialog) {
+            SpotifyImportPlaylistDialog(
+                onDismiss = { showSpotifyImportDialog = false },
+                onImportLink = { url ->
+                    showSpotifyImportDialog = false
+                    viewModel.importSpotifyPlaylistLink(url)
                 }
             )
         }

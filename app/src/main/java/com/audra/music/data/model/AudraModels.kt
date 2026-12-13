@@ -80,6 +80,7 @@ data class Track(
     val artwork: ArtworkSpec,
     val mediaUri: String? = null,
     val youtubeVideoId: String? = null,
+    val spotifyUri: String? = null,
     val folderPath: String? = null,
     val isDownloaded: Boolean = false,
     val isFavorite: Boolean = false,
@@ -100,6 +101,7 @@ data class MusicCollection(
     val year: Int = 2025,
     val description: String = "",
     val ytBrowseId: String? = null,
+    val spotifyPlaylistId: String? = null,
     val isCustomEditable: Boolean = false
 )
 
@@ -213,6 +215,24 @@ data class YouTubeAccountInfo(
 )
 
 @Immutable
+data class SpotifyAccountInfo(
+    val name: String,
+    val avatarUrl: String? = null,
+    val playlistCount: Int = 0
+)
+
+@Immutable
+data class ListenTogetherState(
+    val isActive: Boolean = false,
+    val isHost: Boolean = false,
+    val roomCode: String = "",
+    val hostName: String = "",
+    val peers: List<String> = emptyList(),
+    val statusText: String = "Not in a room",
+    val syncedTrackTitle: String? = null
+)
+
+@Immutable
 data class SettingsState(
     val localOnlyMode: Boolean = false,
     val amoledPureBlack: Boolean = true,
@@ -221,6 +241,8 @@ data class SettingsState(
     val showBitrateBadges: Boolean = true,
     val ytMusicSignedIn: Boolean = false,
     val ytAccount: YouTubeAccountInfo? = null,
+    val spotifyConnected: Boolean = false,
+    val spotifyAccount: SpotifyAccountInfo? = null,
     val ytStreamingQuality: String = "Opus 256k",
     val offlineDownloadQuality: String = "Opus 256k",
     val localScanFolders: List<String> = listOf("/Music", "/Download"),

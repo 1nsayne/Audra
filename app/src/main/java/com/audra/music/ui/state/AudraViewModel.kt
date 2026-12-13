@@ -18,24 +18,33 @@ import androidx.media3.session.SessionToken
 import com.audra.music.data.downloads.OfflineDownloadManager
 import com.audra.music.data.history.ListeningHistoryStore
 import com.audra.music.data.integrations.DiscordRpcClient
+import com.audra.music.data.integrations.IncomingSyncEvent
+import com.audra.music.data.integrations.ListenTogetherClient
 import com.audra.music.data.integrations.ScrobbleCredentials
 import com.audra.music.data.integrations.ScrobbleManager
 import com.audra.music.data.local.LocalMusicRepository
+import com.audra.music.data.model.ArtworkSpec
+import com.audra.music.data.model.ArtworkStyle
 import com.audra.music.data.model.ArtistItem
 import com.audra.music.data.model.AudioEngineState
+import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
+import com.audra.music.data.model.ListenTogetherState
 import com.audra.music.data.model.MusicCollection
+import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.RepeatMode
 import com.audra.music.data.model.SettingsState
+import com.audra.music.data.model.SpotifyAccountInfo
 import com.audra.music.data.model.Track
 import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.playlists.CustomPlaylistStore
 import com.audra.music.data.prefs.AudraPreferences
 import com.audra.music.data.remote.LrclibClient
+import com.audra.music.data.remote.SpotifyClient
 import com.audra.music.data.remote.YouTubeMusicClient
 import com.audra.music.data.repository.SampleCatalog
 import com.audra.music.player.ArtworkPaletteExtractor
@@ -85,6 +94,7 @@ data class AudraUiState(
     val recentSearches: List<String> = listOf("The Weeknd", "Daft Punk", "Lo-Fi", "FLAC"),
     val audioEngine: AudioEngineState = AudioEngineState(),
     val settings: SettingsState = SettingsState(),
+    val listenTogether: ListenTogetherState = ListenTogetherState(),
     val hasAudioPermission: Boolean = false,
     val isScanningLocal: Boolean = false,
     val isDeviceLibraryLoaded: Boolean = false,
@@ -115,12 +125,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = AudraPreferences(appContext)
     private val localRepository = LocalMusicRepository(appContext)
     private val ytMusicClient = YouTubeMusicClient()
+    private val spotifyClient = SpotifyClient(appContext)
     private val lrclibClient = LrclibClient(appContext)
     private val downloadManager = OfflineDownloadManager(appContext)
     private val customPlaylistStore = CustomPlaylistStore(appContext)
     private val historyStore = ListeningHistoryStore(appContext)
     private val scrobbleManager = ScrobbleManager(appContext)
     private val discordRpc = DiscordRpcClient()
+    private val listenTogetherClient = ListenTogetherClient()
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
 
@@ -129,6 +141,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var savedLastFmApiSecret: String? = null
     private var savedListenBrainzToken: String? = null
     private var savedDiscordToken: String? = null
+    private var savedSpotifySpDc: String? = null
+    private var savedSpotifyAccessToken: String? = null
+    private var cachedSpotifyPlaylists: List<MusicCollection> = emptyList()
+    private var cachedSpotifyPlaylistTracksMap: MutableMap<String, List<Track>> = mutableMapOf()
+    private val spotifyToYtVideoCache: MutableMap<String, String> = mutableMapOf()
 
     private var controller: MediaController? = null
     private var sleepTimerJob: Job? = null
@@ -152,6 +169,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isPlaying = isPlaying) }
             val st = _uiState.value
             discordRpc.updatePlayback(st.currentTrack, isPlaying, st.positionSec)
+            listenTogetherClient.broadcastSync(st.currentTrack, isPlaying, st.positionSec)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -176,6 +194,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             val cur = _uiState.value
             viewModelScope.launch { scrobbleManager.onTrackStarted(cur.currentTrack) }
             discordRpc.updatePlayback(cur.currentTrack, cur.isPlaying, 0)
+            listenTogetherClient.broadcastSync(cur.currentTrack, cur.isPlaying, 0)
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -242,6 +261,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             savedLastFmApiSecret = saved.lastFmApiSecret
             savedListenBrainzToken = saved.listenBrainzToken
             savedDiscordToken = saved.discordToken
+            savedSpotifySpDc = saved.spotifySpDc
+            savedSpotifyAccessToken = saved.spotifyAccessToken
+
+            val restoredSpotify = if (!saved.spotifyUserName.isNullOrBlank() || !saved.spotifySpDc.isNullOrBlank() || !saved.spotifyAccessToken.isNullOrBlank()) {
+                SpotifyAccountInfo(
+                    name = saved.spotifyUserName ?: "Spotify Connected",
+                    avatarUrl = saved.spotifyAvatarUrl
+                )
+            } else null
 
             _uiState.update { state ->
                 state.copy(
@@ -252,6 +280,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         showBitrateBadges = saved.showBitrateBadges,
                         ytMusicSignedIn = restoredAccount != null,
                         ytAccount = restoredAccount,
+                        spotifyConnected = restoredSpotify != null,
+                        spotifyAccount = restoredSpotify,
                         lastFmScrobbling = saved.lastFmEnabled,
                         lastFmUsername = saved.lastFmUsername,
                         listenBrainzScrobbling = saved.listenBrainzEnabled,
@@ -280,6 +310,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             customPlaylistStore.load()
             historyStore.load()
             scrobbleManager.loadQueue()
+            loadSavedSpotifyImports()
+            if (restoredSpotify != null) {
+                syncSpotifyLibraryInternal(silent = true)
+            }
 
             if (checkAudioPermission()) {
                 scanLocalLibraryInternal(silent = true)
@@ -369,7 +403,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val hasRealLocal = cachedLocalTracks.isNotEmpty()
         val hasYtAccountData = cachedYtLikedTracks.isNotEmpty() || cachedYtPlaylists.isNotEmpty()
 
-        val allPlaylistTracks = cachedYtPlaylistTracksMap.values.flatten()
+        val allPlaylistTracks = cachedYtPlaylistTracksMap.values.flatten() +
+            cachedSpotifyPlaylistTracksMap.values.flatten()
+        val hasSpotifyData = cachedSpotifyPlaylists.isNotEmpty()
 
         val mergedTracks = buildList {
             if (hasRealLocal) {
@@ -424,6 +460,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
             }
+            if (cachedSpotifyPlaylists.isNotEmpty()) {
+                addAll(
+                    cachedSpotifyPlaylists.map { pl ->
+                        val loaded = pl.spotifyPlaylistId?.let { cachedSpotifyPlaylistTracksMap[it] }
+                        if (!loaded.isNullOrEmpty()) pl.copy(trackIds = loaded.map { it.id }) else pl
+                    }
+                )
+            }
             if (downloads.isNotEmpty()) {
                 add(
                     MusicCollection(
@@ -438,7 +482,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-            if (!hasRealLocal && !hasYtAccountData && customCollections.isEmpty()) {
+            if (!hasRealLocal && !hasYtAccountData && !hasSpotifyData && customCollections.isEmpty()) {
                 addAll(SampleCatalog.collections)
             }
         }
@@ -580,6 +624,21 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadCollectionTracksIfNeeded(collection: MusicCollection) {
+        val spId = collection.spotifyPlaylistId
+        if (!spId.isNullOrBlank() && !cachedSpotifyPlaylistTracksMap.containsKey(spId)) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isLoadingCollection = true) }
+                val token = ensureSpotifyAccessToken()
+                val fetched = spotifyClient.fetchPlaylistTracks(spId, token)
+                if (fetched.isNotEmpty()) {
+                    cachedSpotifyPlaylistTracksMap[spId] = fetched
+                    rebuildMergedLibrary()
+                }
+                _uiState.update { it.copy(isLoadingCollection = false) }
+            }
+            return
+        }
+
         val browseId = collection.ytBrowseId ?: return
         if (cachedYtPlaylistTracksMap.containsKey(browseId)) return
 
@@ -591,6 +650,211 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 rebuildMergedLibrary()
             }
             _uiState.update { it.copy(isLoadingCollection = false) }
+        }
+    }
+
+    // Spotify Sign-In, Sync & Public Playlist Import
+    private suspend fun ensureSpotifyAccessToken(): String? {
+        if (!savedSpotifyAccessToken.isNullOrBlank()) return savedSpotifyAccessToken
+        val spDc = savedSpotifySpDc ?: return null
+        val fresh = spotifyClient.fetchAccessTokenFromSpDc(spDc)
+        if (!fresh.isNullOrBlank()) {
+            savedSpotifyAccessToken = fresh
+        }
+        return fresh
+    }
+
+    private fun loadSavedSpotifyImports() {
+        viewModelScope.launch {
+            val imported = spotifyClient.loadSavedImportedPlaylists()
+            if (imported.isNotEmpty()) {
+                imported.forEach { item ->
+                    item.collection.spotifyPlaylistId?.let { id ->
+                        cachedSpotifyPlaylistTracksMap[id] = item.tracks
+                    }
+                }
+                val importedCols = imported.map { it.collection }
+                cachedSpotifyPlaylists = (importedCols + cachedSpotifyPlaylists).distinctBy { it.id }
+                rebuildMergedLibrary()
+            }
+        }
+    }
+
+    fun onSpotifyLoginSuccess(spDc: String?, accessToken: String?) {
+        savedSpotifySpDc = spDc
+        savedSpotifyAccessToken = accessToken
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Connecting Spotify & loading playlists...") }
+            val token = ensureSpotifyAccessToken()
+            val profile = token?.let { spotifyClient.fetchProfile(it) }
+                ?: SpotifyAccountInfo(name = "Spotify Connected")
+
+            preferences.saveSpotifyAccount(spDc, token, profile.name, profile.avatarUrl)
+            _uiState.update {
+                it.copy(
+                    settings = it.settings.copy(
+                        spotifyConnected = true,
+                        spotifyAccount = profile
+                    )
+                )
+            }
+            syncSpotifyLibraryInternal(silent = false)
+        }
+    }
+
+    fun syncSpotifyLibrary() {
+        viewModelScope.launch { syncSpotifyLibraryInternal(silent = false) }
+    }
+
+    private suspend fun syncSpotifyLibraryInternal(silent: Boolean) {
+        val token = ensureSpotifyAccessToken()
+        if (token.isNullOrBlank()) {
+            if (!silent) {
+                _uiState.update { it.copy(snackbarMessage = "Spotify connected — paste any playlist link to import") }
+            }
+            return
+        }
+        val playlists = spotifyClient.fetchUserPlaylists(token)
+        if (playlists.isNotEmpty()) {
+            cachedSpotifyPlaylists = (playlists + cachedSpotifyPlaylists).distinctBy { it.id }
+            _uiState.update { state ->
+                val curAcc = state.settings.spotifyAccount ?: SpotifyAccountInfo(name = "Spotify")
+                state.copy(
+                    settings = state.settings.copy(
+                        spotifyAccount = curAcc.copy(playlistCount = playlists.size)
+                    ),
+                    snackbarMessage = if (!silent) "Loaded ${playlists.size} Spotify playlists (playback via YouTube Music)" else null
+                )
+            }
+            rebuildMergedLibrary()
+        } else if (!silent) {
+            _uiState.update { it.copy(snackbarMessage = "Connected Spotify! You can also paste any playlist link to import.") }
+        }
+    }
+
+    fun importSpotifyPlaylistLink(rawUrl: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Loading Spotify playlist...") }
+            val imported = spotifyClient.importPublicLink(rawUrl)
+            if (imported == null) {
+                _uiState.update { it.copy(snackbarMessage = "Could not read Spotify playlist link — check that it's public") }
+                return@launch
+            }
+            imported.collection.spotifyPlaylistId?.let { id ->
+                cachedSpotifyPlaylistTracksMap[id] = imported.tracks
+            }
+            cachedSpotifyPlaylists = (listOf(imported.collection) + cachedSpotifyPlaylists).distinctBy { it.id }
+            rebuildMergedLibrary()
+            _uiState.update {
+                it.copy(snackbarMessage = "Imported \"${imported.collection.title}\" (${imported.tracks.size} tracks) into Library → Playlists")
+            }
+        }
+    }
+
+    fun disconnectSpotify() {
+        savedSpotifySpDc = null
+        savedSpotifyAccessToken = null
+        cachedSpotifyPlaylists = emptyList()
+        cachedSpotifyPlaylistTracksMap.clear()
+        runCatching {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        }
+        viewModelScope.launch {
+            preferences.clearSpotifyAccount()
+            _uiState.update {
+                it.copy(
+                    settings = it.settings.copy(spotifyConnected = false, spotifyAccount = null),
+                    snackbarMessage = "Disconnected Spotify"
+                )
+            }
+            rebuildMergedLibrary()
+        }
+    }
+
+    // Listen Together Room Management
+    fun createListenTogetherRoom() {
+        val displayName = _uiState.value.settings.ytAccount?.name
+            ?: _uiState.value.settings.spotifyAccount?.name
+            ?: "Audra Host"
+        val code = listenTogetherClient.createRoom(displayName) {
+            val st = _uiState.value
+            listenTogetherClient.broadcastSync(st.currentTrack, st.isPlaying, st.positionSec)
+        }
+        val st = _uiState.value
+        listenTogetherClient.broadcastSync(st.currentTrack, st.isPlaying, st.positionSec)
+        _uiState.update { it.copy(snackbarMessage = "Room $code live! Share code with friends") }
+    }
+
+    fun joinListenTogetherRoom(code: String) {
+        val guestName = _uiState.value.settings.ytAccount?.name ?: "Guest"
+        listenTogetherClient.joinRoom(code, guestName) { sync ->
+            handleIncomingListenTogetherSync(sync)
+        }
+        _uiState.update { it.copy(snackbarMessage = "Joining Listen Together room ${code.uppercase()}...") }
+    }
+
+    fun leaveListenTogetherRoom() {
+        listenTogetherClient.leaveRoom()
+        _uiState.update { it.copy(snackbarMessage = "Left Listen Together room") }
+    }
+
+    fun showToast(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
+    }
+
+    private fun handleIncomingListenTogetherSync(sync: IncomingSyncEvent) {
+        viewModelScope.launch {
+            val cur = _uiState.value
+            val sameTrack = (sync.youtubeVideoId != null && cur.currentTrack.youtubeVideoId == sync.youtubeVideoId) ||
+                (cur.currentTrack.title.equals(sync.title, ignoreCase = true) && cur.currentTrack.artist.equals(sync.artist, ignoreCase = true))
+
+            if (sameTrack) {
+                val drift = kotlin.math.abs(cur.positionSec - sync.expectedPositionSec)
+                if (drift > 2) {
+                    seekToSeconds(sync.expectedPositionSec)
+                }
+                val mc = controller
+                if (mc != null) {
+                    if (sync.isPlaying && !mc.isPlaying) mc.play()
+                    else if (!sync.isPlaying && mc.isPlaying) mc.pause()
+                }
+            } else {
+                // Match track via videoId or search YouTube Music automatically
+                val resolvedVid = sync.youtubeVideoId ?: ytMusicClient
+                    .searchSongs("${sync.title} ${sync.artist}", limit = 1)
+                    .firstOrNull()?.youtubeVideoId
+
+                if (resolvedVid != null) {
+                    val syncedTrack = Track(
+                        id = "yt_$resolvedVid",
+                        title = sync.title,
+                        artist = sync.artist,
+                        album = sync.album,
+                        albumId = "lt_room",
+                        durationSec = sync.durationSec,
+                        source = AudioSource.YOUTUBE_MUSIC,
+                        format = AudioFormatInfo("OPUS", null, 48000, 160, QualityTier.HIGH_RES_STREAM, false),
+                        artwork = ArtworkSpec(
+                            primaryColor = androidx.compose.ui.graphics.Color(0xFF47D7FF),
+                            secondaryColor = androidx.compose.ui.graphics.Color(0xFF102A43),
+                            accentColor = androidx.compose.ui.graphics.Color(0xFF9B7BFF),
+                            style = ArtworkStyle.ORBITAL_RINGS,
+                            monogram = sync.title.take(2).uppercase(),
+                            imageUri = sync.artworkUrl
+                        ),
+                        youtubeVideoId = resolvedVid
+                    )
+                    playTrack(syncedTrack, listOf(syncedTrack))
+                    delay(1200L)
+                    if (sync.expectedPositionSec > 2) {
+                        seekToSeconds(sync.expectedPositionSec)
+                    }
+                    if (!sync.isPlaying) {
+                        controller?.pause()
+                    }
+                }
+            }
         }
     }
 
@@ -719,6 +983,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             discordRpc.status.collectLatest { status ->
                 _uiState.update { it.copy(settings = it.settings.copy(discordRpcStatus = status)) }
+            }
+        }
+        viewModelScope.launch {
+            listenTogetherClient.state.collectLatest { ltState ->
+                _uiState.update { it.copy(listenTogether = ltState) }
             }
         }
     }
@@ -1086,11 +1355,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Case 2: Live YouTube Music Track (resolve adaptive Opus/AAC stream via InnerTube)
-        val videoId = resolvedTrack.youtubeVideoId
-        if (!videoId.isNullOrBlank()) {
+        // Case 2: Live YouTube Music OR Spotify Track (matched seamlessly via YouTube Music!)
+        val directVideoId = resolvedTrack.youtubeVideoId ?: resolvedTrack.spotifyUri?.let { spotifyToYtVideoCache[it] }
+        if (!directVideoId.isNullOrBlank() || !resolvedTrack.spotifyUri.isNullOrBlank()) {
             streamResolveJob = viewModelScope.launch {
                 _uiState.update { it.copy(isResolvingStream = true) }
+                val videoId = directVideoId ?: run {
+                    val match = ytMusicClient.searchSongs("${resolvedTrack.title} ${resolvedTrack.artist}", limit = 1).firstOrNull()
+                    match?.youtubeVideoId?.also { foundVid ->
+                        resolvedTrack.spotifyUri?.let { spotifyToYtVideoCache[it] = foundVid }
+                    }
+                }
+                if (videoId.isNullOrBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            isResolvingStream = false,
+                            snackbarMessage = "Could not match \"${resolvedTrack.title}\" on YouTube Music"
+                        )
+                    }
+                    return@launch
+                }
                 val stream = ytMusicClient.resolveAudioStream(videoId)
                 _uiState.update { it.copy(isResolvingStream = false) }
                 if (stream == null) {
@@ -1101,6 +1385,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val enriched = resolvedTrack.copy(
+                    youtubeVideoId = videoId,
                     format = stream.formatInfo,
                     durationSec = if (stream.durationSec > 0) stream.durationSec else resolvedTrack.durationSec
                 )
@@ -1113,6 +1398,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 mc.setMediaItem(enriched.toMediaItem(stream.streamUrl))
                 mc.prepare()
                 mc.play()
+                listenTogetherClient.broadcastSync(enriched, true, 0)
             }
             return
         }
@@ -1164,6 +1450,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(positionSec = clamped) }
         val st = _uiState.value
         discordRpc.updatePlayback(st.currentTrack, st.isPlaying, clamped)
+        listenTogetherClient.broadcastSync(st.currentTrack, st.isPlaying, clamped)
     }
 
     fun skipNext() {
@@ -1597,6 +1884,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         ytSearchJob?.cancel()
         lyricsJob?.cancel()
         streamResolveJob?.cancel()
+        listenTogetherClient.leaveRoom()
         discordRpc.disconnect()
         outputMonitor.release()
         controller?.removeListener(playerListener)

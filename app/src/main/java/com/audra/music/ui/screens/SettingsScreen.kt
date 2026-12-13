@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonOutline
@@ -87,6 +88,7 @@ fun SettingsScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onOpenAccountIntegrations: () -> Unit,
+    onOpenListenTogether: () -> Unit,
     onOpenAudioEngine: () -> Unit,
     onToggleBitPerfect: (Boolean) -> Unit,
     onToggleGapless: (Boolean) -> Unit,
@@ -259,25 +261,45 @@ fun SettingsScreen(
             }
         }
 
-        // Single clean Account & integrations entry card (opens dedicated sub-screen)
-        val showAccountCard = matches(
-            "account", "google", "youtube", "integrations",
+        // Account & integrations + Listen together Card (matches reference screenshot!)
+        val showAccountRow = matches(
+            "account", "google", "youtube", "spotify", "integrations",
             "last.fm", "listenbrainz", "scrobble", "discord", "rich presence"
         )
-        if (showAccountCard) {
+        val showListenTogetherRow = matches("listen together", "room", "code", "share", "sync", "friends")
+        if (showAccountRow || showListenTogetherRow) {
             item {
                 val accountSubtitle = when {
                     settings.ytMusicSignedIn && settings.ytAccount != null -> settings.ytAccount.name
+                    settings.spotifyConnected && settings.spotifyAccount != null -> "Spotify • ${settings.spotifyAccount.name}"
                     settings.lastFmUsername != null || settings.listenBrainzUsername != null || settings.discordTokenConfigured -> "Integrations connected"
                     else -> "Not signed in"
                 }
                 SettingsCardContainer {
-                    SettingsNavRow(
-                        icon = Icons.Rounded.PersonOutline,
-                        title = "Account & integrations",
-                        subtitle = accountSubtitle,
-                        onClick = onOpenAccountIntegrations
-                    )
+                    if (showAccountRow) {
+                        SettingsNavRow(
+                            icon = Icons.Rounded.PersonOutline,
+                            title = "Account & integrations",
+                            subtitle = accountSubtitle,
+                            onClick = onOpenAccountIntegrations
+                        )
+                    }
+                    if (showAccountRow && showListenTogetherRow) {
+                        SettingsRowDivider()
+                    }
+                    if (showListenTogetherRow) {
+                        SettingsNavRow(
+                            icon = Icons.Rounded.Groups,
+                            title = "Listen together",
+                            subtitle = if (uiState.listenTogether.isActive) {
+                                "Active room ${uiState.listenTogether.roomCode} • ${uiState.listenTogether.peers.size} listening"
+                            } else {
+                                "Share a code and play the same music, in time"
+                            },
+                            badgeText = if (uiState.listenTogether.isActive) "LIVE" else null,
+                            onClick = onOpenListenTogether
+                        )
+                    }
                 }
             }
         }

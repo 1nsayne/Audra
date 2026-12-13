@@ -41,7 +41,11 @@ data class PersistedAudraState(
     val listenBrainzToken: String? = null,
     val listenBrainzUsername: String? = null,
     val discordRpcEnabled: Boolean = false,
-    val discordToken: String? = null
+    val discordToken: String? = null,
+    val spotifySpDc: String? = null,
+    val spotifyAccessToken: String? = null,
+    val spotifyUserName: String? = null,
+    val spotifyAvatarUrl: String? = null
 )
 
 class AudraPreferences(private val context: Context) {
@@ -75,6 +79,10 @@ class AudraPreferences(private val context: Context) {
         val LB_USER = stringPreferencesKey("lb_user")
         val DISCORD_ENABLED = booleanPreferencesKey("discord_enabled")
         val DISCORD_TOKEN = stringPreferencesKey("discord_token")
+        val SPOTIFY_SP_DC = stringPreferencesKey("spotify_sp_dc")
+        val SPOTIFY_ACCESS_TOKEN = stringPreferencesKey("spotify_access_token")
+        val SPOTIFY_USER_NAME = stringPreferencesKey("spotify_user_name")
+        val SPOTIFY_AVATAR_URL = stringPreferencesKey("spotify_avatar_url")
     }
 
     val stateFlow: Flow<PersistedAudraState> = context.audraDataStore.data.map { prefs ->
@@ -113,7 +121,11 @@ class AudraPreferences(private val context: Context) {
             listenBrainzToken = prefs[Keys.LB_TOKEN]?.takeIf { it.isNotBlank() },
             listenBrainzUsername = prefs[Keys.LB_USER]?.takeIf { it.isNotBlank() },
             discordRpcEnabled = prefs[Keys.DISCORD_ENABLED] ?: false,
-            discordToken = prefs[Keys.DISCORD_TOKEN]?.takeIf { it.isNotBlank() }
+            discordToken = prefs[Keys.DISCORD_TOKEN]?.takeIf { it.isNotBlank() },
+            spotifySpDc = prefs[Keys.SPOTIFY_SP_DC]?.takeIf { it.isNotBlank() },
+            spotifyAccessToken = prefs[Keys.SPOTIFY_ACCESS_TOKEN]?.takeIf { it.isNotBlank() },
+            spotifyUserName = prefs[Keys.SPOTIFY_USER_NAME]?.takeIf { it.isNotBlank() },
+            spotifyAvatarUrl = prefs[Keys.SPOTIFY_AVATAR_URL]?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -218,5 +230,28 @@ class AudraPreferences(private val context: Context) {
 
     suspend fun setDiscordRpcEnabled(enabled: Boolean) {
         context.audraDataStore.edit { it[Keys.DISCORD_ENABLED] = enabled }
+    }
+
+    suspend fun saveSpotifyAccount(
+        spDc: String?,
+        accessToken: String?,
+        userName: String?,
+        avatarUrl: String?
+    ) {
+        context.audraDataStore.edit {
+            if (!spDc.isNullOrBlank()) it[Keys.SPOTIFY_SP_DC] = spDc else it.remove(Keys.SPOTIFY_SP_DC)
+            if (!accessToken.isNullOrBlank()) it[Keys.SPOTIFY_ACCESS_TOKEN] = accessToken else it.remove(Keys.SPOTIFY_ACCESS_TOKEN)
+            if (!userName.isNullOrBlank()) it[Keys.SPOTIFY_USER_NAME] = userName else it.remove(Keys.SPOTIFY_USER_NAME)
+            if (!avatarUrl.isNullOrBlank()) it[Keys.SPOTIFY_AVATAR_URL] = avatarUrl else it.remove(Keys.SPOTIFY_AVATAR_URL)
+        }
+    }
+
+    suspend fun clearSpotifyAccount() {
+        context.audraDataStore.edit {
+            it.remove(Keys.SPOTIFY_SP_DC)
+            it.remove(Keys.SPOTIFY_ACCESS_TOKEN)
+            it.remove(Keys.SPOTIFY_USER_NAME)
+            it.remove(Keys.SPOTIFY_AVATAR_URL)
+        }
     }
 }
