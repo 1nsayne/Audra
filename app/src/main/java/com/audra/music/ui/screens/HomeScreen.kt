@@ -24,11 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -132,29 +131,47 @@ fun HomeScreen(
                     )
                 }
 
-                if (uiState.settings.ytMusicSignedIn && uiState.settings.ytAccount != null) {
-                    val avatarUrl = uiState.settings.ytAccount.avatarUrl
-                    if (!avatarUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = avatarUrl,
-                            contentDescription = "Account",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .border(1.dp, AudraAccentYtRed.copy(alpha = 0.65f), CircleShape)
-                                .clickable(onClick = onOpenSettings)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                }
+                val signedInAccount = uiState.settings.ytAccount.takeIf { uiState.settings.ytMusicSignedIn }
+                val avatarUrl = signedInAccount?.avatarUrl
 
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = AudraTextPrimary
-                    )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1A1A1E))
+                        .border(
+                            width = 1.dp,
+                            color = if (!avatarUrl.isNullOrBlank()) Color.White.copy(alpha = 0.24f) else AudraGlassBorder,
+                            shape = CircleShape
+                        )
+                        .clickable(onClick = onOpenSettings)
+                ) {
+                    when {
+                        !avatarUrl.isNullOrBlank() -> {
+                            AsyncImage(
+                                model = avatarUrl,
+                                contentDescription = "Settings & Profile",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        signedInAccount != null && signedInAccount.name.isNotBlank() -> {
+                            Text(
+                                text = signedInAccount.name.take(1).uppercase(),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = AudraTextPrimary
+                            )
+                        }
+                        else -> {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = "Settings & Profile",
+                                tint = AudraTextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
