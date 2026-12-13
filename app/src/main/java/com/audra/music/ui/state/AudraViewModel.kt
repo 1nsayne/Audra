@@ -17,6 +17,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.audra.music.data.downloads.OfflineDownloadManager
 import com.audra.music.data.history.ListeningHistoryStore
+import com.audra.music.data.integrations.DiscordRemoteAuthClient
 import com.audra.music.data.integrations.DiscordRpcClient
 import com.audra.music.data.integrations.IncomingSyncEvent
 import com.audra.music.data.integrations.ListenTogetherClient
@@ -43,8 +44,11 @@ import com.audra.music.data.model.Track
 import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.playlists.CustomPlaylistStore
 import com.audra.music.data.prefs.AudraPreferences
+import com.audra.music.data.remote.AudraDeepLinkBus
+import com.audra.music.data.remote.AudraDeepLinkEvent
 import com.audra.music.data.remote.LrclibClient
 import com.audra.music.data.remote.SpotifyClient
+import com.audra.music.data.remote.SpotifyOAuthPkce
 import com.audra.music.data.remote.YouTubeMusicClient
 import com.audra.music.data.repository.SampleCatalog
 import com.audra.music.player.ArtworkPaletteExtractor
@@ -132,6 +136,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val historyStore = ListeningHistoryStore(appContext)
     private val scrobbleManager = ScrobbleManager(appContext)
     private val discordRpc = DiscordRpcClient()
+    private val discordRemoteAuth = DiscordRemoteAuthClient()
+    private val spotifyOAuth = SpotifyOAuthPkce()
     private val listenTogetherClient = ListenTogetherClient()
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
@@ -143,6 +149,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var savedDiscordToken: String? = null
     private var savedSpotifySpDc: String? = null
     private var savedSpotifyAccessToken: String? = null
+    private var savedSpotifyRefreshToken: String? = null
+    private var savedSpotifyClientId: String? = null
     private var cachedSpotifyPlaylists: List<MusicCollection> = emptyList()
     private var cachedSpotifyPlaylistTracksMap: MutableMap<String, List<Track>> = mutableMapOf()
     private val spotifyToYtVideoCache: MutableMap<String, String> = mutableMapOf()
@@ -263,8 +271,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             savedDiscordToken = saved.discordToken
             savedSpotifySpDc = saved.spotifySpDc
             savedSpotifyAccessToken = saved.spotifyAccessToken
+            savedSpotifyRefreshToken = saved.spotifyRefreshToken
+            savedSpotifyClientId = saved.spotifyClientId
 
-            val restoredSpotify = if (!saved.spotifyUserName.isNullOrBlank() || !saved.spotifySpDc.isNullOrBlank() || !saved.spotifyAccessToken.isNullOrBlank()) {
+            val restoredSpotify = if (!saved.spotifyUserName.isNullOrBlank() || !saved.spotifySpDc.isNullOrBlank() || !saved.spotifyAccessToken.isNullOrBlank() || !saved.spotifyRefreshToken.isNullOrBlank()) {
                 SpotifyAccountInfo(
                     name = saved.spotifyUserName ?: "Spotify Connected",
                     avatarUrl = saved.spotifyAvatarUrl
@@ -282,6 +292,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         ytAccount = restoredAccount,
                         spotifyConnected = restoredSpotify != null,
                         spotifyAccount = restoredSpotify,
+                        spotifyClientId = saved.spotifyClientId.orEmpty(),
                         lastFmScrobbling = saved.lastFmEnabled,
                         lastFmUsername = saved.lastFmUsername,
                         listenBrainzScrobbling = saved.listenBrainzEnabled,
@@ -661,15 +672,96 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Spotify Sign-In, Sync & Public Playlist Import
+    // Spotify Sign-In (External Browser PKCE + Share), Sync & Public Playlist Import
     private suspend fun ensureSpotifyAccessToken(): String? {
         if (!savedSpotifyAccessToken.isNullOrBlank()) return savedSpotifyAccessToken
+        val cid = savedSpotifyClientId
+        val refresh = savedSpotifyRefreshToken
+        if (!cid.isNullOrBlank() && !refresh.isNullOrBlank()) {
+            val refreshed = spotifyOAuth.refreshAccessToken(cid, refresh)
+            if (refreshed != null) {
+                savedSpotifyAccessToken = refreshed.accessToken
+                savedSpotifyRefreshToken = refreshed.refreshToken
+                preferences.saveSpotifyAccount(
+                    spDc = savedSpotifySpDc,
+                    accessToken = refreshed.accessToken,
+                    userName = _uiState.value.settings.spotifyAccount?.name,
+                    avatarUrl = _uiState.value.settings.spotifyAccount?.avatarUrl,
+                    refreshToken = refreshed.refreshToken
+                )
+                return refreshed.accessToken
+            }
+        }
         val spDc = savedSpotifySpDc ?: return null
         val fresh = spotifyClient.fetchAccessTokenFromSpDc(spDc)
         if (!fresh.isNullOrBlank()) {
             savedSpotifyAccessToken = fresh
         }
         return fresh
+    }
+
+    fun prepareSpotifyExternalBrowserAuth(clientIdInput: String): String {
+        val cleanId = clientIdInput.trim()
+        savedSpotifyClientId = cleanId
+        viewModelScope.launch {
+            preferences.saveSpotifyClientId(cleanId)
+            _uiState.update { it.copy(settings = it.settings.copy(spotifyClientId = cleanId)) }
+        }
+        return spotifyOAuth.buildAuthorizeUrl(cleanId)
+    }
+
+    private fun handleSpotifyOAuthCallback(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Finishing Spotify sign-in...") }
+            val result = spotifyOAuth.exchangeCallbackUri(uri, savedSpotifyClientId)
+            result.onFailure { err ->
+                _uiState.update {
+                    it.copy(snackbarMessage = err.message ?: "Spotify sign-in failed")
+                }
+            }.onSuccess { tokens ->
+                savedSpotifyAccessToken = tokens.accessToken
+                savedSpotifyRefreshToken = tokens.refreshToken
+                val profile = spotifyClient.fetchProfile(tokens.accessToken)
+                    ?: SpotifyAccountInfo(name = "Spotify Connected")
+                preferences.saveSpotifyAccount(
+                    spDc = null,
+                    accessToken = tokens.accessToken,
+                    userName = profile.name,
+                    avatarUrl = profile.avatarUrl,
+                    refreshToken = tokens.refreshToken
+                )
+                _uiState.update {
+                    it.copy(
+                        settings = it.settings.copy(
+                            spotifyConnected = true,
+                            spotifyAccount = profile
+                        ),
+                        snackbarMessage = "Connected Spotify as ${profile.name}! Loading playlists..."
+                    )
+                }
+                syncSpotifyLibraryInternal(silent = false)
+            }
+        }
+    }
+
+    fun startDiscordAppSignIn(onOpenAuthUrl: (String) -> Unit) {
+        discordRemoteAuth.start(
+            onAuthUrlReady = { url ->
+                viewModelScope.launch {
+                    onOpenAuthUrl(url)
+                }
+            },
+            onTokenCaptured = { token ->
+                connectDiscordRpc(token)
+            },
+            onError = { errMsg ->
+                _uiState.update { it.copy(snackbarMessage = errMsg) }
+            }
+        )
+    }
+
+    fun cancelDiscordAppSignIn() {
+        discordRemoteAuth.cancel()
     }
 
     private fun loadSavedSpotifyImports() {
@@ -778,6 +870,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectSpotify() {
         savedSpotifySpDc = null
         savedSpotifyAccessToken = null
+        savedSpotifyRefreshToken = null
         cachedSpotifyPlaylists = emptyList()
         cachedSpotifyPlaylistTracksMap.clear()
         expireDomainCookies(
@@ -1010,6 +1103,27 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             discordRpc.status.collectLatest { status ->
                 _uiState.update { it.copy(settings = it.settings.copy(discordRpcStatus = status)) }
+            }
+        }
+        viewModelScope.launch {
+            discordRemoteAuth.state.collectLatest { ra ->
+                _uiState.update {
+                    it.copy(
+                        settings = it.settings.copy(
+                            discordRemoteAuthActive = ra.active,
+                            discordRemoteAuthStatus = ra.statusText,
+                            discordRemoteAuthUrl = ra.authUrl
+                        )
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            AudraDeepLinkBus.events.collect { event ->
+                when (event) {
+                    is AudraDeepLinkEvent.SpotifyOAuthCallback -> handleSpotifyOAuthCallback(event.uri)
+                    is AudraDeepLinkEvent.SharedSpotifyLink -> importSpotifyPlaylistLink(event.url)
+                }
             }
         }
         viewModelScope.launch {
@@ -1942,6 +2056,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         lyricsJob?.cancel()
         streamResolveJob?.cancel()
         listenTogetherClient.leaveRoom()
+        discordRemoteAuth.cancel()
         discordRpc.disconnect()
         outputMonitor.release()
         controller?.removeListener(playerListener)

@@ -47,6 +47,8 @@ data class PersistedAudraState(
     val discordShowTimestamps: Boolean = true,
     val spotifySpDc: String? = null,
     val spotifyAccessToken: String? = null,
+    val spotifyRefreshToken: String? = null,
+    val spotifyClientId: String? = null,
     val spotifyUserName: String? = null,
     val spotifyAvatarUrl: String? = null
 )
@@ -87,6 +89,8 @@ class AudraPreferences(private val context: Context) {
         val DISCORD_SHOW_TIMESTAMPS = booleanPreferencesKey("discord_show_timestamps")
         val SPOTIFY_SP_DC = stringPreferencesKey("spotify_sp_dc")
         val SPOTIFY_ACCESS_TOKEN = stringPreferencesKey("spotify_access_token")
+        val SPOTIFY_REFRESH_TOKEN = stringPreferencesKey("spotify_refresh_token")
+        val SPOTIFY_CLIENT_ID = stringPreferencesKey("spotify_client_id")
         val SPOTIFY_USER_NAME = stringPreferencesKey("spotify_user_name")
         val SPOTIFY_AVATAR_URL = stringPreferencesKey("spotify_avatar_url")
     }
@@ -133,6 +137,8 @@ class AudraPreferences(private val context: Context) {
             discordShowTimestamps = prefs[Keys.DISCORD_SHOW_TIMESTAMPS] ?: true,
             spotifySpDc = prefs[Keys.SPOTIFY_SP_DC]?.takeIf { it.isNotBlank() },
             spotifyAccessToken = prefs[Keys.SPOTIFY_ACCESS_TOKEN]?.takeIf { it.isNotBlank() },
+            spotifyRefreshToken = prefs[Keys.SPOTIFY_REFRESH_TOKEN]?.takeIf { it.isNotBlank() },
+            spotifyClientId = prefs[Keys.SPOTIFY_CLIENT_ID]?.takeIf { it.isNotBlank() },
             spotifyUserName = prefs[Keys.SPOTIFY_USER_NAME]?.takeIf { it.isNotBlank() },
             spotifyAvatarUrl = prefs[Keys.SPOTIFY_AVATAR_URL]?.takeIf { it.isNotBlank() }
         )
@@ -249,15 +255,23 @@ class AudraPreferences(private val context: Context) {
         }
     }
 
+    suspend fun saveSpotifyClientId(clientId: String) {
+        context.audraDataStore.edit {
+            it[Keys.SPOTIFY_CLIENT_ID] = clientId.trim()
+        }
+    }
+
     suspend fun saveSpotifyAccount(
         spDc: String?,
         accessToken: String?,
         userName: String?,
-        avatarUrl: String?
+        avatarUrl: String?,
+        refreshToken: String? = null
     ) {
         context.audraDataStore.edit {
             if (!spDc.isNullOrBlank()) it[Keys.SPOTIFY_SP_DC] = spDc else it.remove(Keys.SPOTIFY_SP_DC)
             if (!accessToken.isNullOrBlank()) it[Keys.SPOTIFY_ACCESS_TOKEN] = accessToken else it.remove(Keys.SPOTIFY_ACCESS_TOKEN)
+            if (!refreshToken.isNullOrBlank()) it[Keys.SPOTIFY_REFRESH_TOKEN] = refreshToken
             if (!userName.isNullOrBlank()) it[Keys.SPOTIFY_USER_NAME] = userName else it.remove(Keys.SPOTIFY_USER_NAME)
             if (!avatarUrl.isNullOrBlank()) it[Keys.SPOTIFY_AVATAR_URL] = avatarUrl else it.remove(Keys.SPOTIFY_AVATAR_URL)
         }
@@ -267,6 +281,7 @@ class AudraPreferences(private val context: Context) {
         context.audraDataStore.edit {
             it.remove(Keys.SPOTIFY_SP_DC)
             it.remove(Keys.SPOTIFY_ACCESS_TOKEN)
+            it.remove(Keys.SPOTIFY_REFRESH_TOKEN)
             it.remove(Keys.SPOTIFY_USER_NAME)
             it.remove(Keys.SPOTIFY_AVATAR_URL)
         }

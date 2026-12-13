@@ -1,7 +1,11 @@
 package com.audra.music.ui
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,6 +83,7 @@ import com.audra.music.ui.screens.OutputAndTimerSheet
 import com.audra.music.ui.screens.QueueBottomSheet
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
+import com.audra.music.ui.screens.SpotifyExternalAuthDialog
 import com.audra.music.ui.screens.SpotifyImportPlaylistDialog
 import com.audra.music.ui.screens.SpotifyLoginScreen
 import com.audra.music.ui.screens.SpotifySettingsScreen
@@ -120,6 +125,8 @@ fun AudraApp(
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var showDiscordLogin by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
+    var showSpotifyOAuthDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     // Modal Bottom Sheets & Playlist Dialogs
     var showAudioEngineSheet by remember { mutableStateOf(false) }
@@ -235,7 +242,15 @@ fun AudraApp(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
                         onBack = { showDiscordSettings = false },
-                        onSignInDiscord = { showDiscordLogin = true },
+                        onSignInDiscord = {
+                            viewModel.startDiscordAppSignIn { authUrl ->
+                                openExternalLink(context, authUrl, preferPackage = "com.discord")
+                            }
+                        },
+                        onReopenDiscordAuthUrl = { authUrl ->
+                            openExternalLink(context, authUrl, preferPackage = "com.discord")
+                        },
+                        onCancelDiscordAuth = viewModel::cancelDiscordAppSignIn,
                         onEnterToken = { showDiscordRpcDialog = true },
                         onDisconnectDiscord = viewModel::disconnectDiscordRpc,
                         onToggleEnabled = viewModel::toggleDiscordRpcEnabled,
@@ -250,7 +265,26 @@ fun AudraApp(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
                         onBack = { showSpotifySettings = false },
-                        onSignInSpotify = { showSpotifyLogin = true },
+                        onSignInSpotify = {
+                            val cid = uiState.settings.spotifyClientId
+                            if (cid.isNotBlank()) {
+                                val authUrl = viewModel.prepareSpotifyExternalBrowserAuth(cid)
+                                openExternalLink(context, authUrl)
+                            } else {
+                                showSpotifyOAuthDialog = true
+                            }
+                        },
+                        onConfigureSpotifyClientId = { showSpotifyOAuthDialog = true },
+                        onOpenSpotifyApp = {
+                            val launch = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
+                            if (launch != null) {
+                                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(launch)
+                                viewModel.showToast("In Spotify, tap Share → Audra on any playlist")
+                            } else {
+                                openExternalLink(context, "https://open.spotify.com/")
+                            }
+                        },
                         onImportLink = { showSpotifyImportDialog = true },
                         onSyncSpotify = viewModel::syncSpotifyLibrary,
                         onDisconnectSpotify = viewModel::disconnectSpotify,
@@ -645,6 +679,25 @@ fun AudraApp(
             )
         }
 
+        // Spotify External Browser OAuth PKCE Dialog
+        if (showSpotifyOAuthDialog) {
+            SpotifyExternalAuthDialog(
+                initialClientId = uiState.settings.spotifyClientId,
+                onDismiss = { showSpotifyOAuthDialog = false },
+                onOpenDashboard = {
+                    openExternalLink(context, "https://developer.spotify.com/dashboard")
+                },
+                onCopiedRedirectUri = {
+                    viewModel.showToast("Copied audra://spotify-callback")
+                },
+                onStartExternalBrowserSignIn = { clientId ->
+                    showSpotifyOAuthDialog = false
+                    val authUrl = viewModel.prepareSpotifyExternalBrowserAuth(clientId)
+                    openExternalLink(context, authUrl)
+                }
+            )
+        }
+
         // Last.fm Scrobbling Dialog
         if (showLastFmDialog) {
             LastFmConnectDialog(
@@ -757,5 +810,26 @@ private fun AudraGlassBottomNav(
                 )
             }
         }
+    }
+}
+
+private fun openExternalLink(context: Context, url: String, preferPackage: String? = null) {
+    val uri = Uri.parse(url)
+    if (!preferPackage.isNullOrBlank()) {
+        val direct = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(preferPackage)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching {
+            context.startActivity(direct)
+            true
+        }.getOrDefault(false)
+        if (launched) return
+    }
+    runCatching {
+        val browser = Intent(Intent.ACTION_VIEW, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(browser)
     }
 }

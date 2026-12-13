@@ -26,7 +26,9 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +61,8 @@ fun DiscordSettingsScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onSignInDiscord: () -> Unit,
+    onReopenDiscordAuthUrl: (String) -> Unit,
+    onCancelDiscordAuth: () -> Unit,
     onEnterToken: () -> Unit,
     onDisconnectDiscord: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
@@ -112,65 +116,134 @@ fun DiscordSettingsScreen(
             }
         }
 
-        // Hero Sign-In Card
+        // Hero Sign-In Card (launches Discord app via official Remote Auth!)
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .padding(horizontal = 18.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(DcCardBg)
-                    .clickable(enabled = !connected, onClick = onSignInDiscord)
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .size(50.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF252529))
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(DcCardBg)
+                        .clickable(enabled = !connected && !settings.discordRemoteAuthActive, onClick = onSignInDiscord)
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
-                    DiscordGlyphIcon(modifier = Modifier.size(26.dp))
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (connected) settings.discordRpcStatus else "Not connected",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (connected) "Discord Rich Presence ready" else "Tap to sign in with Discord",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = DcGray
-                    )
-                }
-                if (connected) {
-                    IconButton(
-                        onClick = onDisconnectDiscord,
-                        modifier = Modifier.size(36.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF252529))
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = "Disconnect",
-                            tint = AudraAccentYtRed,
-                            modifier = Modifier.size(20.dp)
+                        if (settings.discordRemoteAuthActive) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF5865F2),
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        } else {
+                            DiscordGlyphIcon(modifier = Modifier.size(26.dp))
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when {
+                                connected -> settings.discordRpcStatus
+                                settings.discordRemoteAuthActive -> "Waiting for Discord..."
+                                else -> "Not connected"
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                connected -> "Discord Rich Presence ready"
+                                settings.discordRemoteAuthActive -> settings.discordRemoteAuthStatus
+                                else -> "Tap to authorize with Discord app"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DcGray
                         )
                     }
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = DcGray,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    if (connected) {
+                        IconButton(
+                            onClick = onDisconnectDiscord,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = "Disconnect",
+                                tint = AudraAccentYtRed,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else if (!settings.discordRemoteAuthActive) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = DcGray,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                if (settings.discordRemoteAuthActive) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val url = settings.discordRemoteAuthUrl
+                        if (!url.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF5865F2))
+                                    .clickable { onReopenDiscordAuthUrl(url) }
+                                    .padding(vertical = 11.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Open Discord",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF232327))
+                                .clickable(onClick = onCancelDiscordAuth)
+                                .padding(vertical = 11.dp)
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -216,7 +289,7 @@ fun DiscordSettingsScreen(
                 }
 
                 Text(
-                    text = "Signing in opens Discord's login page. Nothing is typed into Audra.",
+                    text = "Signing in opens your Discord app to approve access in one tap. Nothing is typed into Audra.",
                     style = MaterialTheme.typography.bodySmall,
                     color = DcGray,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp)
