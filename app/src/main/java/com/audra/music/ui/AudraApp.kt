@@ -64,9 +64,12 @@ import com.audra.music.ui.screens.AudioEngineBottomSheet
 import com.audra.music.ui.screens.CollectionDetailScreen
 import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
 import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
+import com.audra.music.ui.screens.DiscordRpcConnectDialog
 import com.audra.music.ui.screens.ExploreScreen
 import com.audra.music.ui.screens.HomeScreen
+import com.audra.music.ui.screens.LastFmConnectDialog
 import com.audra.music.ui.screens.LibraryScreen
+import com.audra.music.ui.screens.ListenBrainzConnectDialog
 import com.audra.music.ui.screens.NowPlayingScreen
 import com.audra.music.ui.screens.OutputAndTimerSheet
 import com.audra.music.ui.screens.QueueBottomSheet
@@ -113,6 +116,9 @@ fun AudraApp(
     var initialTrackForNewPlaylist by remember { mutableStateOf<Track?>(null) }
     var playlistToRename by remember { mutableStateOf<MusicCollection?>(null) }
     var playlistToDelete by remember { mutableStateOf<MusicCollection?>(null) }
+    var showLastFmDialog by remember { mutableStateOf(false) }
+    var showListenBrainzDialog by remember { mutableStateOf(false) }
+    var showDiscordRpcDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -213,6 +219,13 @@ fun AudraApp(
                         onSignInYouTube = { showYouTubeLogin = true },
                         onSyncYouTube = viewModel::syncYouTubeLibrary,
                         onSignOutYouTube = viewModel::signOutYouTubeMusic,
+                        onConfigureLastFm = { showLastFmDialog = true },
+                        onToggleLastFm = viewModel::toggleLastFmEnabled,
+                        onConfigureListenBrainz = { showListenBrainzDialog = true },
+                        onToggleListenBrainz = viewModel::toggleListenBrainzEnabled,
+                        onFlushScrobbles = viewModel::flushOfflineScrobbles,
+                        onConfigureDiscordRpc = { showDiscordRpcDialog = true },
+                        onToggleDiscordRpc = viewModel::toggleDiscordRpcEnabled,
                         onUpdateSettings = viewModel::updateSettings
                     )
                 }
@@ -504,6 +517,55 @@ fun AudraApp(
                     viewModel.deleteCustomPlaylist(pl.id)
                     if (activeCollection?.id == pl.id) activeCollection = null
                     playlistToDelete = null
+                }
+            )
+        }
+
+        // Last.fm Scrobbling Dialog
+        if (showLastFmDialog) {
+            LastFmConnectDialog(
+                connectedUsername = uiState.settings.lastFmUsername,
+                onDismiss = { showLastFmDialog = false },
+                onConnect = { user, pass, key, secret ->
+                    showLastFmDialog = false
+                    viewModel.connectLastFm(user, pass, key, secret)
+                },
+                onDisconnect = {
+                    showLastFmDialog = false
+                    viewModel.disconnectLastFm()
+                }
+            )
+        }
+
+        // ListenBrainz Dialog
+        if (showListenBrainzDialog) {
+            ListenBrainzConnectDialog(
+                connectedUsername = uiState.settings.listenBrainzUsername,
+                onDismiss = { showListenBrainzDialog = false },
+                onConnect = { token ->
+                    showListenBrainzDialog = false
+                    viewModel.connectListenBrainz(token)
+                },
+                onDisconnect = {
+                    showListenBrainzDialog = false
+                    viewModel.disconnectListenBrainz()
+                }
+            )
+        }
+
+        // Discord Rich Presence Dialog
+        if (showDiscordRpcDialog) {
+            DiscordRpcConnectDialog(
+                isConfigured = uiState.settings.discordTokenConfigured,
+                statusText = uiState.settings.discordRpcStatus,
+                onDismiss = { showDiscordRpcDialog = false },
+                onConnect = { token ->
+                    showDiscordRpcDialog = false
+                    viewModel.connectDiscordRpc(token)
+                },
+                onDisconnect = {
+                    showDiscordRpcDialog = false
+                    viewModel.disconnectDiscordRpc()
                 }
             )
         }

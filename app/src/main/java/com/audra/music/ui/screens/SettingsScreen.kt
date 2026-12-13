@@ -72,6 +72,13 @@ fun SettingsScreen(
     onSignInYouTube: () -> Unit,
     onSyncYouTube: () -> Unit,
     onSignOutYouTube: () -> Unit,
+    onConfigureLastFm: () -> Unit,
+    onToggleLastFm: (Boolean) -> Unit,
+    onConfigureListenBrainz: () -> Unit,
+    onToggleListenBrainz: (Boolean) -> Unit,
+    onFlushScrobbles: () -> Unit,
+    onConfigureDiscordRpc: () -> Unit,
+    onToggleDiscordRpc: (Boolean) -> Unit,
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit
 ) {
     val settings = uiState.settings
@@ -136,7 +143,7 @@ fun SettingsScreen(
                         color = AudraTextPrimary
                     )
                     Text(
-                        text = "v0.3.0-streaming  •  Local Hi-Res, YT Music & LRCLIB",
+                        text = "v0.4.0  •  Local Hi-Res, YT Music, Scrobbling & RPC",
                         style = MaterialTheme.typography.bodySmall,
                         color = AudraTextSecondary
                     )
@@ -302,7 +309,7 @@ fun SettingsScreen(
         // Lyrics & Scrobbling Integrations
         item {
             SettingsGroup(
-                title = "Lyrics & Integrations",
+                title = "Lyrics, Scrobbling & Discord RPC",
                 icon = Icons.Rounded.CloudSync,
                 accent = AudraAccentViolet
             ) {
@@ -312,23 +319,54 @@ fun SettingsScreen(
                     checked = settings.lrclibSyncedLyrics,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(lrclibSyncedLyrics = v) } }
                 )
-                SettingsToggleRow(
+                SettingsConfigurableToggleRow(
                     title = "Last.fm Scrobbling",
-                    subtitle = "Offline queue with automatic sync on reconnect",
+                    subtitle = if (settings.lastFmUsername != null) {
+                        "Connected as ${settings.lastFmUsername} • Tap to edit or disconnect"
+                    } else {
+                        "Tap to connect Last.fm account (offline queue ready)"
+                    },
                     checked = settings.lastFmScrobbling,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(lastFmScrobbling = v) } }
+                    onRowClick = onConfigureLastFm,
+                    onCheckedChange = { enabled ->
+                        if (enabled && settings.lastFmUsername == null) onConfigureLastFm()
+                        else onToggleLastFm(enabled)
+                    }
                 )
-                SettingsToggleRow(
+                SettingsConfigurableToggleRow(
                     title = "ListenBrainz Scrobbling",
-                    subtitle = "Submit listens to open-source ListenBrainz history",
+                    subtitle = if (settings.listenBrainzUsername != null) {
+                        "Connected as ${settings.listenBrainzUsername} • Tap to update token"
+                    } else {
+                        "Tap to connect ListenBrainz user token"
+                    },
                     checked = settings.listenBrainzScrobbling,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(listenBrainzScrobbling = v) } }
+                    onRowClick = onConfigureListenBrainz,
+                    onCheckedChange = { enabled ->
+                        if (enabled && settings.listenBrainzUsername == null) onConfigureListenBrainz()
+                        else onToggleListenBrainz(enabled)
+                    }
                 )
-                SettingsToggleRow(
+                if (settings.pendingScrobbleCount > 0) {
+                    SettingsActionRow(
+                        title = "Flush Offline Scrobble Queue",
+                        subtitle = "${settings.pendingScrobbleCount} queued listens waiting to sync",
+                        onClick = onFlushScrobbles
+                    )
+                }
+                SettingsConfigurableToggleRow(
                     title = "Discord Rich Presence",
-                    subtitle = "Display currently playing track & format on Discord",
+                    subtitle = if (settings.discordTokenConfigured) {
+                        "${settings.discordRpcStatus} • Tap to update or disconnect"
+                    } else {
+                        "Show \"Listening to Audra\" on Discord • Tap to connect"
+                    },
                     checked = settings.discordRichPresence,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(discordRichPresence = v) } }
+                    onRowClick = onConfigureDiscordRpc,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !settings.discordTokenConfigured) onConfigureDiscordRpc()
+                        else onToggleDiscordRpc(enabled)
+                    }
                 )
             }
         }
@@ -393,6 +431,38 @@ private fun SettingsToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = AudraTextPrimary)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AudraTextSecondary)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = AudraAccentCyan
+            )
+        )
+    }
+}
+
+@Composable
+private fun SettingsConfigurableToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onRowClick: () -> Unit,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onRowClick)
             .padding(vertical = 10.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
