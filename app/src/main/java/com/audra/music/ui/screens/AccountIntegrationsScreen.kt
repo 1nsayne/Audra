@@ -243,7 +243,7 @@ fun AccountIntegrationsScreen(
                     modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                 )
 
-                val spAcc = settings.spotifyAccount
+                val spotifyCount = uiState.collections.count { !it.spotifyPlaylistId.isNullOrBlank() }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -263,7 +263,7 @@ fun AccountIntegrationsScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (settings.spotifyConnected && spAcc != null) spAcc.name else "Tap to connect",
+                            text = if (spotifyCount > 0) "$spotifyCount playlists imported" else "Paste playlist or album link",
                             style = MaterialTheme.typography.bodySmall,
                             color = SubGray
                         )
@@ -277,7 +277,7 @@ fun AccountIntegrationsScreen(
                 }
 
                 Text(
-                    text = "Sign in to load your playlists. Playback uses YouTube Music.",
+                    text = "Paste a Spotify link or share from the Spotify app. Playback uses YouTube Music.",
                     style = MaterialTheme.typography.bodySmall,
                     color = SubGray,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp)

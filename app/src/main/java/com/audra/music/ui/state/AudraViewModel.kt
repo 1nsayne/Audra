@@ -851,6 +851,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun removeImportedSpotifyPlaylist(collection: MusicCollection) {
+        val spId = collection.spotifyPlaylistId ?: return
+        spotifyClient.removeImportedPlaylist(spId)
+        cachedSpotifyPlaylists = cachedSpotifyPlaylists.filterNot { it.id == collection.id || it.spotifyPlaylistId == spId }
+        cachedSpotifyPlaylistTracksMap.remove(spId)
+        rebuildMergedLibrary()
+        _uiState.update { it.copy(snackbarMessage = "Removed \"${collection.title}\"") }
+    }
+
     private fun expireDomainCookies(vararg urls: String) {
         runCatching {
             val cm = CookieManager.getInstance()

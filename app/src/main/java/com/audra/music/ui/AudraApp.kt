@@ -83,9 +83,7 @@ import com.audra.music.ui.screens.OutputAndTimerSheet
 import com.audra.music.ui.screens.QueueBottomSheet
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
-import com.audra.music.ui.screens.SpotifyExternalAuthDialog
 import com.audra.music.ui.screens.SpotifyImportPlaylistDialog
-import com.audra.music.ui.screens.SpotifyLoginScreen
 import com.audra.music.ui.screens.SpotifySettingsScreen
 import com.audra.music.ui.screens.TrackActionsAndPlaylistSheet
 import com.audra.music.ui.screens.YouTubeLoginScreen
@@ -122,10 +120,8 @@ fun AudraApp(
     var showSpotifySettings by remember { mutableStateOf(false) }
     var showListenTogether by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
-    var showSpotifyLogin by remember { mutableStateOf(false) }
     var showDiscordLogin by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
-    var showSpotifyOAuthDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     // Modal Bottom Sheets & Playlist Dialogs
@@ -175,13 +171,12 @@ fun AudraApp(
 
     // System back button hierarchy
     BackHandler(
-        enabled = showDiscordLogin || showSpotifyLogin || showYouTubeLogin ||
+        enabled = showDiscordLogin || showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
             showListenTogether || showAccountIntegrations || showSettings || activeCollection != null
     ) {
         when {
             showDiscordLogin -> showDiscordLogin = false
-            showSpotifyLogin -> showSpotifyLogin = false
             showYouTubeLogin -> showYouTubeLogin = false
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
             showDiscordSettings -> showDiscordSettings = false
@@ -265,29 +260,18 @@ fun AudraApp(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
                         onBack = { showSpotifySettings = false },
-                        onSignInSpotify = {
-                            val cid = uiState.settings.spotifyClientId
-                            if (cid.isNotBlank()) {
-                                val authUrl = viewModel.prepareSpotifyExternalBrowserAuth(cid)
-                                openExternalLink(context, authUrl)
-                            } else {
-                                showSpotifyOAuthDialog = true
-                            }
-                        },
-                        onConfigureSpotifyClientId = { showSpotifyOAuthDialog = true },
+                        onImportLink = viewModel::importSpotifyPlaylistLink,
                         onOpenSpotifyApp = {
                             val launch = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
                             if (launch != null) {
                                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 context.startActivity(launch)
-                                viewModel.showToast("In Spotify, tap Share → Audra on any playlist")
+                                viewModel.showToast("In Spotify, tap Share → Audra (or Copy link)")
                             } else {
                                 openExternalLink(context, "https://open.spotify.com/")
                             }
                         },
-                        onImportLink = { showSpotifyImportDialog = true },
-                        onSyncSpotify = viewModel::syncSpotifyLibrary,
-                        onDisconnectSpotify = viewModel::disconnectSpotify,
+                        onRemovePlaylist = viewModel::removeImportedSpotifyPlaylist,
                         onOpenPlaylist = { col ->
                             showSpotifySettings = false
                             showAccountIntegrations = false
@@ -520,25 +504,6 @@ fun AudraApp(
                 )
             }
 
-            // Full-Screen Spotify Sign-In WebView
-            AnimatedVisibility(
-                visible = showSpotifyLogin,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
-            ) {
-                SpotifyLoginScreen(
-                    onLoginSuccess = { spDc, accessToken ->
-                        showSpotifyLogin = false
-                        viewModel.onSpotifyLoginSuccess(spDc, accessToken)
-                    },
-                    onImportLinkInstead = {
-                        showSpotifyLogin = false
-                        showSpotifyImportDialog = true
-                    },
-                    onDismiss = { showSpotifyLogin = false }
-                )
-            }
-
             // Full-Screen Discord Sign-In WebView
             AnimatedVisibility(
                 visible = showDiscordLogin,
@@ -675,25 +640,6 @@ fun AudraApp(
                     viewModel.deleteCustomPlaylist(pl.id)
                     if (activeCollection?.id == pl.id) activeCollection = null
                     playlistToDelete = null
-                }
-            )
-        }
-
-        // Spotify External Browser OAuth PKCE Dialog
-        if (showSpotifyOAuthDialog) {
-            SpotifyExternalAuthDialog(
-                initialClientId = uiState.settings.spotifyClientId,
-                onDismiss = { showSpotifyOAuthDialog = false },
-                onOpenDashboard = {
-                    openExternalLink(context, "https://developer.spotify.com/dashboard")
-                },
-                onCopiedRedirectUri = {
-                    viewModel.showToast("Copied audra://spotify-callback")
-                },
-                onStartExternalBrowserSignIn = { clientId ->
-                    showSpotifyOAuthDialog = false
-                    val authUrl = viewModel.prepareSpotifyExternalBrowserAuth(clientId)
-                    openExternalLink(context, authUrl)
                 }
             )
         }

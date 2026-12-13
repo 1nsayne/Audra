@@ -216,16 +216,35 @@ class SpotifyClient(
     }
 
     /**
-     * Imports any public Spotify playlist or album from a link like:
-     * https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
-     * or https://open.spotify.com/album/... or spotify:playlist:...
+     * Imports any public Spotify playlist or album from a link (including spotify.link
+     * short links and full Share text copied from the Spotify mobile app).
      */
     suspend fun importPublicLink(rawInput: String): SpotifyImportedPlaylist? = withContext(Dispatchers.IO) {
         val cleaned = rawInput.trim()
-        val match = Regex("""(?:open\.spotify\.com/(?:intl-[a-z]+/)?|spotify:)(playlist|album)[/:]([a-zA-Z0-9]+)""")
-            .find(cleaned)
+        val urlInText = Regex("""https?://\S+""").find(cleaned)?.value ?: cleaned
+
+        // Resolve mobile short links (e.g. https://spotify.link/xxxxx or https://spoti.fi/xxxxx)
+        val resolvedUrl = if (urlInText.contains("spotify.link", ignoreCase = true) ||
+            urlInText.contains("spoti.fi", ignoreCase = true)
+        ) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(urlInText)
+                    .header("User-Agent", DESKTOP_UA)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    resp.request.url.toString()
+                }
+            }.getOrDefault(urlInText)
+        } else {
+            urlInText
+        }
+
+        val match = Regex("""(?:open\.spotify\.com/(?:intl-[a-z-]+/)?|spotify:)(playlist|album)[/:]([a-zA-Z0-9]+)""")
+            .find(resolvedUrl)
         val type = match?.groupValues?.getOrNull(1) ?: "playlist"
-        val id = match?.groupValues?.getOrNull(2) ?: cleaned.takeIf { it.matches(Regex("[a-zA-Z0-9]{22}")) }
+        val id = match?.groupValues?.getOrNull(2)
+            ?: cleaned.takeIf { it.matches(Regex("[a-zA-Z0-9]{22}")) }
             ?: return@withContext null
 
         val imported = importFromEmbed(type, id)
@@ -233,6 +252,21 @@ class SpotifyClient(
             saveImportedLink("$type:$id")
         }
         imported
+    }
+
+    fun removeImportedPlaylist(spotifyPlaylistId: String) {
+        runCatching {
+            if (!importedFile.exists()) return
+            val arr = JSONArray(importedFile.readText())
+            val out = JSONArray()
+            for (i in 0 until arr.length()) {
+                val entry = arr.optString(i)
+                if (!entry.endsWith(":$spotifyPlaylistId")) {
+                    out.put(entry)
+                }
+            }
+            importedFile.writeText(out.toString())
+        }
     }
 
     suspend fun loadSavedImportedPlaylists(): List<SpotifyImportedPlaylist> = withContext(Dispatchers.IO) {
