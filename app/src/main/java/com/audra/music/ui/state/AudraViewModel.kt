@@ -17,6 +17,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.audra.music.data.downloads.OfflineDownloadManager
 import com.audra.music.data.history.ListeningHistoryStore
+import com.audra.music.data.integrations.DiscordRpcClient
+import com.audra.music.data.integrations.ScrobbleCredentials
+import com.audra.music.data.integrations.ScrobbleManager
 import com.audra.music.data.local.LocalMusicRepository
 import com.audra.music.data.model.ArtistItem
 import com.audra.music.data.model.AudioEngineState
@@ -116,8 +119,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val downloadManager = OfflineDownloadManager(appContext)
     private val customPlaylistStore = CustomPlaylistStore(appContext)
     private val historyStore = ListeningHistoryStore(appContext)
+    private val scrobbleManager = ScrobbleManager(appContext)
+    private val discordRpc = DiscordRpcClient()
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
+
+    private var savedLastFmSessionKey: String? = null
+    private var savedLastFmApiKey: String? = null
+    private var savedLastFmApiSecret: String? = null
+    private var savedListenBrainzToken: String? = null
+    private var savedDiscordToken: String? = null
 
     private var controller: MediaController? = null
     private var sleepTimerJob: Job? = null
@@ -139,6 +150,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.update { it.copy(isPlaying = isPlaying) }
+            val st = _uiState.value
+            discordRpc.updatePlayback(st.currentTrack, isPlaying, st.positionSec)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -160,6 +173,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             }
             refreshDynamicPaletteForCurrentTrack()
             maybeFetchLyricsForCurrentTrack()
+            val cur = _uiState.value
+            viewModelScope.launch { scrobbleManager.onTrackStarted(cur.currentTrack) }
+            discordRpc.updatePlayback(cur.currentTrack, cur.isPlaying, 0)
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -194,6 +210,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         observeDownloads()
         observeCustomPlaylists()
         observeListeningHistory()
+        observeIntegrations()
         startPositionTicker()
     }
 
@@ -220,6 +237,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else null
 
+            savedLastFmSessionKey = saved.lastFmSessionKey
+            savedLastFmApiKey = saved.lastFmApiKey
+            savedLastFmApiSecret = saved.lastFmApiSecret
+            savedListenBrainzToken = saved.listenBrainzToken
+            savedDiscordToken = saved.discordToken
+
             _uiState.update { state ->
                 state.copy(
                     settings = state.settings.copy(
@@ -227,7 +250,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         dynamicArtworkTheme = saved.dynamicArtworkTheme,
                         showBitrateBadges = saved.showBitrateBadges,
                         ytMusicSignedIn = restoredAccount != null,
-                        ytAccount = restoredAccount
+                        ytAccount = restoredAccount,
+                        lastFmScrobbling = saved.lastFmEnabled,
+                        lastFmUsername = saved.lastFmUsername,
+                        listenBrainzScrobbling = saved.listenBrainzEnabled,
+                        listenBrainzUsername = saved.listenBrainzUsername,
+                        discordRichPresence = saved.discordRpcEnabled,
+                        discordTokenConfigured = !saved.discordToken.isNullOrBlank()
                     ),
                     audioEngine = state.audioEngine.copy(
                         bitPerfectEnabled = saved.bitPerfectEnabled,
@@ -244,9 +273,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             pushDspToBridge()
+            pushScrobbleCredentials()
+            discordRpc.configure(saved.discordRpcEnabled, saved.discordToken)
             downloadManager.loadSavedDownloads(currentFavoriteIds)
             customPlaylistStore.load()
             historyStore.load()
+            scrobbleManager.loadQueue()
 
             if (checkAudioPermission()) {
                 scanLocalLibraryInternal(silent = true)
@@ -677,6 +709,198 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun observeIntegrations() {
+        viewModelScope.launch {
+            scrobbleManager.pendingCount.collectLatest { count ->
+                _uiState.update { it.copy(settings = it.settings.copy(pendingScrobbleCount = count)) }
+            }
+        }
+        viewModelScope.launch {
+            discordRpc.status.collectLatest { status ->
+                _uiState.update { it.copy(settings = it.settings.copy(discordRpcStatus = status)) }
+            }
+        }
+    }
+
+    private fun pushScrobbleCredentials() {
+        val s = _uiState.value.settings
+        scrobbleManager.updateCredentials(
+            ScrobbleCredentials(
+                lastFmEnabled = s.lastFmScrobbling,
+                lastFmSessionKey = savedLastFmSessionKey,
+                lastFmApiKey = savedLastFmApiKey,
+                lastFmApiSecret = savedLastFmApiSecret,
+                listenBrainzEnabled = s.listenBrainzScrobbling,
+                listenBrainzToken = savedListenBrainzToken
+            )
+        )
+    }
+
+    fun connectLastFm(username: String, password: String, apiKey: String, apiSecret: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Signing into Last.fm...") }
+            val result = scrobbleManager.lastFmClient.authenticateMobileSession(username, password, apiKey, apiSecret)
+            if (result.success && !result.sessionKey.isNullOrBlank()) {
+                savedLastFmSessionKey = result.sessionKey
+                savedLastFmApiKey = apiKey.trim()
+                savedLastFmApiSecret = apiSecret.trim()
+                preferences.saveLastFm(true, result.username, result.sessionKey, savedLastFmApiKey, savedLastFmApiSecret)
+                _uiState.update {
+                    it.copy(
+                        settings = it.settings.copy(
+                            lastFmScrobbling = true,
+                            lastFmUsername = result.username
+                        ),
+                        snackbarMessage = "Connected Last.fm as ${result.username}"
+                    )
+                }
+                pushScrobbleCredentials()
+                scrobbleManager.flushQueue()
+            } else {
+                _uiState.update {
+                    it.copy(snackbarMessage = "Last.fm sign-in failed: ${result.errorMessage}")
+                }
+            }
+        }
+    }
+
+    fun disconnectLastFm() {
+        savedLastFmSessionKey = null
+        savedLastFmApiKey = null
+        savedLastFmApiSecret = null
+        viewModelScope.launch {
+            preferences.saveLastFm(false, null, null, null, null)
+            _uiState.update {
+                it.copy(
+                    settings = it.settings.copy(lastFmScrobbling = false, lastFmUsername = null),
+                    snackbarMessage = "Disconnected Last.fm"
+                )
+            }
+            pushScrobbleCredentials()
+        }
+    }
+
+    fun toggleLastFmEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setLastFmEnabled(enabled)
+            _uiState.update { it.copy(settings = it.settings.copy(lastFmScrobbling = enabled)) }
+            pushScrobbleCredentials()
+        }
+    }
+
+    fun connectListenBrainz(token: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Verifying ListenBrainz token...") }
+            val result = scrobbleManager.listenBrainzClient.validateToken(token)
+            if (result.valid) {
+                savedListenBrainzToken = token.trim()
+                preferences.saveListenBrainz(true, savedListenBrainzToken, result.username)
+                _uiState.update {
+                    it.copy(
+                        settings = it.settings.copy(
+                            listenBrainzScrobbling = true,
+                            listenBrainzUsername = result.username
+                        ),
+                        snackbarMessage = "Connected ListenBrainz as ${result.username}"
+                    )
+                }
+                pushScrobbleCredentials()
+                scrobbleManager.flushQueue()
+            } else {
+                _uiState.update {
+                    it.copy(snackbarMessage = "ListenBrainz error: ${result.errorMessage}")
+                }
+            }
+        }
+    }
+
+    fun disconnectListenBrainz() {
+        savedListenBrainzToken = null
+        viewModelScope.launch {
+            preferences.saveListenBrainz(false, null, null)
+            _uiState.update {
+                it.copy(
+                    settings = it.settings.copy(listenBrainzScrobbling = false, listenBrainzUsername = null),
+                    snackbarMessage = "Disconnected ListenBrainz"
+                )
+            }
+            pushScrobbleCredentials()
+        }
+    }
+
+    fun toggleListenBrainzEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setListenBrainzEnabled(enabled)
+            _uiState.update { it.copy(settings = it.settings.copy(listenBrainzScrobbling = enabled)) }
+            pushScrobbleCredentials()
+        }
+    }
+
+    fun flushOfflineScrobbles() {
+        viewModelScope.launch {
+            val flushed = scrobbleManager.flushQueue()
+            val remaining = scrobbleManager.pendingCount.value
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = when {
+                        flushed > 0 && remaining == 0 -> "Submitted $flushed queued scrobbles"
+                        flushed > 0 -> "Submitted $flushed scrobbles ($remaining still queued)"
+                        remaining > 0 -> "Could not reach scrobble servers ($remaining kept offline)"
+                        else -> "No pending offline scrobbles"
+                    }
+                )
+            }
+        }
+    }
+
+    fun connectDiscordRpc(token: String) {
+        savedDiscordToken = token.trim()
+        viewModelScope.launch {
+            preferences.saveDiscordRpc(true, savedDiscordToken)
+            _uiState.update {
+                it.copy(
+                    settings = it.settings.copy(
+                        discordRichPresence = true,
+                        discordTokenConfigured = true
+                    ),
+                    snackbarMessage = "Connecting Discord Rich Presence..."
+                )
+            }
+            discordRpc.configure(true, savedDiscordToken)
+            val st = _uiState.value
+            discordRpc.updatePlayback(st.currentTrack, st.isPlaying, st.positionSec)
+        }
+    }
+
+    fun disconnectDiscordRpc() {
+        savedDiscordToken = null
+        discordRpc.configure(false, null)
+        viewModelScope.launch {
+            preferences.saveDiscordRpc(false, null)
+            _uiState.update {
+                it.copy(
+                    settings = it.settings.copy(
+                        discordRichPresence = false,
+                        discordTokenConfigured = false
+                    ),
+                    snackbarMessage = "Disconnected Discord Rich Presence"
+                )
+            }
+        }
+    }
+
+    fun toggleDiscordRpcEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setDiscordRpcEnabled(enabled)
+            _uiState.update { it.copy(settings = it.settings.copy(discordRichPresence = enabled)) }
+            discordRpc.configure(enabled, savedDiscordToken)
+            if (enabled) {
+                val st = _uiState.value
+                discordRpc.updatePlayback(st.currentTrack, st.isPlaying, st.positionSec)
+            }
+        }
+    }
+
     private fun startPositionTicker() {
         viewModelScope.launch {
             while (true) {
@@ -685,19 +909,23 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 if (mc != null && mc.mediaItemCount > 0) {
                     val posSec = (mc.currentPosition / 1000L).toInt().coerceAtLeast(0)
                     val durSec = (mc.duration / 1000L).toInt()
+                    val playing = mc.isPlaying
                     _uiState.update { state ->
                         val fixedCurrent = if (durSec > 0 && state.currentTrack.durationSec != durSec) {
                             state.currentTrack.copy(durationSec = durSec)
                         } else state.currentTrack
-                        if (state.positionSec == posSec && state.isPlaying == mc.isPlaying && fixedCurrent == state.currentTrack) {
+                        if (state.positionSec == posSec && state.isPlaying == playing && fixedCurrent == state.currentTrack) {
                             state
                         } else {
                             state.copy(
                                 currentTrack = fixedCurrent,
                                 positionSec = posSec,
-                                isPlaying = mc.isPlaying
+                                isPlaying = playing
                             )
                         }
+                    }
+                    if (playing) {
+                        scrobbleManager.onPlaybackProgress(_uiState.value.currentTrack, posSec)
                     }
                 }
             }
@@ -836,7 +1064,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshDynamicPaletteForCurrentTrack()
         maybeFetchLyricsForCurrentTrack()
-        viewModelScope.launch { historyStore.recordPlay(resolvedTrack) }
+        viewModelScope.launch {
+            historyStore.recordPlay(resolvedTrack)
+            scrobbleManager.onTrackStarted(resolvedTrack)
+        }
+        discordRpc.updatePlayback(resolvedTrack, true, 0)
 
         val mc = controller
         if (mc == null) return
@@ -929,6 +1161,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             mc.seekTo(clamped * 1000L)
         }
         _uiState.update { it.copy(positionSec = clamped) }
+        val st = _uiState.value
+        discordRpc.updatePlayback(st.currentTrack, st.isPlaying, clamped)
     }
 
     fun skipNext() {
@@ -1351,6 +1585,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         ytSearchJob?.cancel()
         lyricsJob?.cancel()
         streamResolveJob?.cancel()
+        discordRpc.disconnect()
         outputMonitor.release()
         controller?.removeListener(playerListener)
         controller?.release()
