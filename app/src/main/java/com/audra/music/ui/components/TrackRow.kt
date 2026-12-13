@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.Track
 import com.audra.music.ui.theme.AudraAccentCyan
-import com.audra.music.ui.theme.AudraAccentRose
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
@@ -129,8 +126,8 @@ fun TrackRow(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Text(
-                    text = "${track.artist} • ${formatDuration(track.durationSec)}",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodySmall,
                     color = AudraTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -142,19 +139,13 @@ fun TrackRow(
             }
         }
 
-        if (onFavoriteClick != null) {
-            IconButton(
-                onClick = onFavoriteClick,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (track.isFavorite) AudraAccentRose else AudraTextTertiary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Text(
+            text = formatDuration(track.durationSec),
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = AudraTextTertiary
+        )
 
         if (onMoreClick != null) {
             IconButton(

@@ -15,6 +15,7 @@ private val Context.audraDataStore by preferencesDataStore(name = "audra_prefs")
 
 data class PersistedAudraState(
     val favoriteIds: Set<String> = emptySet(),
+    val pinnedCollectionIds: Set<String> = emptySet(),
     val localOnlyMode: Boolean = false,
     val amoledPureBlack: Boolean = true,
     val dynamicArtworkTheme: Boolean = true,
@@ -57,6 +58,7 @@ class AudraPreferences(private val context: Context) {
 
     private object Keys {
         val FAVORITE_IDS = stringSetPreferencesKey("favorite_ids")
+        val PINNED_COLLECTION_IDS = stringSetPreferencesKey("pinned_collection_ids")
         val LOCAL_ONLY_MODE = booleanPreferencesKey("local_only_mode")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val DYNAMIC_THEME = booleanPreferencesKey("dynamic_theme")
@@ -105,6 +107,7 @@ class AudraPreferences(private val context: Context) {
 
         PersistedAudraState(
             favoriteIds = prefs[Keys.FAVORITE_IDS] ?: emptySet(),
+            pinnedCollectionIds = prefs[Keys.PINNED_COLLECTION_IDS] ?: emptySet(),
             localOnlyMode = prefs[Keys.LOCAL_ONLY_MODE] ?: false,
             amoledPureBlack = prefs[Keys.AMOLED_BLACK] ?: true,
             dynamicArtworkTheme = prefs[Keys.DYNAMIC_THEME] ?: true,
@@ -146,6 +149,10 @@ class AudraPreferences(private val context: Context) {
 
     suspend fun saveFavorites(ids: Set<String>) {
         context.audraDataStore.edit { it[Keys.FAVORITE_IDS] = ids }
+    }
+
+    suspend fun savePinnedCollections(ids: Set<String>) {
+        context.audraDataStore.edit { it[Keys.PINNED_COLLECTION_IDS] = ids }
     }
 
     suspend fun saveAppearance(localOnly: Boolean, amoled: Boolean, dynamicTheme: Boolean, showBadges: Boolean) {

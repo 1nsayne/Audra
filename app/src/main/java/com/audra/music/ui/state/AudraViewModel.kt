@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 data class AudraUiState(
     val tracks: List<Track> = SampleCatalog.tracks,
     val collections: List<MusicCollection> = SampleCatalog.collections,
+    val pinnedCollectionIds: Set<String> = emptySet(),
     val customPlaylists: List<MusicCollection> = emptyList(),
     val artists: List<ArtistItem> = SampleCatalog.artists,
     val localFolders: List<Pair<String, Int>> = SampleCatalog.folders,
@@ -161,6 +162,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricsJob: Job? = null
     private var streamResolveJob: Job? = null
     private var currentFavoriteIds: Set<String> = emptySet()
+    private var currentPinnedCollectionIds: Set<String> = emptySet()
     private var cachedLocalTracks: List<Track> = emptyList()
     private var cachedLocalCollections: List<MusicCollection> = emptyList()
     private var cachedYtLikedTracks: List<Track> = emptyList()
@@ -254,6 +256,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val saved = preferences.stateFlow.first()
             currentFavoriteIds = saved.favoriteIds
+            currentPinnedCollectionIds = saved.pinnedCollectionIds
 
             val restoredAccount = if (!saved.ytCookie.isNullOrBlank()) {
                 ytMusicClient.authCookie = saved.ytCookie
@@ -283,6 +286,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
             _uiState.update { state ->
                 state.copy(
+                    pinnedCollectionIds = saved.pinnedCollectionIds,
                     settings = state.settings.copy(
                         localOnlyMode = saved.localOnlyMode,
                         amoledPureBlack = saved.amoledPureBlack,
@@ -508,9 +512,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.update { state ->
             val currentStillExists = mergedTracks.find { it.id == state.currentTrack.id }
+            val orderedCollections = mergedCollections
+                .ifEmpty { SampleCatalog.collections }
+                .sortedByDescending { it.id in currentPinnedCollectionIds }
             state.copy(
                 tracks = mergedTracks,
-                collections = mergedCollections.ifEmpty { SampleCatalog.collections },
+                collections = orderedCollections,
                 customPlaylists = customCollections,
                 currentTrack = currentStillExists?.copy(lyrics = state.currentTrack.lyrics.ifEmpty { currentStillExists.lyrics })
                     ?: state.currentTrack
@@ -1806,6 +1813,106 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Queued \"${track.title}\" to play next"
             )
         }
+    }
+
+    fun addToQueueEnd(track: Track) {
+        val state = _uiState.value
+        val mutable = state.queue.filterNot { it.id == track.id }.toMutableList()
+        mutable.add(track)
+
+        val mc = controller
+        if (!track.mediaUri.isNullOrBlank() && mc != null && mc.mediaItemCount > 0) {
+            mc.addMediaItem(track.toMediaItem(track.mediaUri))
+        }
+
+        _uiState.update {
+            it.copy(
+                queue = mutable,
+                snackbarMessage = "Added \"${track.title}\" to queue"
+            )
+        }
+    }
+
+    fun addCollectionToQueueNext(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val state = _uiState.value
+        val currentIdx = state.queue.indexOfFirst { it.id == state.currentTrack.id }.coerceAtLeast(0)
+        val incomingIds = tracks.map { it.id }.toSet()
+        val mutable = state.queue.filterNot { it.id in incomingIds }.toMutableList()
+        val insertAt = (currentIdx + 1).coerceAtMost(mutable.size)
+        mutable.addAll(insertAt, tracks)
+        _uiState.update {
+            it.copy(
+                queue = mutable,
+                snackbarMessage = "Playing ${tracks.size} tracks next"
+            )
+        }
+    }
+
+    fun addCollectionToQueue(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val state = _uiState.value
+        val incomingIds = tracks.map { it.id }.toSet()
+        val mutable = state.queue.filterNot { it.id in incomingIds }.toMutableList()
+        mutable.addAll(tracks)
+        _uiState.update {
+            it.copy(
+                queue = mutable,
+                snackbarMessage = "Added ${tracks.size} tracks to queue"
+            )
+        }
+    }
+
+    fun downloadCollectionTracks(tracks: List<Track>) {
+        val eligible = tracks.filter {
+            it.source != AudioSource.LOCAL && !it.isDownloaded && !it.youtubeVideoId.isNullOrBlank()
+        }
+        if (eligible.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "All streamable tracks are already offline") }
+            return
+        }
+        _uiState.update { it.copy(snackbarMessage = "Downloading ${eligible.size} tracks offline...") }
+        viewModelScope.launch {
+            for (t in eligible) {
+                toggleDownload(t)
+            }
+        }
+    }
+
+    fun togglePinCollection(collectionId: String) {
+        val updated = currentPinnedCollectionIds.toMutableSet().apply {
+            if (!add(collectionId)) remove(collectionId)
+        }
+        currentPinnedCollectionIds = updated
+        val pinnedNow = collectionId in updated
+        _uiState.update {
+            it.copy(
+                pinnedCollectionIds = updated,
+                snackbarMessage = if (pinnedNow) "Pinned playlist" else "Unpinned playlist"
+            )
+        }
+        viewModelScope.launch { preferences.savePinnedCollections(updated) }
+        rebuildMergedLibrary()
+    }
+
+    fun startTrackRadio(track: Track) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Starting radio for \"${track.title}\"...") }
+            val related = ytMusicClient.searchSongs("${track.artist} ${track.title}", limit = 15)
+                .filterNot { it.id == track.id }
+            val radioQueue = listOf(track) + related
+            playTrack(track, radioQueue)
+            _uiState.update {
+                it.copy(snackbarMessage = "Radio started (${radioQueue.size} tracks)")
+            }
+        }
+    }
+
+    fun dislikeTrack(track: Track) {
+        if (track.id in currentFavoriteIds) {
+            toggleFavorite(track.id)
+        }
+        _uiState.update { it.copy(snackbarMessage = "Marked \"${track.title}\" as disliked") }
     }
 
     // Library & Search filters + Live YouTube Music Search

@@ -359,7 +359,21 @@ fun AudraApp(
                         onPlayCollection = { shuffle -> viewModel.playCollection(col, shuffle) },
                         onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
                         onToggleFavorite = viewModel::toggleFavorite,
-                        onAddToQueueNext = { actionSheetTrack = it },
+                        onDislikeTrack = viewModel::dislikeTrack,
+                        onAddToPlaylistSheet = { actionSheetTrack = it },
+                        onAddToQueueNext = viewModel::addToQueueNext,
+                        onAddToQueueEnd = viewModel::addToQueueEnd,
+                        onToggleDownloadTrack = viewModel::toggleDownload,
+                        onStartTrackRadio = viewModel::startTrackRadio,
+                        onOpenAlbumOrArtistSearch = { query ->
+                            activeCollection = null
+                            viewModel.setSearchQuery(query)
+                            showSearch = true
+                        },
+                        onPlayCollectionNext = viewModel::addCollectionToQueueNext,
+                        onAddCollectionToQueue = viewModel::addCollectionToQueue,
+                        onDownloadAllTracks = viewModel::downloadCollectionTracks,
+                        onTogglePinCollection = viewModel::togglePinCollection,
                         onRenamePlaylist = { playlistToRename = it },
                         onDeletePlaylist = { playlistToDelete = it },
                         onMoveTrack = viewModel::moveTrackInCustomPlaylist,

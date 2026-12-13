@@ -1,5 +1,7 @@
 package com.audra.music.ui.screens
 
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,25 +18,50 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.HeartBroken
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistRemove
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,24 +73,44 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
+import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
-import com.audra.music.ui.components.QualityBadge
-import com.audra.music.ui.components.SourcePill
-import com.audra.music.ui.components.TrackRow
+import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
+import com.audra.music.ui.theme.AudraAccentGold
 import com.audra.music.ui.theme.AudraAccentYtRed
 import com.audra.music.ui.theme.AudraObsidian
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
+
+private enum class PlaylistSortOrder(val label: String) {
+    DEFAULT("Default order"),
+    TITLE("Title"),
+    ARTIST("Artist"),
+    ALBUM("Album"),
+    DATE_ADDED("Date added"),
+    DURATION("Duration")
+}
+
+private val MenuGlassBg = Color(0xFF1A1B1F)
+private val MenuGlassBorder = Color(0xFF303238)
+private val MenuDividerColor = Color(0xFF2B2D33)
+private val PillSurface = Color(0xFF141416)
 
 @Composable
 fun CollectionDetailScreen(
@@ -74,16 +121,56 @@ fun CollectionDetailScreen(
     onPlayCollection: (Boolean) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onDislikeTrack: (Track) -> Unit = {},
+    onAddToPlaylistSheet: (Track) -> Unit = {},
     onAddToQueueNext: (Track) -> Unit,
+    onAddToQueueEnd: (Track) -> Unit = {},
+    onToggleDownloadTrack: (Track) -> Unit = {},
+    onStartTrackRadio: (Track) -> Unit = {},
+    onOpenAlbumOrArtistSearch: (String) -> Unit = {},
+    onPlayCollectionNext: (List<Track>) -> Unit = {},
+    onAddCollectionToQueue: (List<Track>) -> Unit = {},
+    onDownloadAllTracks: (List<Track>) -> Unit = {},
+    onTogglePinCollection: (String) -> Unit = {},
     onRenamePlaylist: (MusicCollection) -> Unit = {},
     onDeletePlaylist: (MusicCollection) -> Unit = {},
     onMoveTrack: (String, Int, Int) -> Unit = { _, _, _ -> },
     onRemoveTrack: (String, String) -> Unit = { _, _ -> }
 ) {
+    val context = LocalContext.current
     val liveCollection = uiState.collections.find { it.id == collection.id } ?: collection
-    val tracks = liveCollection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
+    val baseTracks = liveCollection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
     val primary = liveCollection.artwork.primaryColor
+    val isPinned = liveCollection.id in uiState.pinnedCollectionIds
+
     var reorderMode by remember(liveCollection.id) { mutableStateOf(false) }
+    var searchOpen by remember(liveCollection.id) { mutableStateOf(false) }
+    var searchQuery by remember(liveCollection.id) { mutableStateOf("") }
+    var sortOrder by remember(liveCollection.id) { mutableStateOf(PlaylistSortOrder.DEFAULT) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var trackInfoDialog by remember { mutableStateOf<Track?>(null) }
+
+    val displayedTracks = remember(baseTracks, searchQuery, sortOrder) {
+        val filtered = if (searchQuery.isBlank()) baseTracks else {
+            val q = searchQuery.trim()
+            baseTracks.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    it.artist.contains(q, ignoreCase = true) ||
+                    it.album.contains(q, ignoreCase = true)
+            }
+        }
+        when (sortOrder) {
+            PlaylistSortOrder.DEFAULT -> filtered
+            PlaylistSortOrder.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            PlaylistSortOrder.ARTIST -> filtered.sortedBy { it.artist.lowercase() }
+            PlaylistSortOrder.ALBUM -> filtered.sortedBy { it.album.lowercase() }
+            PlaylistSortOrder.DATE_ADDED -> filtered.reversed()
+            PlaylistSortOrder.DURATION -> filtered.sortedByDescending { it.durationSec }
+        }
+    }
+
+    val totalMin = remember(baseTracks) { (baseTracks.sumOf { it.durationSec } / 60).coerceAtLeast(1) }
 
     Box(
         modifier = Modifier
@@ -91,9 +178,9 @@ fun CollectionDetailScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        primary.copy(alpha = 0.42f),
-                        collection.artwork.secondaryColor.copy(alpha = 0.25f),
-                        AudraObsidian,
+                        primary.copy(alpha = 0.28f),
+                        Color(0xFF141416),
+                        Color(0xFF111113),
                         AudraObsidian
                     )
                 )
@@ -103,130 +190,272 @@ fun CollectionDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = bottomContentPadding)
+            contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding)
         ) {
-            // Top Nav Row
+            // Top Bar: Circular Back + Floating 3-Action Pill (Search | Sort | ...)
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 16.dp)
                 ) {
-                    IconButton(
-                        onClick = onBack,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.3f))
+                            .background(PillSurface.copy(alpha = 0.88f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                            .clickable(onClick = onBack)
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                             contentDescription = "Back",
-                            tint = Color.White
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
                         )
                     }
+
                     Spacer(modifier = Modifier.weight(1f))
-                    if (liveCollection.isCustomEditable) {
+
+                    // Unified Dark Pill: Search | Order/Sort | More (...)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .height(42.dp)
+                            .clip(CircleShape)
+                            .background(PillSurface.copy(alpha = 0.90f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                            .padding(horizontal = 6.dp)
+                    ) {
+                        // 1. Search toggle (Search <-> X)
                         IconButton(
-                            onClick = { reorderMode = !reorderMode },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (reorderMode) AudraAccentCyan.copy(alpha = 0.28f)
-                                    else Color.Black.copy(alpha = 0.3f)
-                                )
+                            onClick = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) searchQuery = ""
+                            },
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SwapVert,
-                                contentDescription = "Reorder tracks",
-                                tint = if (reorderMode) AudraAccentCyan else Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        IconButton(
-                            onClick = { onRenamePlaylist(liveCollection) },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.3f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Rename playlist",
+                                imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = "Search in playlist",
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        IconButton(
-                            onClick = { onDeletePlaylist(liveCollection) },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.3f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete playlist",
-                                tint = AudraAccentYtRed,
-                                modifier = Modifier.size(20.dp)
-                            )
+
+                        // 2. Sort / Order Menu
+                        Box {
+                            IconButton(
+                                onClick = { showSortMenu = true },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = "Sort order",
+                                    tint = if (sortOrder != PlaylistSortOrder.DEFAULT) AudraAccentCyan else Color.White,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false },
+                                shape = RoundedCornerShape(22.dp),
+                                containerColor = MenuGlassBg.copy(alpha = 0.96f),
+                                modifier = Modifier
+                                    .widthIn(min = 210.dp)
+                                    .border(0.75.dp, MenuGlassBorder, RoundedCornerShape(22.dp))
+                            ) {
+                                PlaylistSortOrder.entries.forEach { order ->
+                                    val selected = order == sortOrder
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                sortOrder = order
+                                                showSortMenu = false
+                                            }
+                                            .padding(horizontal = 18.dp, vertical = 12.dp)
+                                    ) {
+                                        Text(
+                                            text = order.label,
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            ),
+                                            color = Color.White,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (selected) {
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    } else {
-                        SourcePill(source = liveCollection.source, extraText = "${liveCollection.year}")
+
+                        // 3. Playlist More (...) Menu
+                        Box {
+                            IconButton(
+                                onClick = { showMoreMenu = true },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreHoriz,
+                                    contentDescription = "Playlist options",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                                shape = RoundedCornerShape(22.dp),
+                                containerColor = MenuGlassBg.copy(alpha = 0.96f),
+                                modifier = Modifier
+                                    .widthIn(min = 230.dp)
+                                    .border(0.75.dp, MenuGlassBorder, RoundedCornerShape(22.dp))
+                            ) {
+                                GlassMenuActionRow(
+                                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                    label = "Play next",
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onPlayCollectionNext(displayedTracks)
+                                    }
+                                )
+                                GlassMenuActionRow(
+                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    label = "Add to queue",
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onAddCollectionToQueue(displayedTracks)
+                                    }
+                                )
+                                GlassMenuActionRow(
+                                    icon = Icons.Rounded.DownloadForOffline,
+                                    label = "Download all",
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onDownloadAllTracks(baseTracks)
+                                    }
+                                )
+                                GlassMenuActionRow(
+                                    icon = Icons.Rounded.IosShare,
+                                    label = "Share",
+                                    onClick = {
+                                        showMoreMenu = false
+                                        val shareText = buildString {
+                                            append("${liveCollection.title} (${baseTracks.size} tracks)")
+                                            liveCollection.spotifyPlaylistId?.let {
+                                                append("\nhttps://open.spotify.com/playlist/$it")
+                                            }
+                                        }
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, shareText)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Share playlist"))
+                                    }
+                                )
+                                GlassMenuActionRow(
+                                    icon = Icons.Rounded.PushPin,
+                                    label = if (isPinned) "Unpin" else "Pin",
+                                    tint = if (isPinned) AudraAccentCyan else Color.White,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onTogglePinCollection(liveCollection.id)
+                                    }
+                                )
+                                if (liveCollection.isCustomEditable) {
+                                    GlassMenuActionRow(
+                                        icon = Icons.Rounded.Edit,
+                                        label = "Rename",
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onRenamePlaylist(liveCollection)
+                                        }
+                                    )
+                                    GlassMenuActionRow(
+                                        icon = Icons.Rounded.SwapVert,
+                                        label = if (reorderMode) "Done reordering" else "Reorder songs",
+                                        tint = if (reorderMode) AudraAccentCyan else Color.White,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            reorderMode = !reorderMode
+                                        }
+                                    )
+                                    GlassMenuActionRow(
+                                        icon = Icons.Rounded.DeleteOutline,
+                                        label = "Delete playlist",
+                                        tint = AudraAccentYtRed,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onDeletePlaylist(liveCollection)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Hero Artwork + Metadata
+            // Hero Artwork + Centered Metadata + Play/Shuffle Pills
             item {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 14.dp)
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
                     AudraArtwork(
                         spec = liveCollection.artwork,
                         modifier = Modifier
-                            .size(216.dp)
-                            .shadow(28.dp, RoundedCornerShape(24.dp), spotColor = primary.copy(alpha = 0.6f)),
-                        cornerRadius = 24.dp
+                            .size(236.dp)
+                            .shadow(24.dp, RoundedCornerShape(18.dp), spotColor = Color.Black.copy(alpha = 0.7f)),
+                        cornerRadius = 18.dp
                     )
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
                         text = liveCollection.title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = AudraTextPrimary,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp
+                        ),
+                        color = Color.White,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(5.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = liveCollection.subtitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = primary.copy(alpha = 0.95f),
+                        text = if (liveCollection.isCustomEditable) "Private" else liveCollection.subtitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                        color = Color(0xFFB5B5BC),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val trackWord = if (baseTracks.size == 1) "Track" else "Tracks"
+                    Text(
+                        text = "${liveCollection.type.name.lowercase().replaceFirstChar { it.uppercase() }} · ${liveCollection.year} · ${baseTracks.size} $trackWord · $totalMin min",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF8E8E93),
                         textAlign = TextAlign.Center
                     )
-                    if (liveCollection.description.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = liveCollection.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AudraTextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    tracks.firstOrNull()?.let { first ->
-                        Spacer(modifier = Modifier.height(10.dp))
-                        QualityBadge(format = first.format, compact = false)
-                    }
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Play & Shuffle Pills
+                    // Play & Shuffle Full-Width Pill Buttons (matching Screenshot 1)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -237,13 +466,22 @@ fun CollectionDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .clip(RoundedCornerShape(15.dp))
+                                .clip(CircleShape)
                                 .background(Color.White)
                                 .clickable { onPlayCollection(false) }
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(22.dp))
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.Black,
+                                modifier = Modifier.size(22.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Play", style = MaterialTheme.typography.labelLarge, color = Color.Black)
+                            Text(
+                                "Play",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.Black
+                            )
                         }
 
                         Row(
@@ -252,23 +490,80 @@ fun CollectionDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(Color.White.copy(alpha = 0.13f))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(15.dp))
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                                 .clickable { onPlayCollection(true) }
                         ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(
+                                Icons.Rounded.Shuffle,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Shuffle", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            Text(
+                                "Shuffle",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    // Inline Search-in-Playlist Bar (appears when top Search icon is tapped, like Screenshot 4!)
+                    AnimatedVisibility(visible = searchOpen) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .padding(top = 14.dp)
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF1C1C20))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = Color(0xFF8E8E93),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search this playlist",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFF8E8E93)
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                                    cursorBrush = SolidColor(Color.White),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (searchQuery.isNotEmpty()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear",
+                                    tint = Color(0xFF8E8E93),
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { searchQuery = "" }
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(8.dp)) }
-
             // Tracklist
-            if (uiState.isLoadingCollection && tracks.isEmpty()) {
+            if (uiState.isLoadingCollection && baseTracks.isEmpty()) {
                 item {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -279,7 +574,7 @@ fun CollectionDetailScreen(
                         CircularProgressIndicator(color = primary, strokeWidth = 2.5.dp)
                     }
                 }
-            } else if (tracks.isEmpty()) {
+            } else if (displayedTracks.isEmpty()) {
                 item {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -288,10 +583,11 @@ fun CollectionDetailScreen(
                             .padding(horizontal = 32.dp, vertical = 36.dp)
                     ) {
                         Text(
-                            text = if (liveCollection.isCustomEditable) {
-                                "This playlist is empty. Tap ⋮ on any Local or YouTube Music song (or + in Now Playing) to add tracks."
-                            } else {
-                                "No tracks found in this collection."
+                            text = when {
+                                searchQuery.isNotBlank() -> "No songs match \"$searchQuery\"."
+                                liveCollection.isCustomEditable ->
+                                    "This playlist is empty. Tap ⋮ on any song (or + in Now Playing) to add tracks."
+                                else -> "No tracks found in this collection."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = AudraTextSecondary,
@@ -301,14 +597,31 @@ fun CollectionDetailScreen(
                 }
             } else if (liveCollection.isCustomEditable && reorderMode) {
                 item {
-                    Text(
-                        text = "REORDER & EDIT MODE — Tap arrows to move or × to remove",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AudraAccentCyan,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "REORDER SONGS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AudraAccentCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable { reorderMode = false }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
                 }
-                itemsIndexed(tracks, key = { idx, t -> "edit_${t.id}_$idx" }) { index, track ->
+                itemsIndexed(baseTracks, key = { idx, t -> "edit_${t.id}_$idx" }) { index, track ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -353,14 +666,14 @@ fun CollectionDetailScreen(
                             )
                         }
                         IconButton(
-                            enabled = index < tracks.lastIndex,
+                            enabled = index < baseTracks.lastIndex,
                             onClick = { onMoveTrack(liveCollection.id, index, index + 1) },
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ArrowDownward,
                                 contentDescription = "Move down",
-                                tint = if (index < tracks.lastIndex) AudraAccentCyan else AudraTextTertiary,
+                                tint = if (index < baseTracks.lastIndex) AudraAccentCyan else AudraTextTertiary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -378,20 +691,404 @@ fun CollectionDetailScreen(
                     }
                 }
             } else {
-                itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
-                    TrackRow(
+                itemsIndexed(displayedTracks, key = { idx, t -> "${t.id}_$idx" }) { _, track ->
+                    PlaylistTrackRow(
                         track = track,
                         isActive = uiState.currentTrack.id == track.id,
                         isPlaying = uiState.isPlaying,
-                        showQualityBadge = uiState.settings.showBitrateBadges,
-                        trackIndex = index + 1,
-                        onClick = { onPlayTrack(track, tracks) },
-                        onFavoriteClick = { onToggleFavorite(track.id) },
-                        onMoreClick = { onAddToQueueNext(track) },
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        isInCustomPlaylist = liveCollection.isCustomEditable,
+                        onPlay = { onPlayTrack(track, displayedTracks) },
+                        onLike = { onToggleFavorite(track.id) },
+                        onDislike = { onDislikeTrack(track) },
+                        onShare = {
+                            val link = track.youtubeVideoId?.let { "\nhttps://music.youtube.com/watch?v=$it" }.orEmpty()
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "${track.title} — ${track.artist}$link")
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Share song"))
+                        },
+                        onAddToPlaylist = { onAddToPlaylistSheet(track) },
+                        onRemoveFromThisPlaylist = { onRemoveTrack(liveCollection.id, track.id) },
+                        onStartRadio = { onStartTrackRadio(track) },
+                        onPlayNext = { onAddToQueueNext(track) },
+                        onAddToQueue = { onAddToQueueEnd(track) },
+                        onToggleDownload = { onToggleDownloadTrack(track) },
+                        onOpenAlbum = { onOpenAlbumOrArtistSearch(track.album) },
+                        onOpenArtist = { onOpenAlbumOrArtistSearch(track.artist) },
+                        onSongInfo = { trackInfoDialog = track }
                     )
                 }
             }
         }
+    }
+
+    // Song Info Dialog
+    trackInfoDialog?.let { t ->
+        AlertDialog(
+            onDismissRequest = { trackInfoDialog = null },
+            containerColor = MenuGlassBg,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFB5B5BC),
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Song Info", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SongInfoRow("Title", t.title)
+                    SongInfoRow("Artist", t.artist)
+                    SongInfoRow("Album", t.album)
+                    SongInfoRow("Duration", formatDuration(t.durationSec))
+                    SongInfoRow("Format", t.format.compactSpec)
+                    SongInfoRow("Bitrate", "${t.format.bitrateKbps} kbps")
+                    SongInfoRow(
+                        "Source",
+                        when {
+                            t.source == AudioSource.LOCAL -> "Local Device Storage"
+                            t.isDownloaded -> "Offline Download (YouTube Music)"
+                            else -> "YouTube Music Stream"
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { trackInfoDialog = null }) {
+                    Text("Close", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PlaylistTrackRow(
+    track: Track,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    isInCustomPlaylist: Boolean,
+    onPlay: () -> Unit,
+    onLike: () -> Unit,
+    onDislike: () -> Unit,
+    onShare: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onRemoveFromThisPlaylist: () -> Unit,
+    onStartRadio: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onToggleDownload: () -> Unit,
+    onOpenAlbum: () -> Unit,
+    onOpenArtist: () -> Unit,
+    onSongInfo: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPlay)
+            .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+    ) {
+        Box(modifier = Modifier.size(48.dp)) {
+            AudraArtwork(
+                spec = track.artwork,
+                modifier = Modifier.size(48.dp),
+                cornerRadius = 9.dp
+            )
+            if (isActive) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color.Black.copy(alpha = 0.5f))
+                ) {
+                    AnimatedEqualizerBars(isPlaying = isPlaying, color = Color.White)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                color = if (isActive) track.artwork.accentColor else Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9A9AA2),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        // Duration right beside the 3-dot icon (matching Screenshot 1!)
+        Text(
+            text = formatDuration(track.durationSec),
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = Color(0xFF8E8E93)
+        )
+
+        // 3-Dot Track Menu (matching Screenshot 4!)
+        Box {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Song options",
+                    tint = Color(0xFFB5B5BC),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                shape = RoundedCornerShape(24.dp),
+                containerColor = MenuGlassBg.copy(alpha = 0.96f),
+                modifier = Modifier
+                    .widthIn(min = 264.dp)
+                    .border(0.75.dp, MenuGlassBorder, RoundedCornerShape(24.dp))
+            ) {
+                // Top 3 Quick Action Buttons: Like | Dislike | Share
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    QuickMenuIconButton(
+                        icon = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        label = if (track.isFavorite) "Liked" else "Like",
+                        tint = if (track.isFavorite) AudraAccentGold else Color.White,
+                        onClick = {
+                            menuExpanded = false
+                            onLike()
+                        }
+                    )
+                    QuickMenuIconButton(
+                        icon = Icons.Rounded.HeartBroken,
+                        label = "Dislike",
+                        tint = Color.White,
+                        onClick = {
+                            menuExpanded = false
+                            onDislike()
+                        }
+                    )
+                    QuickMenuIconButton(
+                        icon = Icons.Rounded.IosShare,
+                        label = "Share",
+                        tint = Color.White,
+                        onClick = {
+                            menuExpanded = false
+                            onShare()
+                        }
+                    )
+                }
+
+                HorizontalDivider(color = MenuDividerColor, thickness = 0.7.dp)
+
+                // Playlist Actions
+                GlassMenuActionRow(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    label = "Add to playlist",
+                    onClick = {
+                        menuExpanded = false
+                        onAddToPlaylist()
+                    }
+                )
+                if (isInCustomPlaylist) {
+                    GlassMenuActionRow(
+                        icon = Icons.Rounded.PlaylistRemove,
+                        label = "Remove from this playlist",
+                        onClick = {
+                            menuExpanded = false
+                            onRemoveFromThisPlaylist()
+                        }
+                    )
+                }
+
+                HorizontalDivider(
+                    color = MenuDividerColor,
+                    thickness = 0.7.dp,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+
+                // Playback & Offline Actions
+                GlassMenuActionRow(
+                    icon = Icons.Rounded.Radio,
+                    label = "Start radio",
+                    onClick = {
+                        menuExpanded = false
+                        onStartRadio()
+                    }
+                )
+                GlassMenuActionRow(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    label = "Play next",
+                    onClick = {
+                        menuExpanded = false
+                        onPlayNext()
+                    }
+                )
+                GlassMenuActionRow(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    label = "Add to queue",
+                    onClick = {
+                        menuExpanded = false
+                        onAddToQueue()
+                    }
+                )
+                if (track.source != AudioSource.LOCAL) {
+                    GlassMenuActionRow(
+                        icon = if (track.isDownloaded) Icons.Rounded.DeleteOutline else Icons.Rounded.DownloadForOffline,
+                        label = if (track.isDownloaded) "Remove from cache" else "Download",
+                        onClick = {
+                            menuExpanded = false
+                            onToggleDownload()
+                        }
+                    )
+                }
+
+                HorizontalDivider(
+                    color = MenuDividerColor,
+                    thickness = 0.7.dp,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+
+                // Metadata & Navigation Actions
+                GlassMenuActionRow(
+                    icon = Icons.Rounded.Album,
+                    label = "Open album",
+                    subtitle = track.album,
+                    onClick = {
+                        menuExpanded = false
+                        onOpenAlbum()
+                    }
+                )
+                GlassMenuActionRow(
+                    icon = Icons.Rounded.Mic,
+                    label = "Open artist",
+                    subtitle = track.artist,
+                    onClick = {
+                        menuExpanded = false
+                        onOpenArtist()
+                    }
+                )
+                GlassMenuActionRow(
+                    icon = Icons.Rounded.Info,
+                    label = "Song Info",
+                    onClick = {
+                        menuExpanded = false
+                        onSongInfo()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickMenuIconButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFFD1D1D6)
+        )
+    }
+}
+
+@Composable
+private fun GlassMenuActionRow(
+    icon: ImageVector,
+    label: String,
+    subtitle: String? = null,
+    tint: Color = Color.White,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 11.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8E8E93),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF8E8E93)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
