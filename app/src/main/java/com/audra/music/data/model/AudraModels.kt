@@ -225,7 +225,12 @@ data class SettingsState(
     val localScanFolders: List<String> = listOf("/Music", "/Download"),
     val lrclibSyncedLyrics: Boolean = true,
     val lastFmScrobbling: Boolean = false,
+    val lastFmUsername: String? = null,
     val listenBrainzScrobbling: Boolean = false,
+    val listenBrainzUsername: String? = null,
+    val pendingScrobbleCount: Int = 0,
     val discordRichPresence: Boolean = false,
+    val discordRpcStatus: String = "Disconnected",
+    val discordTokenConfigured: Boolean = false,
     val sleepTimerMinutes: Int? = null
 )

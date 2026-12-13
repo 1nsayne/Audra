@@ -30,7 +30,17 @@ data class PersistedAudraState(
     val ytCookie: String? = null,
     val ytAccountName: String? = null,
     val ytAccountEmail: String? = null,
-    val ytAccountAvatarUrl: String? = null
+    val ytAccountAvatarUrl: String? = null,
+    val lastFmEnabled: Boolean = false,
+    val lastFmUsername: String? = null,
+    val lastFmSessionKey: String? = null,
+    val lastFmApiKey: String? = null,
+    val lastFmApiSecret: String? = null,
+    val listenBrainzEnabled: Boolean = false,
+    val listenBrainzToken: String? = null,
+    val listenBrainzUsername: String? = null,
+    val discordRpcEnabled: Boolean = false,
+    val discordToken: String? = null
 )
 
 class AudraPreferences(private val context: Context) {
@@ -53,6 +63,16 @@ class AudraPreferences(private val context: Context) {
         val YT_ACCOUNT_NAME = stringPreferencesKey("yt_account_name")
         val YT_ACCOUNT_EMAIL = stringPreferencesKey("yt_account_email")
         val YT_ACCOUNT_AVATAR = stringPreferencesKey("yt_account_avatar")
+        val LASTFM_ENABLED = booleanPreferencesKey("lastfm_enabled")
+        val LASTFM_USER = stringPreferencesKey("lastfm_user")
+        val LASTFM_SESSION = stringPreferencesKey("lastfm_session")
+        val LASTFM_API_KEY = stringPreferencesKey("lastfm_api_key")
+        val LASTFM_API_SECRET = stringPreferencesKey("lastfm_api_secret")
+        val LB_ENABLED = booleanPreferencesKey("lb_enabled")
+        val LB_TOKEN = stringPreferencesKey("lb_token")
+        val LB_USER = stringPreferencesKey("lb_user")
+        val DISCORD_ENABLED = booleanPreferencesKey("discord_enabled")
+        val DISCORD_TOKEN = stringPreferencesKey("discord_token")
     }
 
     val stateFlow: Flow<PersistedAudraState> = context.audraDataStore.data.map { prefs ->
@@ -80,7 +100,17 @@ class AudraPreferences(private val context: Context) {
             ytCookie = prefs[Keys.YT_COOKIE]?.takeIf { it.isNotBlank() },
             ytAccountName = prefs[Keys.YT_ACCOUNT_NAME]?.takeIf { it.isNotBlank() },
             ytAccountEmail = prefs[Keys.YT_ACCOUNT_EMAIL]?.takeIf { it.isNotBlank() },
-            ytAccountAvatarUrl = prefs[Keys.YT_ACCOUNT_AVATAR]?.takeIf { it.isNotBlank() }
+            ytAccountAvatarUrl = prefs[Keys.YT_ACCOUNT_AVATAR]?.takeIf { it.isNotBlank() },
+            lastFmEnabled = prefs[Keys.LASTFM_ENABLED] ?: false,
+            lastFmUsername = prefs[Keys.LASTFM_USER]?.takeIf { it.isNotBlank() },
+            lastFmSessionKey = prefs[Keys.LASTFM_SESSION]?.takeIf { it.isNotBlank() },
+            lastFmApiKey = prefs[Keys.LASTFM_API_KEY]?.takeIf { it.isNotBlank() },
+            lastFmApiSecret = prefs[Keys.LASTFM_API_SECRET]?.takeIf { it.isNotBlank() },
+            listenBrainzEnabled = prefs[Keys.LB_ENABLED] ?: false,
+            listenBrainzToken = prefs[Keys.LB_TOKEN]?.takeIf { it.isNotBlank() },
+            listenBrainzUsername = prefs[Keys.LB_USER]?.takeIf { it.isNotBlank() },
+            discordRpcEnabled = prefs[Keys.DISCORD_ENABLED] ?: false,
+            discordToken = prefs[Keys.DISCORD_TOKEN]?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -141,5 +171,48 @@ class AudraPreferences(private val context: Context) {
             it.remove(Keys.YT_ACCOUNT_EMAIL)
             it.remove(Keys.YT_ACCOUNT_AVATAR)
         }
+    }
+
+    suspend fun saveLastFm(
+        enabled: Boolean,
+        username: String?,
+        sessionKey: String?,
+        apiKey: String?,
+        apiSecret: String?
+    ) {
+        context.audraDataStore.edit {
+            it[Keys.LASTFM_ENABLED] = enabled
+            if (username != null) it[Keys.LASTFM_USER] = username else it.remove(Keys.LASTFM_USER)
+            if (sessionKey != null) it[Keys.LASTFM_SESSION] = sessionKey else it.remove(Keys.LASTFM_SESSION)
+            if (apiKey != null) it[Keys.LASTFM_API_KEY] = apiKey else it.remove(Keys.LASTFM_API_KEY)
+            if (apiSecret != null) it[Keys.LASTFM_API_SECRET] = apiSecret else it.remove(Keys.LASTFM_API_SECRET)
+        }
+    }
+
+    suspend fun setLastFmEnabled(enabled: Boolean) {
+        context.audraDataStore.edit { it[Keys.LASTFM_ENABLED] = enabled }
+    }
+
+    suspend fun saveListenBrainz(enabled: Boolean, token: String?, username: String?) {
+        context.audraDataStore.edit {
+            it[Keys.LB_ENABLED] = enabled
+            if (token != null) it[Keys.LB_TOKEN] = token else it.remove(Keys.LB_TOKEN)
+            if (username != null) it[Keys.LB_USER] = username else it.remove(Keys.LB_USER)
+        }
+    }
+
+    suspend fun setListenBrainzEnabled(enabled: Boolean) {
+        context.audraDataStore.edit { it[Keys.LB_ENABLED] = enabled }
+    }
+
+    suspend fun saveDiscordRpc(enabled: Boolean, token: String?) {
+        context.audraDataStore.edit {
+            it[Keys.DISCORD_ENABLED] = enabled
+            if (token != null) it[Keys.DISCORD_TOKEN] = token else it.remove(Keys.DISCORD_TOKEN)
+        }
+    }
+
+    suspend fun setDiscordRpcEnabled(enabled: Boolean) {
+        context.audraDataStore.edit { it[Keys.DISCORD_ENABLED] = enabled }
     }
 }
