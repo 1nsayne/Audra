@@ -1,7 +1,11 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    `maven-publish`
 }
+
+val releaseVersionName: String =
+    System.getenv("RELEASE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
 android {
     namespace = "com.audra.music"
@@ -15,17 +19,31 @@ android {
         applicationId = "com.audra.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = releaseVersionName
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("AUDRA_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("AUDRA_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("AUDRA_KEY_ALIAS") ?: "audra"
+                keyPassword = System.getenv("AUDRA_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            val releaseKs = signingConfigs.getByName("release")
+            signingConfig = if (releaseKs.storeFile != null) releaseKs else signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -50,6 +68,39 @@ android {
     }
 }
 
+publishing {
+    publications {
+        create<MavenPublication>("audraApk") {
+            groupId = "com.audra.music"
+            artifactId = "audra-android"
+            version = releaseVersionName
+
+            artifact(layout.buildDirectory.file("outputs/apk/release/app-release.apk")) {
+                extension = "apk"
+            }
+
+            pom {
+                name.set("Audra")
+                description.set(
+                    "Audiophile Android music player with Local Hi-Res audio, YouTube Music streaming, synced LRCLIB lyrics, 10-band DSP EQ, Discord Rich Presence, Spotify link import, and Listen Together."
+                )
+                url.set("https://github.com/1nsayne/Audra")
+            }
+        }
+    }
+
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/1nsayne/Audra")
+            credentials {
+                username = System.getenv("GITHUB_ACTOR") ?: ""
+                password = System.getenv("GITHUB_TOKEN") ?: ""
+            }
+        }
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -66,7 +117,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
 
-    // Phase 2 & 3: Media3 Audio Engine, NewPipeExtractor, Coil Album Art, Palette & DataStore
+    // Media3 Audio Engine, NewPipeExtractor, Coil Album Art, Palette & DataStore
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)

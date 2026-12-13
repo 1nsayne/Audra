@@ -124,25 +124,32 @@ fun NowPlayingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF07080C))
-            .background(
-                Brush.verticalGradient(
-                    colors = if (uiState.showLyricsInPlayer) {
-                        listOf(
-                            bgSecondary.copy(alpha = 0.45f),
-                            bgPrimary.copy(alpha = 0.16f),
-                            Color(0xFF090A0F),
-                            Color(0xFF050608)
+            .then(
+                if (uiState.showLyricsInPlayer) {
+                    Modifier
+                        .background(Color(0xFF07080C))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    bgSecondary.copy(alpha = 0.45f),
+                                    bgPrimary.copy(alpha = 0.16f),
+                                    Color(0xFF090A0F),
+                                    Color(0xFF050608)
+                                )
+                            )
                         )
-                    } else {
-                        listOf(
-                            bgSecondary.copy(alpha = 0.85f),
-                            bgPrimary.copy(alpha = 0.38f),
-                            Color(0xFF0A0B12),
-                            Color(0xFF06070B)
+                } else {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                bgSecondary.copy(alpha = 0.92f),
+                                bgPrimary.copy(alpha = 0.42f),
+                                Color(0xFF0A0B12),
+                                Color(0xFF06070B)
+                            )
                         )
-                    }
-                )
+                    )
+                }
             )
             .pointerInput(Unit) {
                 detectVerticalDragGestures { _, dragAmount ->
