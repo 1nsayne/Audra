@@ -60,6 +60,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.FloatingMiniPlayer
+import com.audra.music.ui.screens.AccountIntegrationsScreen
 import com.audra.music.ui.screens.AudioEngineBottomSheet
 import com.audra.music.ui.screens.CollectionDetailScreen
 import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
@@ -105,6 +106,7 @@ fun AudraApp(
     var activeTab by remember { mutableStateOf(AudraTab.HOME) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAccountIntegrations by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
 
     // Modal Bottom Sheets & Playlist Dialogs
@@ -153,10 +155,11 @@ fun AudraApp(
     }
 
     // System back button hierarchy
-    BackHandler(enabled = showYouTubeLogin || uiState.isNowPlayingExpanded || showSettings || activeCollection != null) {
+    BackHandler(enabled = showYouTubeLogin || uiState.isNowPlayingExpanded || showAccountIntegrations || showSettings || activeCollection != null) {
         when {
             showYouTubeLogin -> showYouTubeLogin = false
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
+            showAccountIntegrations -> showAccountIntegrations = false
             showSettings -> showSettings = false
             activeCollection != null -> activeCollection = null
         }
@@ -206,11 +209,30 @@ fun AudraApp(
 
             // Primary Screen Content
             when {
+                showAccountIntegrations -> {
+                    AccountIntegrationsScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showAccountIntegrations = false },
+                        onSignInYouTube = { showYouTubeLogin = true },
+                        onSyncYouTube = viewModel::syncYouTubeLibrary,
+                        onSignOutYouTube = viewModel::signOutYouTubeMusic,
+                        onConfigureDiscordRpc = { showDiscordRpcDialog = true },
+                        onToggleDiscordRpc = viewModel::toggleDiscordRpcEnabled,
+                        onConfigureListenBrainz = { showListenBrainzDialog = true },
+                        onToggleListenBrainz = viewModel::toggleListenBrainzEnabled,
+                        onConfigureLastFm = { showLastFmDialog = true },
+                        onToggleLastFm = viewModel::toggleLastFmEnabled,
+                        onFlushScrobbles = viewModel::flushOfflineScrobbles
+                    )
+                }
+
                 showSettings -> {
                     SettingsScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
                         onBack = { showSettings = false },
+                        onOpenAccountIntegrations = { showAccountIntegrations = true },
                         onOpenAudioEngine = { showAudioEngineSheet = true },
                         onToggleBitPerfect = viewModel::toggleBitPerfect,
                         onToggleGapless = viewModel::toggleGapless,
@@ -219,16 +241,6 @@ fun AudraApp(
                             if (uiState.hasAudioPermission) viewModel.rescanLocalLibrary()
                             else permissionLauncher.launch(requiredPermissions)
                         },
-                        onSignInYouTube = { showYouTubeLogin = true },
-                        onSyncYouTube = viewModel::syncYouTubeLibrary,
-                        onSignOutYouTube = viewModel::signOutYouTubeMusic,
-                        onConfigureLastFm = { showLastFmDialog = true },
-                        onToggleLastFm = viewModel::toggleLastFmEnabled,
-                        onConfigureListenBrainz = { showListenBrainzDialog = true },
-                        onToggleListenBrainz = viewModel::toggleListenBrainzEnabled,
-                        onFlushScrobbles = viewModel::flushOfflineScrobbles,
-                        onConfigureDiscordRpc = { showDiscordRpcDialog = true },
-                        onToggleDiscordRpc = viewModel::toggleDiscordRpcEnabled,
                         onUpdateSettings = viewModel::updateSettings
                     )
                 }
@@ -350,6 +362,7 @@ fun AudraApp(
                     onSelectTab = { tab ->
                         activeTab = tab
                         activeCollection = null
+                        showAccountIntegrations = false
                         showSettings = false
                     }
                 )

@@ -31,30 +31,22 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonOutline
-import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,11 +67,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.audra.music.R
 import com.audra.music.data.model.SettingsState
 import com.audra.music.ui.state.AudraUiState
-import com.audra.music.ui.theme.AudraAccentYtRed
 
 private val SettingsBg = Color(0xFF000000)
 private val SettingsCardBg = Color(0xFF161618)
@@ -96,21 +86,12 @@ fun SettingsScreen(
     uiState: AudraUiState,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
+    onOpenAccountIntegrations: () -> Unit,
     onOpenAudioEngine: () -> Unit,
     onToggleBitPerfect: (Boolean) -> Unit,
     onToggleGapless: (Boolean) -> Unit,
     onToggleLoudness: (Boolean) -> Unit,
     onRescanLibrary: () -> Unit,
-    onSignInYouTube: () -> Unit,
-    onSyncYouTube: () -> Unit,
-    onSignOutYouTube: () -> Unit,
-    onConfigureLastFm: () -> Unit,
-    onToggleLastFm: (Boolean) -> Unit,
-    onConfigureListenBrainz: () -> Unit,
-    onToggleListenBrainz: (Boolean) -> Unit,
-    onFlushScrobbles: () -> Unit,
-    onConfigureDiscordRpc: () -> Unit,
-    onToggleDiscordRpc: (Boolean) -> Unit,
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit
 ) {
     val settings = uiState.settings
@@ -278,154 +259,25 @@ fun SettingsScreen(
             }
         }
 
-        // Account & Integrations Card
+        // Single clean Account & integrations entry card (opens dedicated sub-screen)
         val showAccountCard = matches(
             "account", "google", "youtube", "integrations",
             "last.fm", "listenbrainz", "scrobble", "discord", "rich presence"
         )
         if (showAccountCard) {
             item {
-                SettingsCardContainer(sectionLabel = "ACCOUNT & INTEGRATIONS") {
-                    val account = settings.ytAccount
-
-                    if (matches("account", "google", "youtube", "sign in", "sync")) {
-                        if (settings.ytMusicSignedIn && account != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                            ) {
-                                if (!account.avatarUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = account.avatarUrl,
-                                        contentDescription = account.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PersonOutline,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = account.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${uiState.ytLikedCount} liked • ${uiState.ytPlaylistCount} playlists",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = SettingsLabelGray
-                                    )
-                                }
-                                if (uiState.isSyncingYtAccount) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else {
-                                    IconButton(
-                                        onClick = onSyncYouTube,
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = "Sync",
-                                            tint = SettingsLabelGray,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                }
-                                IconButton(
-                                    onClick = onSignOutYouTube,
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                        contentDescription = "Sign out",
-                                        tint = AudraAccentYtRed,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            SettingsNavRow(
-                                icon = Icons.Rounded.PersonOutline,
-                                title = "YouTube Music account",
-                                subtitle = "Not signed in",
-                                onClick = onSignInYouTube
-                            )
-                        }
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("last.fm", "scrobble", "integrations")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.Radio,
-                            title = "Last.fm Scrobbling",
-                            subtitle = settings.lastFmUsername?.let { "Connected as $it" }
-                                ?: "Tap to connect account • Offline queue ready",
-                            checked = settings.lastFmScrobbling,
-                            onRowClick = onConfigureLastFm,
-                            onCheckedChange = { enabled ->
-                                if (enabled && settings.lastFmUsername == null) onConfigureLastFm()
-                                else onToggleLastFm(enabled)
-                            }
-                        )
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("listenbrainz", "scrobble", "integrations")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.Sync,
-                            title = "ListenBrainz",
-                            subtitle = settings.listenBrainzUsername?.let { "Connected as $it" }
-                                ?: "Tap to link ListenBrainz user token",
-                            checked = settings.listenBrainzScrobbling,
-                            onRowClick = onConfigureListenBrainz,
-                            onCheckedChange = { enabled ->
-                                if (enabled && settings.listenBrainzUsername == null) onConfigureListenBrainz()
-                                else onToggleListenBrainz(enabled)
-                            }
-                        )
-                        if (settings.pendingScrobbleCount > 0) {
-                            SettingsRowDivider()
-                            SettingsNavRow(
-                                icon = Icons.Rounded.CloudQueue,
-                                title = "Pending offline scrobbles",
-                                subtitle = "Tap to sync queued listens now",
-                                trailingValue = "${settings.pendingScrobbleCount}",
-                                onClick = onFlushScrobbles
-                            )
-                        }
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("discord", "rich presence", "rpc", "integrations")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.Headset,
-                            title = "Discord Rich Presence",
-                            subtitle = if (settings.discordTokenConfigured) settings.discordRpcStatus
-                            else "Show \"Listening to Audra\" on Discord",
-                            checked = settings.discordRichPresence,
-                            onRowClick = onConfigureDiscordRpc,
-                            onCheckedChange = { enabled ->
-                                if (enabled && !settings.discordTokenConfigured) onConfigureDiscordRpc()
-                                else onToggleDiscordRpc(enabled)
-                            }
-                        )
-                    }
+                val accountSubtitle = when {
+                    settings.ytMusicSignedIn && settings.ytAccount != null -> settings.ytAccount.name
+                    settings.lastFmUsername != null || settings.listenBrainzUsername != null || settings.discordTokenConfigured -> "Integrations connected"
+                    else -> "Not signed in"
+                }
+                SettingsCardContainer {
+                    SettingsNavRow(
+                        icon = Icons.Rounded.PersonOutline,
+                        title = "Account & integrations",
+                        subtitle = accountSubtitle,
+                        onClick = onOpenAccountIntegrations
+                    )
                 }
             }
         }
@@ -842,7 +694,7 @@ private fun SettingsInlineBadge(text: String) {
 }
 
 @Composable
-private fun AudraIosSwitch(
+internal fun AudraIosSwitch(
     checked: Boolean,
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
