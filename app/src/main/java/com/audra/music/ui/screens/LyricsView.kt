@@ -173,8 +173,8 @@ fun SyncedLyricsPane(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.10f to Color.Black,
-                                0.88f to Color.Black,
+                                0.07f to Color.Black,
+                                0.92f to Color.Black,
                                 1.0f to Color.Transparent
                             ),
                             blendMode = BlendMode.DstIn
@@ -206,8 +206,8 @@ private fun LyricLineItem(
     val textColor by animateColorAsState(
         targetValue = when {
             isActive -> Color.White
-            isPast -> Color.White.copy(alpha = 0.36f)
-            else -> Color.White.copy(alpha = 0.50f)
+            isPast -> Color.White.copy(alpha = 0.45f)
+            else -> Color.White.copy(alpha = 0.64f)
         },
         animationSpec = tween(280),
         label = "lyricColor"
