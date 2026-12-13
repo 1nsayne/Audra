@@ -1,11 +1,14 @@
 package com.audra.music.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,34 +24,42 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.Track
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import kotlin.math.abs
 
 @Composable
 fun FloatingMiniPlayer(
     track: Track,
     isPlaying: Boolean,
+    isResolvingStream: Boolean,
     progress: Float,
     bitPerfectActive: Boolean,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tintPrimary by animateColorAsState(
@@ -62,10 +73,19 @@ fun FloatingMiniPlayer(
         label = "miniSecondary"
     )
 
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val animatedOffsetX by animateFloatAsState(
+        targetValue = dragX.coerceIn(-90f, 90f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "miniDragX"
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
+            .graphicsLayer { translationX = animatedOffsetX * 0.45f }
             .shadow(
                 elevation = 20.dp,
                 shape = RoundedCornerShape(20.dp),
@@ -92,10 +112,30 @@ fun FloatingMiniPlayer(
                 ),
                 shape = RoundedCornerShape(20.dp)
             )
-            .pointerInput(Unit) {
-                detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount < -18f) onExpand()
-                }
+            .pointerInput(track.id) {
+                detectDragGestures(
+                    onDragStart = {
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDrag = { _, dragAmount ->
+                        dragX += dragAmount.x
+                        dragY += dragAmount.y
+                    },
+                    onDragEnd = {
+                        when {
+                            dragY < -48f && abs(dragY) > abs(dragX) -> onExpand()
+                            dragX < -72f && abs(dragX) > abs(dragY) -> onNext()
+                            dragX > 72f && abs(dragX) > abs(dragY) -> onPrevious()
+                        }
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDragCancel = {
+                        dragX = 0f
+                        dragY = 0f
+                    }
+                )
             }
             .clickable(onClick = onExpand)
     ) {
@@ -147,12 +187,20 @@ fun FloatingMiniPlayer(
                         .background(Color.White.copy(alpha = 0.14f))
                         .clickable(onClick = onTogglePlayPause)
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    if (isResolvingStream) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
 
                 IconButton(

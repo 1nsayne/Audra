@@ -32,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,7 @@ import coil3.compose.AsyncImage
 import com.audra.music.R
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
+import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.QualityBadge
 import com.audra.music.ui.components.SourcePill
@@ -57,6 +59,7 @@ import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import java.util.Calendar
 
 @Composable
 fun HomeScreen(
@@ -73,6 +76,21 @@ fun HomeScreen(
 ) {
     val featuredCollection = uiState.collections.first()
     val jumpBackItems = uiState.collections.take(6)
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good Morning"
+            in 12..16 -> "Good Afternoon"
+            in 17..21 -> "Good Evening"
+            else -> "Late Night"
+        }
+    }
+    val quickPicks = remember(uiState.history, uiState.exploreTracks, uiState.tracks) {
+        (uiState.exploreTracks + uiState.tracks)
+            .filter { !it.mediaUri.isNullOrBlank() || !it.youtubeVideoId.isNullOrBlank() }
+            .distinctBy { it.id }
+            .ifEmpty { uiState.tracks }
+            .take(8)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -106,7 +124,7 @@ fun HomeScreen(
                         color = AudraTextPrimary
                     )
                     Text(
-                        text = uiState.settings.ytAccount?.let { "Welcome, ${it.name}" } ?: "Listen Now",
+                        text = uiState.settings.ytAccount?.let { "$greeting, ${it.name}" } ?: "$greeting • Listen Now",
                         style = MaterialTheme.typography.bodySmall,
                         color = AudraTextSecondary,
                         maxLines = 1,
@@ -293,6 +311,72 @@ fun HomeScreen(
             }
         }
 
+        // Recently Played (real persistent listening history!)
+        if (uiState.history.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader(
+                        title = "Recently Played",
+                        subtitle = "Pick up right where you left off",
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(uiState.history.take(12), key = { "hist_${it.id}" }) { track ->
+                            val isActive = uiState.currentTrack.id == track.id
+                            Column(
+                                modifier = Modifier
+                                    .width(124.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onPlayTrack(track) }
+                            ) {
+                                Box(modifier = Modifier.size(124.dp)) {
+                                    AudraArtwork(
+                                        spec = track.artwork,
+                                        modifier = Modifier.size(124.dp),
+                                        cornerRadius = 15.dp
+                                    )
+                                    if (isActive) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .clip(RoundedCornerShape(15.dp))
+                                                .background(Color.Black.copy(alpha = 0.42f))
+                                        ) {
+                                            AnimatedEqualizerBars(
+                                                isPlaying = uiState.isPlaying,
+                                                color = Color.White,
+                                                maxHeight = 20.dp
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(7.dp))
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isActive) track.artwork.accentColor else AudraTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AudraTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Apple Music-Style Featured Hi-Res Spotlight Hero Card
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
@@ -340,7 +424,8 @@ fun HomeScreen(
             Column {
                 SectionHeader(
                     title = "Quick Picks",
-                    subtitle = "Ready for bit-perfect playback",
+                    subtitle = if (uiState.settings.ytMusicSignedIn) "Personalized from your library & YouTube Music"
+                    else "Ready for hi-res playback",
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -348,7 +433,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    uiState.tracks.take(6).forEach { track ->
+                    quickPicks.forEach { track ->
                         TrackRow(
                             track = track,
                             isActive = uiState.currentTrack.id == track.id,

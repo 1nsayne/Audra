@@ -12,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -218,6 +222,12 @@ fun NowPlayingScreen(
                             onRetryLyrics = onRetryLyrics
                         )
                     } else {
+                        var artDragX by remember(track.id) { mutableFloatStateOf(0f) }
+                        val artOffsetX by animateFloatAsState(
+                            targetValue = artDragX.coerceIn(-120f, 120f),
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                            label = "artSwipeX"
+                        )
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -231,9 +241,22 @@ fun NowPlayingScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
+                                    .pointerInput(track.id) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { artDragX = 0f },
+                                            onHorizontalDrag = { _, dragAmount -> artDragX += dragAmount },
+                                            onDragEnd = {
+                                                if (artDragX < -90f) onNext()
+                                                else if (artDragX > 90f) onPrevious()
+                                                artDragX = 0f
+                                            },
+                                            onDragCancel = { artDragX = 0f }
+                                        )
+                                    }
                                     .graphicsLayer {
                                         scaleX = artworkScale
                                         scaleY = artworkScale
+                                        translationX = artOffsetX * 0.55f
                                     }
                                     .shadow(
                                         elevation = if (uiState.isPlaying) 36.dp else 14.dp,

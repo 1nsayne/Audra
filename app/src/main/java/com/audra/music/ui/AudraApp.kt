@@ -319,11 +319,13 @@ fun AudraApp(
                 FloatingMiniPlayer(
                     track = uiState.currentTrack,
                     isPlaying = uiState.isPlaying,
+                    isResolvingStream = uiState.isResolvingStream,
                     progress = uiState.progress,
                     bitPerfectActive = uiState.audioEngine.bitPerfectEnabled,
                     onExpand = { viewModel.setNowPlayingExpanded(true) },
                     onTogglePlayPause = viewModel::togglePlayPause,
-                    onNext = viewModel::skipNext
+                    onNext = viewModel::skipNext,
+                    onPrevious = viewModel::skipPrevious
                 )
 
                 AudraGlassBottomNav(

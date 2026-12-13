@@ -143,7 +143,6 @@ fun YouTubeLoginScreen(
                     cookieManager.setAcceptThirdPartyCookies(this, true)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.databaseEnabled = true
                     // Remove WebView "wv" token so Google Sign-In allows login cleanly
                     settings.userAgentString =
                         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"

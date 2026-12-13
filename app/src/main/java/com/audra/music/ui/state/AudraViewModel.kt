@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.audra.music.data.downloads.OfflineDownloadManager
+import com.audra.music.data.history.ListeningHistoryStore
 import com.audra.music.data.local.LocalMusicRepository
 import com.audra.music.data.model.ArtistItem
 import com.audra.music.data.model.AudioEngineState
@@ -114,6 +115,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val lrclibClient = LrclibClient(appContext)
     private val downloadManager = OfflineDownloadManager(appContext)
     private val customPlaylistStore = CustomPlaylistStore(appContext)
+    private val historyStore = ListeningHistoryStore(appContext)
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
 
@@ -191,6 +193,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         observeLiveEngineTelemetry()
         observeDownloads()
         observeCustomPlaylists()
+        observeListeningHistory()
         startPositionTicker()
     }
 
@@ -243,6 +246,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             pushDspToBridge()
             downloadManager.loadSavedDownloads(currentFavoriteIds)
             customPlaylistStore.load()
+            historyStore.load()
 
             if (checkAudioPermission()) {
                 scanLocalLibraryInternal(silent = true)
@@ -297,6 +301,27 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             customPlaylistStore.playlists.collectLatest { entities ->
                 _uiState.update { it.copy(customPlaylists = entities.map { pl -> pl.toMusicCollection() }) }
                 rebuildMergedLibrary()
+            }
+        }
+    }
+
+    private fun observeListeningHistory() {
+        viewModelScope.launch {
+            historyStore.entries.collectLatest { entries ->
+                val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+                val tracks = entries.map { entry ->
+                    val t = downloadedById[entry.track.id] ?: entry.track
+                    t.copy(isFavorite = t.id in currentFavoriteIds)
+                }
+                _uiState.update { state ->
+                    val restoredCurrent = if (!state.isPlaying && state.currentTrack.mediaUri == null && state.currentTrack.youtubeVideoId == null && tracks.isNotEmpty()) {
+                        tracks.first()
+                    } else state.currentTrack
+                    state.copy(
+                        history = tracks,
+                        currentTrack = restoredCurrent
+                    )
+                }
             }
         }
     }
@@ -811,6 +836,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshDynamicPaletteForCurrentTrack()
         maybeFetchLyricsForCurrentTrack()
+        viewModelScope.launch { historyStore.recordPlay(resolvedTrack) }
 
         val mc = controller
         if (mc == null) return
