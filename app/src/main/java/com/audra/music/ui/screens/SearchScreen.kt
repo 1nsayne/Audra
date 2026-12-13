@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -72,7 +73,8 @@ fun SearchScreen(
     onOpenCollection: (MusicCollection) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onToggleDownload: (Track) -> Unit,
-    onAddToQueueNext: (Track) -> Unit
+    onAddToQueueNext: (Track) -> Unit,
+    onBack: () -> Unit = {}
 ) {
     val accent = LocalAudraPalette.current.primaryGlow
     val q = uiState.searchQuery.trim()
@@ -103,12 +105,35 @@ fun SearchScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
-            Text(
-                text = "Search",
-                style = MaterialTheme.typography.displaySmall,
-                color = AudraTextPrimary,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF161618))
+                        .border(0.8.dp, AudraGlassBorder, CircleShape)
+                        .clickable(onClick = onBack)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Back",
+                        tint = AudraTextPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Search",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = AudraTextPrimary
+                )
+            }
         }
 
         // Glass Pill Search Bar

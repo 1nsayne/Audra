@@ -38,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -102,8 +101,7 @@ import com.audra.music.ui.theme.AudraTheme
 private enum class AudraTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
     EXPLORE("Explore", Icons.Rounded.Explore),
-    LIBRARY("Library", Icons.Rounded.LibraryMusic),
-    SEARCH("Search", Icons.Rounded.Search)
+    LIBRARY("Library", Icons.Rounded.LibraryMusic)
 }
 
 @Composable
@@ -113,6 +111,7 @@ fun AudraApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf(AudraTab.HOME) }
+    var showSearch by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAccountIntegrations by remember { mutableStateOf(false) }
@@ -173,7 +172,7 @@ fun AudraApp(
     BackHandler(
         enabled = showDiscordLogin || showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
-            showListenTogether || showAccountIntegrations || showSettings || activeCollection != null
+            showListenTogether || showAccountIntegrations || showSettings || showSearch || activeCollection != null
     ) {
         when {
             showDiscordLogin -> showDiscordLogin = false
@@ -184,6 +183,7 @@ fun AudraApp(
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
             showSettings -> showSettings = false
+            showSearch -> showSearch = false
             activeCollection != null -> activeCollection = null
         }
     }
@@ -330,6 +330,25 @@ fun AudraApp(
                     )
                 }
 
+                showSearch -> {
+                    SearchScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onQueryChange = viewModel::setSearchQuery,
+                        onSourceFilterChange = viewModel::setSearchFilterSource,
+                        onClearRecent = viewModel::clearRecentSearches,
+                        onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
+                        onOpenCollection = { col ->
+                            showSearch = false
+                            openCollectionAction(col)
+                        },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onToggleDownload = viewModel::toggleDownload,
+                        onAddToQueueNext = { actionSheetTrack = it },
+                        onBack = { showSearch = false }
+                    )
+                }
+
                 activeCollection != null -> {
                     val col = uiState.collections.find { it.id == activeCollection!!.id } ?: activeCollection!!
                     CollectionDetailScreen(
@@ -361,7 +380,7 @@ fun AudraApp(
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
                             onSignInYouTube = { showYouTubeLogin = true },
                             onOpenSettings = { showSettings = true },
-                            onOpenSearch = { activeTab = AudraTab.SEARCH }
+                            onOpenSearch = { showSearch = true }
                         )
 
                         AudraTab.EXPLORE -> ExploreScreen(
@@ -375,8 +394,9 @@ fun AudraApp(
                             onSignInYouTube = { showYouTubeLogin = true },
                             onMoodClick = { mood ->
                                 viewModel.setSearchQuery(mood)
-                                activeTab = AudraTab.SEARCH
-                            }
+                                showSearch = true
+                            },
+                            onOpenSearch = { showSearch = true }
                         )
 
                         AudraTab.LIBRARY -> LibraryScreen(
@@ -393,20 +413,8 @@ fun AudraApp(
                                 showCreatePlaylistDialog = true
                             },
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
-                            onRescanLibrary = viewModel::rescanLocalLibrary
-                        )
-
-                        AudraTab.SEARCH -> SearchScreen(
-                            uiState = uiState,
-                            bottomContentPadding = bottomListInset,
-                            onQueryChange = viewModel::setSearchQuery,
-                            onSourceFilterChange = viewModel::setSearchFilterSource,
-                            onClearRecent = viewModel::clearRecentSearches,
-                            onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
-                            onOpenCollection = openCollectionAction,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onToggleDownload = viewModel::toggleDownload,
-                            onAddToQueueNext = { actionSheetTrack = it }
+                            onRescanLibrary = viewModel::rescanLocalLibrary,
+                            onOpenSearch = { showSearch = true }
                         )
                     }
                 }
@@ -447,6 +455,7 @@ fun AudraApp(
                     accentColor = animatedPrimary,
                     onSelectTab = { tab ->
                         activeTab = tab
+                        showSearch = false
                         activeCollection = null
                         showDiscordSettings = false
                         showSpotifySettings = false

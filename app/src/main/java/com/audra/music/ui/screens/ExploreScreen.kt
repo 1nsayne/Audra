@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stream
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -66,7 +67,8 @@ fun ExploreScreen(
     onTrackMore: (Track) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onSignInYouTube: () -> Unit,
-    onMoodClick: (String) -> Unit
+    onMoodClick: (String) -> Unit,
+    onOpenSearch: () -> Unit = {}
 ) {
     val ytTracks = uiState.exploreTracks.ifEmpty {
         uiState.tracks.filter { it.source != AudioSource.LOCAL }
@@ -80,18 +82,42 @@ fun ExploreScreen(
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text(
-                    text = "Explore",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = AudraTextPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "YouTube Music streams, offline cache & studio picks",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AudraTextSecondary
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Explore",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = AudraTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "YouTube Music streams, offline cache & studio picks",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AudraTextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1A1A1E))
+                        .border(0.85.dp, AudraGlassBorder, CircleShape)
+                        .clickable(onClick = onOpenSearch)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        tint = AudraTextPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
             }
         }
 

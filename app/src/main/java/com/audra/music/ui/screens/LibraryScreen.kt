@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SdStorage
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,7 +72,8 @@ fun LibraryScreen(
     onAddToQueueNext: (Track) -> Unit,
     onCreatePlaylist: () -> Unit,
     onRequestAudioPermission: () -> Unit,
-    onRescanLibrary: () -> Unit
+    onRescanLibrary: () -> Unit,
+    onOpenSearch: () -> Unit = {}
 ) {
     val accent = LocalAudraPalette.current.primaryGlow
 
@@ -133,6 +135,22 @@ fun LibraryScreen(
                             tint = AudraAccentCyan
                         )
                     }
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1A1A1E))
+                        .border(0.85.dp, AudraGlassBorder, CircleShape)
+                        .clickable(onClick = onOpenSearch)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        tint = AudraTextPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
             }
         }
