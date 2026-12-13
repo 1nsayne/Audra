@@ -98,7 +98,8 @@ data class MusicCollection(
     val artwork: ArtworkSpec,
     val trackIds: List<String>,
     val year: Int = 2025,
-    val description: String = ""
+    val description: String = "",
+    val ytBrowseId: String? = null
 )
 
 enum class CollectionType(val label: String) {
@@ -204,12 +205,20 @@ data class AudioEngineState(
 )
 
 @Immutable
+data class YouTubeAccountInfo(
+    val name: String,
+    val email: String = "",
+    val avatarUrl: String? = null
+)
+
+@Immutable
 data class SettingsState(
     val amoledPureBlack: Boolean = false,
     val dynamicArtworkTheme: Boolean = true,
     val liquidGlassEnabled: Boolean = true,
     val showBitrateBadges: Boolean = true,
     val ytMusicSignedIn: Boolean = false,
+    val ytAccount: YouTubeAccountInfo? = null,
     val ytStreamingQuality: String = "Opus 256 kbps (High)",
     val offlineDownloadQuality: String = "Opus 256 kbps + Cover Art",
     val localScanFolders: List<String> = listOf("/Music", "/Download"),

@@ -26,7 +26,11 @@ data class PersistedAudraState(
     val crossfadeSeconds: Int = 0,
     val preampDb: Float = 0f,
     val activePreset: String = "Audiophile",
-    val eqBandsDb: List<Float> = listOf(1.5f, 1.0f, 0.4f, 0.0f, -0.3f, 0.2f, 1.0f, 1.8f, 2.2f, 1.6f)
+    val eqBandsDb: List<Float> = listOf(1.5f, 1.0f, 0.4f, 0.0f, -0.3f, 0.2f, 1.0f, 1.8f, 2.2f, 1.6f),
+    val ytCookie: String? = null,
+    val ytAccountName: String? = null,
+    val ytAccountEmail: String? = null,
+    val ytAccountAvatarUrl: String? = null
 )
 
 class AudraPreferences(private val context: Context) {
@@ -45,6 +49,10 @@ class AudraPreferences(private val context: Context) {
         val PREAMP_DB = floatPreferencesKey("preamp_db")
         val EQ_PRESET = stringPreferencesKey("eq_preset")
         val EQ_BANDS_CSV = stringPreferencesKey("eq_bands_csv")
+        val YT_COOKIE = stringPreferencesKey("yt_cookie")
+        val YT_ACCOUNT_NAME = stringPreferencesKey("yt_account_name")
+        val YT_ACCOUNT_EMAIL = stringPreferencesKey("yt_account_email")
+        val YT_ACCOUNT_AVATAR = stringPreferencesKey("yt_account_avatar")
     }
 
     val stateFlow: Flow<PersistedAudraState> = context.audraDataStore.data.map { prefs ->
@@ -68,7 +76,11 @@ class AudraPreferences(private val context: Context) {
             crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0,
             preampDb = prefs[Keys.PREAMP_DB] ?: 0f,
             activePreset = prefs[Keys.EQ_PRESET] ?: "Audiophile",
-            eqBandsDb = parsedBands
+            eqBandsDb = parsedBands,
+            ytCookie = prefs[Keys.YT_COOKIE]?.takeIf { it.isNotBlank() },
+            ytAccountName = prefs[Keys.YT_ACCOUNT_NAME]?.takeIf { it.isNotBlank() },
+            ytAccountEmail = prefs[Keys.YT_ACCOUNT_EMAIL]?.takeIf { it.isNotBlank() },
+            ytAccountAvatarUrl = prefs[Keys.YT_ACCOUNT_AVATAR]?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -105,6 +117,29 @@ class AudraPreferences(private val context: Context) {
             it[Keys.PREAMP_DB] = preampDb
             it[Keys.EQ_PRESET] = preset
             it[Keys.EQ_BANDS_CSV] = bandsDb.joinToString(",")
+        }
+    }
+
+    suspend fun saveYouTubeAccount(
+        cookie: String,
+        name: String,
+        email: String,
+        avatarUrl: String?
+    ) {
+        context.audraDataStore.edit {
+            it[Keys.YT_COOKIE] = cookie
+            it[Keys.YT_ACCOUNT_NAME] = name
+            it[Keys.YT_ACCOUNT_EMAIL] = email
+            it[Keys.YT_ACCOUNT_AVATAR] = avatarUrl.orEmpty()
+        }
+    }
+
+    suspend fun clearYouTubeAccount() {
+        context.audraDataStore.edit {
+            it.remove(Keys.YT_COOKIE)
+            it.remove(Keys.YT_ACCOUNT_NAME)
+            it.remove(Keys.YT_ACCOUNT_EMAIL)
+            it.remove(Keys.YT_ACCOUNT_AVATAR)
         }
     }
 }
