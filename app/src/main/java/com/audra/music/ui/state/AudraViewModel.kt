@@ -246,6 +246,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { state ->
                 state.copy(
                     settings = state.settings.copy(
+                        localOnlyMode = saved.localOnlyMode,
                         amoledPureBlack = saved.amoledPureBlack,
                         dynamicArtworkTheme = saved.dynamicArtworkTheme,
                         showBitrateBadges = saved.showBitrateBadges,
@@ -1525,10 +1526,21 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSettings(transform: (SettingsState) -> SettingsState) {
+        val prevLocalOnly = _uiState.value.settings.localOnlyMode
         _uiState.update { it.copy(settings = transform(it.settings)) }
         val s = _uiState.value.settings
+        if (s.localOnlyMode != prevLocalOnly) {
+            _uiState.update {
+                it.copy(
+                    librarySourceFilter = if (s.localOnlyMode) LibrarySourceFilter.LOCAL else LibrarySourceFilter.ALL,
+                    searchFilterSource = if (s.localOnlyMode) LibrarySourceFilter.LOCAL else LibrarySourceFilter.ALL,
+                    snackbarMessage = if (s.localOnlyMode) "App mode: Local files only" else "App mode: Online & Local"
+                )
+            }
+        }
         viewModelScope.launch {
             preferences.saveAppearance(
+                localOnly = s.localOnlyMode,
                 amoled = s.amoledPureBlack,
                 dynamicTheme = s.dynamicArtworkTheme,
                 showBadges = s.showBitrateBadges

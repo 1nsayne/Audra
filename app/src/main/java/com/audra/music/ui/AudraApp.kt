@@ -212,6 +212,9 @@ fun AudraApp(
                         bottomContentPadding = bottomListInset,
                         onBack = { showSettings = false },
                         onOpenAudioEngine = { showAudioEngineSheet = true },
+                        onToggleBitPerfect = viewModel::toggleBitPerfect,
+                        onToggleGapless = viewModel::toggleGapless,
+                        onToggleLoudness = viewModel::toggleLoudnessNormalization,
                         onRescanLibrary = {
                             if (uiState.hasAudioPermission) viewModel.rescanLocalLibrary()
                             else permissionLauncher.launch(requiredPermissions)

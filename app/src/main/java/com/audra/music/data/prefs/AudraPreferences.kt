@@ -15,7 +15,8 @@ private val Context.audraDataStore by preferencesDataStore(name = "audra_prefs")
 
 data class PersistedAudraState(
     val favoriteIds: Set<String> = emptySet(),
-    val amoledPureBlack: Boolean = false,
+    val localOnlyMode: Boolean = false,
+    val amoledPureBlack: Boolean = true,
     val dynamicArtworkTheme: Boolean = true,
     val showBitrateBadges: Boolean = true,
     val bitPerfectEnabled: Boolean = false,
@@ -47,6 +48,7 @@ class AudraPreferences(private val context: Context) {
 
     private object Keys {
         val FAVORITE_IDS = stringSetPreferencesKey("favorite_ids")
+        val LOCAL_ONLY_MODE = booleanPreferencesKey("local_only_mode")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val DYNAMIC_THEME = booleanPreferencesKey("dynamic_theme")
         val SHOW_BADGES = booleanPreferencesKey("show_badges")
@@ -85,7 +87,8 @@ class AudraPreferences(private val context: Context) {
 
         PersistedAudraState(
             favoriteIds = prefs[Keys.FAVORITE_IDS] ?: emptySet(),
-            amoledPureBlack = prefs[Keys.AMOLED_BLACK] ?: false,
+            localOnlyMode = prefs[Keys.LOCAL_ONLY_MODE] ?: false,
+            amoledPureBlack = prefs[Keys.AMOLED_BLACK] ?: true,
             dynamicArtworkTheme = prefs[Keys.DYNAMIC_THEME] ?: true,
             showBitrateBadges = prefs[Keys.SHOW_BADGES] ?: true,
             bitPerfectEnabled = prefs[Keys.BIT_PERFECT] ?: false,
@@ -118,8 +121,9 @@ class AudraPreferences(private val context: Context) {
         context.audraDataStore.edit { it[Keys.FAVORITE_IDS] = ids }
     }
 
-    suspend fun saveAppearance(amoled: Boolean, dynamicTheme: Boolean, showBadges: Boolean) {
+    suspend fun saveAppearance(localOnly: Boolean, amoled: Boolean, dynamicTheme: Boolean, showBadges: Boolean) {
         context.audraDataStore.edit {
+            it[Keys.LOCAL_ONLY_MODE] = localOnly
             it[Keys.AMOLED_BLACK] = amoled
             it[Keys.DYNAMIC_THEME] = dynamicTheme
             it[Keys.SHOW_BADGES] = showBadges

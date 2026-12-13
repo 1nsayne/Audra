@@ -214,14 +214,15 @@ data class YouTubeAccountInfo(
 
 @Immutable
 data class SettingsState(
-    val amoledPureBlack: Boolean = false,
+    val localOnlyMode: Boolean = false,
+    val amoledPureBlack: Boolean = true,
     val dynamicArtworkTheme: Boolean = true,
     val liquidGlassEnabled: Boolean = true,
     val showBitrateBadges: Boolean = true,
     val ytMusicSignedIn: Boolean = false,
     val ytAccount: YouTubeAccountInfo? = null,
-    val ytStreamingQuality: String = "Opus 256 kbps (High)",
-    val offlineDownloadQuality: String = "Opus 256 kbps + Cover Art",
+    val ytStreamingQuality: String = "Opus 256k",
+    val offlineDownloadQuality: String = "Opus 256k",
     val localScanFolders: List<String> = listOf("/Music", "/Download"),
     val lrclibSyncedLyrics: Boolean = true,
     val lastFmScrobbling: Boolean = false,
