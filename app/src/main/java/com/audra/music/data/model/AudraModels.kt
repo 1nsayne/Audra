@@ -79,6 +79,7 @@ data class Track(
     val format: AudioFormatInfo,
     val artwork: ArtworkSpec,
     val mediaUri: String? = null,
+    val youtubeVideoId: String? = null,
     val folderPath: String? = null,
     val isDownloaded: Boolean = false,
     val isFavorite: Boolean = false,

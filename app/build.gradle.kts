@@ -15,8 +15,8 @@ android {
         applicationId = "com.audra.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0-engine"
+        versionCode = 3
+        versionName = "0.3.0-streaming"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -70,6 +70,8 @@ dependencies {
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.common)
     implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.okhttp)
     implementation(libs.androidx.palette.ktx)
     implementation(libs.androidx.datastore.preferences)
 
