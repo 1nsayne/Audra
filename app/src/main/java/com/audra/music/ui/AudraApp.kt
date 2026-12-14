@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
+import com.audra.music.ui.components.ConnectionStatusBanner
 import com.audra.music.ui.components.FloatingMiniPlayer
 import com.audra.music.ui.screens.AccountIntegrationsScreen
 import com.audra.music.ui.screens.AudioEngineBottomSheet
@@ -606,6 +607,27 @@ fun AudraApp(
                     onDismiss = { showYouTubeLogin = false }
                 )
             }
+
+            // Network Status Pill (No connection / Slow connection / Connected)
+            val offlineReadyQueueCount = remember(
+                uiState.userQueue,
+                uiState.contextQueue,
+                uiState.prefetchedVideoIds
+            ) {
+                (uiState.userQueue + uiState.contextQueue)
+                    .take(5)
+                    .count { t ->
+                        !t.mediaUri.isNullOrBlank() ||
+                            (!t.youtubeVideoId.isNullOrBlank() && t.youtubeVideoId in uiState.prefetchedVideoIds)
+                    }
+            }
+            ConnectionStatusBanner(
+                networkStatus = uiState.networkStatus,
+                offlineReadyQueueCount = offlineReadyQueueCount,
+                isResolvingStream = uiState.isResolvingStream,
+                onDismiss = viewModel::dismissNetworkBanner,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
 
             // Toast / Snackbar Feedback
             SnackbarHost(

@@ -52,6 +52,9 @@ import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.SpotifyAccountInfo
 import com.audra.music.data.model.Track
 import com.audra.music.data.model.YouTubeAccountInfo
+import com.audra.music.data.network.NetworkConnectionState
+import com.audra.music.data.network.NetworkStatus
+import com.audra.music.data.network.NetworkStatusMonitor
 import com.audra.music.data.playlists.CustomPlaylistStore
 import com.audra.music.data.prefs.AudraPreferences
 import com.audra.music.data.remote.AudraDeepLinkBus
@@ -139,6 +142,7 @@ data class AudraUiState(
     val isLoadingCollection: Boolean = false,
     val ytLikedCount: Int = 0,
     val ytPlaylistCount: Int = 0,
+    val networkStatus: NetworkStatus = NetworkStatus(),
     val snackbarMessage: String? = null
 ) {
     val hasActiveTrack: Boolean
@@ -179,6 +183,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val spotifyOAuth = SpotifyOAuthPkce()
     private val listenTogetherClient = ListenTogetherClient()
     private val outputMonitor = AudioOutputMonitor(appContext)
+    private val networkMonitor = NetworkStatusMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
 
     private var savedLastFmSessionKey: String? = null
@@ -215,6 +220,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var moodCategoryJob: Job? = null
     private var homeMoodJob: Job? = null
     private var queuePrefetchJob: Job? = null
+    private var bufferingSlowJob: Job? = null
+    private var resolveSlowJob: Job? = null
     private var lastErrorRetryTrackId: String? = null
 
     private val _uiState = MutableStateFlow(
@@ -233,8 +240,34 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) {
-                advanceToNextTrack(fromAutoAdvance = true)
+            when (playbackState) {
+                Player.STATE_BUFFERING -> {
+                    val uriScheme = controller?.currentMediaItem?.localConfiguration?.uri?.scheme?.lowercase()
+                    val isOnlineStream = uriScheme == "http" || uriScheme == "https"
+                    if (isOnlineStream) {
+                        bufferingSlowJob?.cancel()
+                        bufferingSlowJob = viewModelScope.launch {
+                            delay(2_600L)
+                            if (controller?.playbackState == Player.STATE_BUFFERING) {
+                                networkMonitor.reportSlowNetwork()
+                            }
+                        }
+                    }
+                }
+                Player.STATE_READY -> {
+                    bufferingSlowJob?.cancel()
+                    val uriScheme = controller?.currentMediaItem?.localConfiguration?.uri?.scheme?.lowercase()
+                    if (uriScheme == "http" || uriScheme == "https") {
+                        networkMonitor.reportHealthyNetwork()
+                    }
+                }
+                Player.STATE_ENDED -> {
+                    bufferingSlowJob?.cancel()
+                    advanceToNextTrack(fromAutoAdvance = true)
+                }
+                else -> {
+                    bufferingSlowJob?.cancel()
+                }
             }
         }
 
@@ -265,6 +298,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(countryCode = detectedCode, countryName = detectedName) }
         loadPersistedStateAndScan()
         connectMediaController()
+        observeNetworkStatus()
         observeOutputDevices()
         observeLiveEngineTelemetry()
         observeDownloads()
@@ -1502,6 +1536,35 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun observeNetworkStatus() {
+        var previousState: NetworkConnectionState? = null
+        viewModelScope.launch {
+            networkMonitor.status.collectLatest { netStatus ->
+                val prev = previousState
+                previousState = netStatus.state
+                _uiState.update { it.copy(networkStatus = netStatus) }
+
+                // Automatically recover when internet comes back after being offline
+                if (prev == NetworkConnectionState.OFFLINE && netStatus.state == NetworkConnectionState.CONNECTED) {
+                    val st = _uiState.value
+                    if (st.exploreTracks.isEmpty() && !st.settings.localOnlyMode) {
+                        refreshExploreTracks()
+                    }
+                    if (st.hasActiveTrack) {
+                        scheduleQueuePrefetch()
+                    }
+                    viewModelScope.launch {
+                        runCatching { scrobbleManager.flushQueue() }
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissNetworkBanner() {
+        networkMonitor.dismissBanner()
+    }
+
     private fun observeOutputDevices() {
         viewModelScope.launch {
             outputMonitor.devices.collectLatest { devices ->
@@ -2033,6 +2096,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private fun startPlaybackForTrack(resolvedTrack: Track, forceFreshStream: Boolean = false) {
         if (!forceFreshStream) lastErrorRetryTrackId = null
         streamResolveJob?.cancel()
+        resolveSlowJob?.cancel()
+        bufferingSlowJob?.cancel()
         refreshDynamicPaletteForCurrentTrack()
         maybeFetchLyricsForCurrentTrack()
         viewModelScope.launch {
@@ -2093,6 +2158,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     ytMusicClient.getCachedAudioStream(directVideoId) != null
                 if (!cachedUrlHit) {
                     _uiState.update { it.copy(isResolvingStream = true) }
+                    resolveSlowJob?.cancel()
+                    resolveSlowJob = viewModelScope.launch {
+                        delay(2_400L)
+                        if (_uiState.value.isResolvingStream) {
+                            networkMonitor.reportSlowNetwork()
+                        }
+                    }
                 }
 
                 val videoId = directVideoId ?: run {
@@ -2102,6 +2174,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (videoId.isNullOrBlank()) {
+                    resolveSlowJob?.cancel()
                     _uiState.update {
                         it.copy(
                             isResolvingStream = false,
@@ -2115,6 +2188,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 if (!forceFreshStream) {
                     val preCached = queuePrefetchCache.getCachedAudio(videoId)
                     if (preCached != null) {
+                        resolveSlowJob?.cancel()
                         val enriched = resolvedTrack.copy(
                             youtubeVideoId = videoId,
                             format = preCached.formatInfo,
@@ -2138,6 +2212,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val stream = ytMusicClient.resolveAudioStream(videoId, forceRefresh = forceFreshStream)
+                resolveSlowJob?.cancel()
                 _uiState.update { it.copy(isResolvingStream = false) }
                 if (stream == null) {
                     _uiState.update {
@@ -2145,6 +2220,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
+                networkMonitor.reportHealthyNetwork()
 
                 val enriched = resolvedTrack.copy(
                     youtubeVideoId = videoId,
@@ -3138,11 +3214,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         moodCategoryJob?.cancel()
         homeMoodJob?.cancel()
         queuePrefetchJob?.cancel()
+        bufferingSlowJob?.cancel()
+        resolveSlowJob?.cancel()
         AudraEngineBridge.onSkipNextRequest = null
         AudraEngineBridge.onSkipPreviousRequest = null
         listenTogetherClient.leaveRoom()
         discordRemoteAuth.cancel()
         discordRpc.disconnect()
+        networkMonitor.release()
         outputMonitor.release()
         controller?.removeListener(playerListener)
         controller?.release()
