@@ -418,7 +418,8 @@ fun AudraApp(
                             },
                             onPlayAllTrending = { list ->
                                 list.firstOrNull()?.let { first ->
-                                    viewModel.playTrack(first, list, sourceLabel = "Trending")
+                                    val region = uiState.countryName.ifBlank { uiState.countryCode }
+                                    viewModel.playTrack(first, list, sourceLabel = "Top 20 in $region")
                                 }
                             },
                             onOpenCollection = openCollectionAction,

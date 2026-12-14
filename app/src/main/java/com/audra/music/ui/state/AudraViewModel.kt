@@ -169,8 +169,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var savedSpotifyRefreshToken: String? = null
     private var savedSpotifyClientId: String? = null
     private var cachedSpotifyPlaylists: List<MusicCollection> = emptyList()
-    private var cachedSpotifyPlaylistTracksMap: MutableMap<String, List<Track>> = mutableMapOf()
-    private val spotifyToYtVideoCache: MutableMap<String, String> = mutableMapOf()
+    private var cachedSpotifyPlaylistTracksMap: MutableMap<String, List<Track>> = java.util.concurrent.ConcurrentHashMap()
+    private val spotifyToYtVideoCache: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
 
     private var controller: MediaController? = null
     private var sleepTimerJob: Job? = null
@@ -262,7 +262,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val code = simOrNet ?: tzCode ?: Locale.getDefault().country.uppercase().ifBlank { "US" }
-        val display = Locale("", code).displayCountry.ifBlank { code }
+        val display = Locale.Builder().setRegion(code).build().displayCountry.ifBlank { code }
         return code to display
     }
 
@@ -637,23 +637,17 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         coroutineScope {
             val likedDef = async { ytMusicClient.fetchLikedSongs(cookie) }
             val playlistsDef = async { ytMusicClient.fetchUserPlaylists(cookie) }
-            val homeDef = async { ytMusicClient.fetchHomeRecommendations(cookie) }
+            val exploreDef = async { loadExploreDataInternal() }
 
             val liked = likedDef.await()
             val playlists = playlistsDef.await()
-            val home = homeDef.await()
+            exploreDef.await()
 
             cachedYtLikedTracks = liked
             cachedYtPlaylists = playlists
 
-            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
-            val enrichedHome = (if (home.isNotEmpty()) home else liked.take(14)).map { t ->
-                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds || liked.any { it.id == t.id })
-            }
-
             _uiState.update { state ->
                 state.copy(
-                    exploreTracks = enrichedHome.ifEmpty { state.exploreTracks },
                     isSyncingYtAccount = false,
                     isLoadingExplore = false,
                     ytLikedCount = liked.size,
@@ -673,9 +667,20 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 _uiState.update { it.copy(isLoadingCollection = true) }
                 val token = ensureSpotifyAccessToken()
-                val fetched = spotifyClient.fetchPlaylistTracks(spId, token)
+                val rawFetched = spotifyClient.fetchPlaylistTracks(spId, token)
+                val fetched = if (collection.id.startsWith("chart_top20_")) {
+                    enrichChartTracksWithYouTube(rawFetched.take(20), emptyList())
+                } else rawFetched
                 if (fetched.isNotEmpty()) {
                     cachedSpotifyPlaylistTracksMap[spId] = fetched
+                    val ids = fetched.map { it.id }
+                    _uiState.update { state ->
+                        state.copy(
+                            exploreCharts = state.exploreCharts.map {
+                                if (it.id == collection.id || it.spotifyPlaylistId == spId) it.copy(trackIds = ids) else it
+                            }
+                        )
+                    }
                     rebuildMergedLibrary()
                 }
                 _uiState.update { it.copy(isLoadingCollection = false) }
@@ -1055,27 +1060,165 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshExploreTracks() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingExplore = true) }
-            val (fetched, newReleases, charts) = coroutineScope {
-                val trendingDef = async { ytMusicClient.fetchTrendingExplore() }
-                val releasesDef = async { ytMusicClient.fetchCountryNewReleases() }
-                val chartsDef = async { ytMusicClient.fetchCountryCharts() }
-                Triple(trendingDef.await(), releasesDef.await(), chartsDef.await())
-            }
-            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
-            val enriched = fetched.map { t ->
-                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
-            }
-            _uiState.update {
-                it.copy(
-                    exploreTracks = enriched,
-                    exploreNewReleases = newReleases,
-                    exploreCharts = charts,
-                    isLoadingExplore = false
-                )
-            }
-            rebuildMergedLibrary()
+            loadExploreDataInternal()
+            _uiState.update { it.copy(isLoadingExplore = false) }
         }
     }
+
+    private suspend fun loadExploreDataInternal() {
+        val code = _uiState.value.countryCode.ifBlank { "US" }
+        val countryName = _uiState.value.countryName.ifBlank { code }
+
+        val (countryTop20, globalTop20, ytTop100Pair, curatedPlaylists, newReleases) = coroutineScope {
+            val countryTop20Def = async { spotifyClient.fetchCountryTopChart(code, countryName, limit = 20) }
+            val globalTop20Def = async { spotifyClient.fetchGlobalTopChart(limit = 20) }
+            val ytTop100Def = async { ytMusicClient.fetchCountryTopSongsCatalog(countryName, limit = 50) }
+            val curatedDef = async { ytMusicClient.fetchCuratedCountryPlaylists(countryName, limit = 3) }
+            val releasesDef = async { ytMusicClient.fetchCountryNewReleases() }
+            ExploreFetchBundle(
+                countryTop20 = countryTop20Def.await(),
+                globalTop20 = globalTop20Def.await(),
+                ytTop100 = ytTop100Def.await(),
+                curated = curatedDef.await(),
+                releases = releasesDef.await()
+            )
+        }
+
+        val (ytTop100Col, ytTop100Tracks) = ytTop100Pair
+        val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+
+        // Cache official YouTube Top 100 Songs tracks if available
+        if (ytTop100Col?.ytBrowseId != null && ytTop100Tracks.isNotEmpty()) {
+            cachedYtPlaylistTracksMap[ytTop100Col.ytBrowseId] = ytTop100Tracks
+        }
+
+        // Build primary Top 20 Hits list for the user's country (real studio hits, never amateur covers!)
+        val fallbackExplore = if (countryTop20 == null && ytTop100Tracks.isEmpty()) {
+            ytMusicClient.fetchTrendingExplore().take(20)
+        } else emptyList()
+        val initialTop20Tracks = (countryTop20?.tracks ?: ytTop100Tracks.take(20).ifEmpty { fallbackExplore }).map { t ->
+            downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+        }
+        countryTop20?.collection?.spotifyPlaylistId?.let { spId ->
+            cachedSpotifyPlaylistTracksMap[spId] = initialTop20Tracks
+        }
+        globalTop20?.let { g ->
+            g.collection.spotifyPlaylistId?.let { spId ->
+                if (!cachedSpotifyPlaylistTracksMap.containsKey(spId)) {
+                    cachedSpotifyPlaylistTracksMap[spId] = g.tracks.map { t ->
+                        downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+                    }
+                }
+            }
+        }
+
+        val primaryTop20Collection = countryTop20?.collection
+            ?: ytTop100Col?.copy(
+                id = "chart_top20_${code.lowercase()}",
+                title = "Top 20 Hits — $countryName",
+                subtitle = "Top 20 Songs · $countryName",
+                description = "Today's Top 20 hit songs in $countryName.",
+                trackIds = initialTop20Tracks.map { it.id }
+            )
+
+        val chartsList = buildList {
+            if (primaryTop20Collection != null) add(primaryTop20Collection)
+            if (globalTop20 != null && globalTop20.collection.id != primaryTop20Collection?.id) {
+                add(globalTop20.collection)
+            }
+            if (ytTop100Col != null) add(ytTop100Col)
+            addAll(curatedPlaylists)
+        }.distinctBy { it.id }
+
+        // Show Top 20 immediately so UI is instant
+        _uiState.update {
+            it.copy(
+                exploreTracks = initialTop20Tracks.ifEmpty { it.exploreTracks },
+                exploreNewReleases = newReleases.ifEmpty { it.exploreNewReleases },
+                exploreCharts = chartsList.ifEmpty { it.exploreCharts }
+            )
+        }
+        rebuildMergedLibrary()
+
+        // Enrich Top 20 country tracks with individual high-res album art & pre-resolved YouTube videoIds
+        if (countryTop20 != null && initialTop20Tracks.isNotEmpty()) {
+            val enrichedTop20 = enrichChartTracksWithYouTube(initialTop20Tracks, ytTop100Tracks).map { t ->
+                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+            }
+            countryTop20.collection.spotifyPlaylistId?.let { spId ->
+                cachedSpotifyPlaylistTracksMap[spId] = enrichedTop20
+            }
+            _uiState.update { it.copy(exploreTracks = enrichedTop20) }
+            rebuildMergedLibrary()
+        }
+
+        // Also enrich Global Top 20 artwork quietly in the background
+        if (globalTop20 != null && globalTop20.collection.id != primaryTop20Collection?.id) {
+            viewModelScope.launch {
+                val enrichedGlobal = enrichChartTracksWithYouTube(globalTop20.tracks, emptyList()).map { t ->
+                    downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+                }
+                globalTop20.collection.spotifyPlaylistId?.let { spId ->
+                    cachedSpotifyPlaylistTracksMap[spId] = enrichedGlobal
+                }
+                rebuildMergedLibrary()
+            }
+        }
+    }
+
+    private suspend fun enrichChartTracksWithYouTube(
+        tracks: List<Track>,
+        ytCatalog: List<Track>
+    ): List<Track> = coroutineScope {
+        val cleanCatalog = ytCatalog.filterNot { yt ->
+            val lower = yt.title.lowercase()
+            lower.contains("official video") ||
+                lower.contains("lyric video") ||
+                lower.contains("visualizer") ||
+                lower.contains("(cover)")
+        }
+        val catalogByNormTitle = cleanCatalog.associateBy { normalizeChartKey(it.title) }
+
+        tracks.map { track ->
+            async {
+                if (!track.youtubeVideoId.isNullOrBlank()) return@async track
+                val normTitle = normalizeChartKey(track.title)
+                val primaryArtist = track.artist.substringBefore(",").substringBefore("&").trim()
+
+                val ytMatch = catalogByNormTitle[normTitle]
+                    ?: ytMusicClient.searchSongs("${track.title} $primaryArtist", limit = 1).firstOrNull()
+
+                if (ytMatch?.youtubeVideoId != null) {
+                    track.spotifyUri?.let { uri -> spotifyToYtVideoCache[uri] = ytMatch.youtubeVideoId }
+                    track.copy(
+                        youtubeVideoId = ytMatch.youtubeVideoId,
+                        artwork = track.artwork.copy(
+                            imageUri = ytMatch.artwork.imageUri ?: track.artwork.imageUri
+                        )
+                    )
+                } else {
+                    track
+                }
+            }
+        }.map { it.await() }
+    }
+
+    private fun normalizeChartKey(raw: String): String {
+        return raw
+            .lowercase()
+            .replace(Regex("""\([^)]*\)"""), " ")
+            .replace(Regex("""\[[^\]]*]"""), " ")
+            .replace(Regex("""[^a-z0-9]+"""), " ")
+            .trim()
+    }
+
+    private data class ExploreFetchBundle(
+        val countryTop20: com.audra.music.data.remote.SpotifyImportedPlaylist?,
+        val globalTop20: com.audra.music.data.remote.SpotifyImportedPlaylist?,
+        val ytTop100: Pair<MusicCollection?, List<Track>>,
+        val curated: List<MusicCollection>,
+        val releases: List<MusicCollection>
+    )
 
     private fun connectMediaController() {
         viewModelScope.launch {

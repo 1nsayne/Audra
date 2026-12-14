@@ -207,12 +207,12 @@ fun ExploreScreen(
                 ExploreShortcutCard(
                     icon = Icons.AutoMirrored.Rounded.TrendingUp,
                     label = "Top\ncharts",
-                    subtitle = countryLabel,
+                    subtitle = "Top 20 · $countryLabel",
                     tint = Color(0xFFFF4D6D),
                     onClick = {
                         val firstChart = uiState.exploreCharts.firstOrNull()
                         if (firstChart != null) onOpenCollection(firstChart)
-                        else onMoodClick("top songs chart $countryLabel")
+                        else onMoodClick("top 20 hits $countryLabel")
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -283,10 +283,10 @@ fun ExploreScreen(
             }
         }
 
-        // 4. YouTube Music Signature Numbered "Trending" Swipeable 4-Song Columns
+        // 4. YouTube Music Signature Numbered "Top 20" Swipeable 4-Song Columns (#1 - #20)
         if (ytTracks.isNotEmpty()) {
             item {
-                val pages = remember(ytTracks) { ytTracks.take(16).chunked(4) }
+                val pages = remember(ytTracks) { ytTracks.take(20).chunked(4) }
                 Column {
                     Row(
                         verticalAlignment = Alignment.Bottom,
@@ -297,7 +297,7 @@ fun ExploreScreen(
                     ) {
                         Column {
                             Text(
-                                text = "TOP SONGS · ${countryLabel.uppercase()}",
+                                text = "TOP 20 HITS · ${countryLabel.uppercase()}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.5.sp,
                                     letterSpacing = 0.8.sp,
@@ -307,7 +307,7 @@ fun ExploreScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Trending",
+                                text = "Top 20 in $countryLabel",
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 21.sp

@@ -42,6 +42,103 @@ class SpotifyClient(
         private const val SPOTIFY_ACCENT = 0xFF6EF3A5.toInt()
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+
+        const val GLOBAL_TOP_50_PLAYLIST_ID = "37i9dQZEVXbMDoHDwVN2tF"
+
+        private val COUNTRY_TOP_50_IDS = mapOf(
+            "PH" to "37i9dQZEVXbNBz9cRCSFkY",
+            "US" to "37i9dQZEVXbLRQDuF5jeBp",
+            "GB" to "37i9dQZEVXbLnolsZ8PSNw",
+            "JP" to "37i9dQZEVXbKXQ4mDTEBXq",
+            "KR" to "37i9dQZEVXbNxXF4SkHj9F",
+            "SG" to "37i9dQZEVXbK4gjvS1FjPY",
+            "ID" to "37i9dQZEVXbObFQZ3JLcXt",
+            "MY" to "37i9dQZEVXbJlfUljuZExa",
+            "AU" to "37i9dQZEVXbJPcfkRz0wJ0",
+            "CA" to "37i9dQZEVXbKj23U1GF4IR",
+            "IN" to "37i9dQZEVXbLZ52XmnySJg",
+            "TH" to "37i9dQZEVXbMnz8KIWsvf9",
+            "VN" to "37i9dQZEVXbLdGSmz6xilI",
+            "DE" to "37i9dQZEVXbJiZcmkrIHGU",
+            "FR" to "37i9dQZEVXbIPWwFssbupI"
+        )
+    }
+
+    /**
+     * Fetches the official daily Top [limit] hit songs chart for [countryCode] (e.g. "PH" -> Philippines),
+     * falling back to Global if the country has no dedicated chart.
+     */
+    suspend fun fetchCountryTopChart(
+        countryCode: String,
+        countryName: String,
+        limit: Int = 20
+    ): SpotifyImportedPlaylist? = withContext(Dispatchers.IO) {
+        val code = countryCode.trim().uppercase()
+        val playlistId = COUNTRY_TOP_50_IDS[code] ?: GLOBAL_TOP_50_PLAYLIST_ID
+        val isCountryMatch = COUNTRY_TOP_50_IDS.containsKey(code)
+        val regionLabel = if (isCountryMatch) countryName.ifBlank { code } else "Global"
+        fetchNamedTopChart(
+            playlistId = playlistId,
+            collectionId = "chart_top${limit}_${if (isCountryMatch) code.lowercase() else "global"}",
+            title = "Top $limit Hits — $regionLabel",
+            subtitle = "Daily Top $limit Songs · $regionLabel",
+            description = "Today's Top $limit most-played music hits in $regionLabel, updated daily.",
+            primaryColor = Color(0xFFFF4D6D),
+            secondaryColor = Color(0xFF1F1020),
+            accentColor = Color(0xFFFF8FA3),
+            limit = limit
+        )
+    }
+
+    suspend fun fetchGlobalTopChart(limit: Int = 20): SpotifyImportedPlaylist? = withContext(Dispatchers.IO) {
+        fetchNamedTopChart(
+            playlistId = GLOBAL_TOP_50_PLAYLIST_ID,
+            collectionId = "chart_top${limit}_global",
+            title = "Top $limit Hits — Global",
+            subtitle = "Daily Top $limit Songs · Worldwide",
+            description = "Today's Top $limit biggest songs worldwide, updated daily.",
+            primaryColor = Color(0xFF38BDF8),
+            secondaryColor = Color(0xFF0C1E2E),
+            accentColor = Color(0xFF7DD3FC),
+            limit = limit
+        )
+    }
+
+    private fun fetchNamedTopChart(
+        playlistId: String,
+        collectionId: String,
+        title: String,
+        subtitle: String,
+        description: String,
+        primaryColor: Color,
+        secondaryColor: Color,
+        accentColor: Color,
+        limit: Int
+    ): SpotifyImportedPlaylist? {
+        val raw = importFromEmbed("playlist", playlistId) ?: return null
+        val topTracks = raw.tracks.take(limit).mapIndexed { index, track ->
+            track.copy(
+                album = title,
+                albumId = collectionId,
+                trackNumber = index + 1
+            )
+        }
+        if (topTracks.isEmpty()) return null
+        val collection = raw.collection.copy(
+            id = collectionId,
+            title = title,
+            subtitle = subtitle,
+            description = description,
+            artwork = raw.collection.artwork.copy(
+                primaryColor = primaryColor,
+                secondaryColor = secondaryColor,
+                accentColor = accentColor,
+                monogram = "$limit"
+            ),
+            trackIds = topTracks.map { it.id },
+            spotifyPlaylistId = playlistId
+        )
+        return SpotifyImportedPlaylist(collection = collection, tracks = topTracks)
     }
 
     private val importedFile = File(context.filesDir, "spotify_imported_urls.json")

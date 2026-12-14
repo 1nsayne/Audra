@@ -254,8 +254,159 @@ class YouTubeMusicClient(
     }
 
     /**
-     * Fetches country-localized official Top Charts (e.g. Trending 20 Philippines,
-     * Top 100 Music Videos Philippines) from YouTube Music's `FEmusic_charts` endpoint.
+     * Fetches official YouTube Charts "Top 100 Songs <Country>" (pure songs chart, NOT Music Videos)
+     * plus clean local hit playlists so charts never contain random amateur covers or vlog videos.
+     */
+    suspend fun fetchCountryTopSongsCatalog(
+        countryName: String,
+        limit: Int = 50
+    ): Pair<MusicCollection?, List<Track>> = withContext(Dispatchers.IO) {
+        val code = countryCode.trim().uppercase()
+        val label = countryName.ifBlank { code }
+
+        val knownBrowseId = when (code) {
+            "PH" -> "VLPL4fGSI1pDJn4TGgtEDLeFOonvba_jrsdc"
+            "US" -> "VLPL4fGSI1pDJn6O1LS0XSdF3RyO0Rq_LDeI"
+            "KR" -> "VLPL4fGSI1pDJn6jXS_Tv_N9B8Z0HTRVJE0m"
+            else -> null
+        }
+
+        val discovered = searchPlaylists("Top 100 Songs $label", limit = 6)
+        val bestMatch = discovered.firstOrNull { col ->
+            col.title.contains("Top 100 Songs", ignoreCase = true) &&
+                !col.title.contains("Music Video", ignoreCase = true) &&
+                (col.title.contains(label, ignoreCase = true) || knownBrowseId == null)
+        }
+
+        val browseId = knownBrowseId ?: bestMatch?.ytBrowseId ?: return@withContext (null to emptyList())
+        val tracks = fetchPlaylistTracks(browseId, authCookie, limit = limit)
+        if (tracks.isEmpty()) return@withContext (null to emptyList())
+
+        val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+        val thumb = bestMatch?.artwork?.imageUri ?: tracks.firstOrNull()?.artwork?.imageUri
+        val collection = MusicCollection(
+            id = "yt_top100_${code.lowercase()}",
+            title = "Top 100 Songs — $label",
+            subtitle = "YouTube Charts · $label",
+            type = CollectionType.PLAYLIST,
+            source = AudioSource.YOUTUBE_MUSIC,
+            artwork = ArtworkSpec(
+                primaryColor = seed.first,
+                secondaryColor = seed.second,
+                accentColor = seed.third,
+                style = ArtworkStyle.RADIAL_GLOW,
+                monogram = code.take(2),
+                imageUri = thumb
+            ),
+            trackIds = tracks.map { it.id },
+            description = "Official YouTube Charts Top Songs in $label.",
+            ytBrowseId = browseId
+        )
+        collection to tracks
+    }
+
+    /**
+     * Searches official YouTube Music playlists (excluding Music Video charts) for curated country hits.
+     */
+    suspend fun fetchCuratedCountryPlaylists(countryName: String, limit: Int = 3): List<MusicCollection> =
+        withContext(Dispatchers.IO) {
+            val code = countryCode.trim().uppercase()
+            val query = when (code) {
+                "PH" -> "OPM Bests"
+                else -> "$countryName Top Hits"
+            }
+            searchPlaylists(query, limit = 8)
+                .filterNot { col ->
+                    col.title.contains("Music Video", ignoreCase = true) ||
+                        col.title.contains("Top 100 Songs", ignoreCase = true) ||
+                        col.title.contains("Christmas", ignoreCase = true)
+                }
+                .take(limit)
+        }
+
+    private fun searchPlaylists(query: String, limit: Int = 6): List<MusicCollection> {
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("query", query)
+                put("params", "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D")
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(authCookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+
+                val renderers = mutableListOf<JSONObject>()
+                collectRenderers(JSONObject(body), "musicResponsiveListItemRenderer", renderers)
+
+                val out = mutableListOf<MusicCollection>()
+                val seen = mutableSetOf<String>()
+                for (item in renderers) {
+                    if (out.size >= limit) break
+                    val browseId = item.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")
+                        ?.optString("browseId")
+                        ?.takeIf { it.isNotBlank() } ?: continue
+                    if (!seen.add(browseId)) continue
+
+                    val cols = item.optJSONArray("flexColumns") ?: continue
+                    val title = extractRunsText(
+                        cols.optJSONObject(0)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                    ).ifBlank { continue }
+                    val subtitle = extractRunsText(
+                        cols.optJSONObject(1)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                    ).ifBlank { "YouTube Music Playlist" }
+
+                    val thumb = extractBestThumbnail(item)
+                    val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+                    val style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size]
+
+                    out.add(
+                        MusicCollection(
+                            id = "yt_curated_$browseId",
+                            title = title,
+                            subtitle = subtitle,
+                            type = CollectionType.PLAYLIST,
+                            source = AudioSource.YOUTUBE_MUSIC,
+                            artwork = ArtworkSpec(
+                                primaryColor = seed.first,
+                                secondaryColor = seed.second,
+                                accentColor = seed.third,
+                                style = style,
+                                monogram = title.take(2).uppercase(),
+                                imageUri = thumb
+                            ),
+                            trackIds = emptyList(),
+                            description = subtitle,
+                            ytBrowseId = browseId
+                        )
+                    )
+                }
+                out
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "searchPlaylists($query) failed", e)
+            emptyList()
+        }
+    }
+
+    /**
+     * Fetches country-localized official Top Charts fallback from YouTube Music.
      */
     suspend fun fetchCountryCharts(): List<MusicCollection> = withContext(Dispatchers.IO) {
         fetchBrowseTwoRowCollections(
