@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -19,47 +21,85 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Stream
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.GenreMood
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.data.repository.SampleCatalog
+import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
-import com.audra.music.ui.components.QualityBadge
+import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
-import com.audra.music.ui.theme.AudraAccentYtRed
-import com.audra.music.ui.theme.AudraGlassBorder
-import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 
+private val ExpSurface = Color(0xFF1C1D21)
+private val ExpSubtleGray = Color(0xFF9A9AA2)
+
+private data class YtGenreStrip(
+    val label: String,
+    val query: String,
+    val stripeColor: Color
+)
+
+private val YtMusicMoodStrips = listOf(
+    YtGenreStrip("OPM Rock", "OPM rock bands classics", Color(0xFFFF4D6D)),
+    YtGenreStrip("Pop Hits", "top pop hits 2026", Color(0xFF38BDF8)),
+    YtGenreStrip("R&B & Soul", "r&b soul chill", Color(0xFFA855F7)),
+    YtGenreStrip("Hip-Hop", "hip hop rap hits", Color(0xFFF59E0B)),
+    YtGenreStrip("Chill", "chill vibes acoustic", Color(0xFF10B981)),
+    YtGenreStrip("Indie", "indie alternative rock", Color(0xFFEC4899)),
+    YtGenreStrip("K-Pop", "kpop top hits", Color(0xFF6366F1)),
+    YtGenreStrip("Workout", "workout hype music", Color(0xFFEF4444)),
+    YtGenreStrip("Lo-Fi Focus", "lofi beats study focus", Color(0xFF14B8A6)),
+    YtGenreStrip("2000s Throwback", "2000s rock pop throwback", Color(0xFFF97316)),
+    YtGenreStrip("Late Night", "late night drive songs", Color(0xFF8B5CF6)),
+    YtGenreStrip("Acoustic", "acoustic covers unplugged", Color(0xFF22C55E))
+)
+
 @Composable
 fun ExploreScreen(
-    uiState: com.audra.music.ui.state.AudraUiState,
+    uiState: AudraUiState,
     bottomContentPadding: Dp,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
@@ -70,38 +110,65 @@ fun ExploreScreen(
     onMoodClick: (String) -> Unit,
     onOpenSearch: () -> Unit = {}
 ) {
-    val ytTracks = uiState.exploreTracks.ifEmpty {
-        uiState.tracks.filter { it.source != AudioSource.LOCAL }
+    val ytTracks = remember(uiState.exploreTracks, uiState.tracks) {
+        uiState.exploreTracks.ifEmpty {
+            uiState.tracks.filter { it.source != AudioSource.LOCAL }
+        }
     }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 16.dp, bottom = bottomContentPadding),
+        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
+        // 1. Clean Top Header (matching Home!)
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 18.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Explore",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = AudraTextPrimary
+                Text(
+                    text = "Explore",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 25.sp,
+                        letterSpacing = (-0.5).sp
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (uiState.isLoadingExplore) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(18.dp)
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "YouTube Music streams, offline cache & studio picks",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AudraTextSecondary
-                    )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onRefreshExplore)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh explore",
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+
+                Spacer(modifier = Modifier.width(4.dp))
+
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -112,86 +179,342 @@ fun ExploreScreen(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
-                        tint = AudraTextPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
                 }
             }
         }
 
-        // YouTube Music Account / Discovery Banner
+        // 2. YouTube Music Signature 3-Tile Action Row (New releases | Charts | Moods & genres)
         item {
-            val ytAccount = uiState.settings.ytAccount
-            val isSignedIn = uiState.settings.ytMusicSignedIn && ytAccount != null
-            Box(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
-                    .padding(horizontal = 20.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0xFF42101B),
-                                Color(0xFF1A1228),
-                                Color(0xFF101828)
+                    .padding(horizontal = 18.dp)
+            ) {
+                ExploreShortcutCard(
+                    icon = Icons.Rounded.NewReleases,
+                    label = "New\nreleases",
+                    tint = Color(0xFF38BDF8),
+                    onClick = { onMoodClick("new music releases 2026") },
+                    modifier = Modifier.weight(1f)
+                )
+                ExploreShortcutCard(
+                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                    label = "Top\ncharts",
+                    tint = Color(0xFFFF4D6D),
+                    onClick = { onMoodClick("top songs chart") },
+                    modifier = Modifier.weight(1f)
+                )
+                ExploreShortcutCard(
+                    icon = Icons.Rounded.Mood,
+                    label = "Moods &\ngenres",
+                    tint = Color(0xFF1DB954),
+                    onClick = { onMoodClick("chill hits playlist") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // 3. Compact YouTube Music Connect Prompt (only if not signed in)
+        if (!uiState.settings.ytMusicSignedIn) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(horizontal = 18.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF28121B), Color(0xFF1A1826))
                             )
                         )
+                        .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onSignInYouTube)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color(0xFFFF4D6D),
+                        modifier = Modifier.size(20.dp)
                     )
-                    .border(0.8.dp, AudraAccentYtRed.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
-                    .clickable(enabled = !isSignedIn, onClick = onSignInYouTube)
-                    .padding(18.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(AudraAccentYtRed.copy(alpha = 0.2f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Stream,
-                            contentDescription = null,
-                            tint = AudraAccentYtRed,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isSignedIn) "YouTube Music • ${ytAccount!!.name}" else "Sign in to YouTube Music",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
+                            text = "Personalize Explore",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Sign in to sync YouTube Music picks & Liked Songs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ExpSubtleGray,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (isSignedIn) {
-                                "${uiState.ytLikedCount} liked songs & ${uiState.ytPlaylistCount} playlists synced with Audra"
-                            } else {
-                                "Tap to sign in and sync your Liked Songs, Playlists & personalized picks."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AudraTextSecondary
-                        )
                     }
-                    if (!isSignedIn) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
                         Text(
-                            text = "Sign In",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AudraAccentYtRed
+                            text = "Sign in",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.Black
                         )
                     }
                 }
             }
         }
 
-        // Moods & Genres Grid
+        // 4. YouTube Music Signature Numbered "Trending" Swipeable 4-Song Columns
+        if (ytTracks.isNotEmpty()) {
+            item {
+                val pages = remember(ytTracks) { ytTracks.chunked(4) }
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                    ) {
+                        Column {
+                            Text(
+                                text = "TOP SONGS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    letterSpacing = 0.8.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = ExpSubtleGray
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Trending",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 21.sp
+                                ),
+                                color = Color.White
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                .clickable { onPlayTrack(ytTracks.first(), ytTracks) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "Play all",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        itemsIndexed(pages) { pageIdx, pageTracks ->
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.width(316.dp)
+                            ) {
+                                pageTracks.forEachIndexed { rowIdx, track ->
+                                    val rank = pageIdx * 4 + rowIdx + 1
+                                    val isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack
+                                    val dlProgress = uiState.downloadProgress[track.id]
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onPlayTrack(track, ytTracks) }
+                                            .padding(vertical = 5.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.width(24.dp)
+                                        ) {
+                                            if (isActive) {
+                                                AnimatedEqualizerBars(
+                                                    isPlaying = uiState.isPlaying,
+                                                    color = Color(0xFF1DB954),
+                                                    maxHeight = 14.dp
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = "$rank",
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = ExpSubtleGray
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        AudraArtwork(
+                                            spec = track.artwork,
+                                            modifier = Modifier.size(48.dp),
+                                            cornerRadius = 8.dp,
+                                            showGlassRim = false
+                                        )
+
+                                        Spacer(modifier = Modifier.width(12.dp))
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = track.title,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = if (isActive) Color(0xFF1DB954) else Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = track.artist,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                                color = ExpSubtleGray,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        if (dlProgress != null) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    progress = { dlProgress },
+                                                    color = AudraAccentCyan,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else {
+                                            IconButton(
+                                                onClick = { onToggleDownload(track) },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                                    contentDescription = "Download",
+                                                    tint = if (track.isDownloaded) AudraAccentCyan else ExpSubtleGray,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                        }
+
+                                        IconButton(
+                                            onClick = { onTrackMore(track) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreVert,
+                                                contentDescription = "More",
+                                                tint = ExpSubtleGray,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. YouTube Music Signature Left-Stripe "Moods & genres" 3-Row Horizontal Strip!
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                SectionHeader(title = "Moods & Genres")
+            val stripColumns = remember { YtMusicMoodStrips.chunked(3) }
+            Column {
+                Text(
+                    text = "Moods & genres",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 21.sp
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(stripColumns) { colItems ->
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.width(164.dp)
+                        ) {
+                            colItems.forEach { strip ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ExpSurface)
+                                        .clickable { onMoodClick(strip.query) }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(5.dp)
+                                            .fillMaxHeight()
+                                            .background(strip.stripeColor)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = strip.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp
+                                        ),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(end = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Spotify-Style "Browse all" Editorial Gradient Cards
+        item {
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                Text(
+                    text = "Browse all",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 21.sp
+                    ),
+                    color = Color.White
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SampleCatalog.moodsAndGenres.chunked(2).forEach { rowItems ->
@@ -212,159 +535,58 @@ fun ExploreScreen(
             }
         }
 
-        // Trending YouTube Music Streams with Offline Download toggle
-        item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    SectionHeader(
-                        title = "YouTube Music • Live & Offline",
-                        subtitle = "Tap any song to stream or download for offline playback",
-                        modifier = Modifier.weight(1f)
+        // 7. Artists Carousel (only shown when real artists exist)
+        if (uiState.artists.isNotEmpty()) {
+            item {
+                Column {
+                    Text(
+                        text = "Artists in your library",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 21.sp
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 18.dp)
                     )
-                    if (uiState.isLoadingExplore) {
-                        CircularProgressIndicator(
-                            color = AudraAccentCyan,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        IconButton(onClick = onRefreshExplore) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh explore",
-                                tint = AudraAccentCyan
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ytTracks.forEach { track ->
-                        val dlProgress = uiState.downloadProgress[track.id]
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(AudraSurfaceElevated.copy(alpha = 0.85f))
-                                .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
-                                .clickable { onPlayTrack(track, ytTracks) }
-                                .padding(10.dp)
-                        ) {
-                            AudraArtwork(
-                                spec = track.artwork,
-                                modifier = Modifier.size(54.dp),
-                                cornerRadius = 12.dp
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        items(uiState.artists, key = { it.id }) { artist ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(102.dp)
+                                    .clickable {
+                                        val match = uiState.collections.find {
+                                            it.subtitle.contains(artist.name, ignoreCase = true)
+                                        }
+                                        if (match != null) onOpenCollection(match)
+                                        else onMoodClick(artist.name)
+                                    }
+                            ) {
+                                AudraArtwork(
+                                    spec = artist.artwork,
+                                    modifier = Modifier.size(92.dp),
+                                    shape = CircleShape,
+                                    showGlassRim = false
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = AudraTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = track.artist,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = AudraTextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    QualityBadge(format = track.format, compact = true)
-                                }
-                            }
-                            if (dlProgress != null) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        progress = { dlProgress },
-                                        color = AudraAccentCyan,
-                                        strokeWidth = 2.5.dp,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = { onToggleDownload(track) }) {
-                                    Icon(
-                                        imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                        contentDescription = "Download",
-                                        tint = if (track.isDownloaded) AudraAccentCyan else AudraTextSecondary
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { onTrackMore(track) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Track options",
-                                    tint = AudraTextSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                Text(
+                                    text = artist.monthlyListeners.removeSuffix(" monthly listeners"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AudraTextSecondary,
+                                    maxLines = 1
                                 )
                             }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Featured Artists Carousel
-        item {
-            Column {
-                SectionHeader(
-                    title = "Featured Artists",
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(uiState.artists, key = { it.id }) { artist ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .width(104.dp)
-                                .clickable {
-                                    uiState.collections.find {
-                                        it.subtitle.contains(artist.name, ignoreCase = true)
-                                    }?.let(onOpenCollection)
-                                }
-                        ) {
-                            AudraArtwork(
-                                spec = artist.artwork,
-                                modifier = Modifier.size(92.dp),
-                                shape = CircleShape
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = artist.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = AudraTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = artist.monthlyListeners.removeSuffix(" monthly listeners"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AudraTextSecondary,
-                                maxLines = 1
-                            )
                         }
                     }
                 }
@@ -374,38 +596,124 @@ fun ExploreScreen(
 }
 
 @Composable
+private fun ExploreShortcutCard(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        verticalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .height(92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(ExpSurface)
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.5.sp,
+                lineHeight = 16.sp
+            ),
+            color = Color.White,
+            maxLines = 2
+        )
+    }
+}
+
+@Composable
 fun MoodTile(
     mood: GenreMood,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tileIcon = when (mood.id) {
+        "g_1" -> Icons.Rounded.MusicNote
+        "g_2" -> Icons.Rounded.GraphicEq
+        "g_3" -> Icons.Rounded.Album
+        "g_4" -> Icons.Rounded.Headphones
+        "g_5" -> Icons.Rounded.Nightlight
+        "g_6" -> Icons.Rounded.AutoAwesome
+        "g_7" -> Icons.Rounded.Equalizer
+        else -> Icons.Rounded.LocalFireDepartment
+    }
+
     Box(
         modifier = modifier
-            .height(78.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(102.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(
-                Brush.linearGradient(listOf(mood.startColor, mood.endColor))
+                Brush.linearGradient(
+                    colors = listOf(mood.startColor, mood.endColor)
+                )
             )
-            .border(0.75.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(14.dp)
     ) {
+        // Signature Spotify tilted cover badge tucked into bottom-right corner
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 12.dp, y = 10.dp)
+                .size(66.dp)
+                .graphicsLayer { rotationZ = 22f }
+                .shadow(10.dp, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 0.28f),
+                            Color.Black.copy(alpha = 0.56f)
+                        )
+                    )
+                )
+                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+        ) {
+            Icon(
+                imageVector = tileIcon,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(30.dp)
+            )
+        }
+
+        // Bold top-left title + crisp subtitle
         Column(
-            verticalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 13.dp, top = 12.dp, end = 48.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 text = mood.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp,
+                    letterSpacing = (-0.3).sp
+                ),
                 color = Color.White,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = mood.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.8f),
-                maxLines = 1
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

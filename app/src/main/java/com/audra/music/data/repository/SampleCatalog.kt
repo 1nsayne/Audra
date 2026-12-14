@@ -47,11 +47,13 @@ object SampleCatalog {
     )
 
     val moodsAndGenres: List<GenreMood> = listOf(
-        GenreMood("g_1", "Hi-Res Masters", "24-bit FLAC & WAV", Color(0xFFD99B26), Color(0xFF5C3806)),
-        GenreMood("g_2", "Late Night Focus", "Ambient & Synth", Color(0xFF6A38FF), Color(0xFF1D104A)),
-        GenreMood("g_3", "Analog Jazz", "Warm Tape Classics", Color(0xFFD64550), Color(0xFF4B1219)),
-        GenreMood("g_4", "Deep Electronic", "Sub-Bass & Spatial", Color(0xFF0099CC), Color(0xFF042D42)),
-        GenreMood("g_5", "Nordic Acoustic", "Intimate & Unplugged", Color(0xFF19A974), Color(0xFF073B28)),
-        GenreMood("g_6", "YT Music Charts", "Trending Worldwide", Color(0xFFE53935), Color(0xFF4C0D12))
+        GenreMood("g_1", "OPM & Pinoy", "Bands & Classics", Color(0xFFE11D48), Color(0xFF7F1D1D)),
+        GenreMood("g_2", "Pop", "Global Hits", Color(0xFFDB2777), Color(0xFF701A75)),
+        GenreMood("g_3", "Rock & Alt", "Guitars & Anthems", Color(0xFFEA580C), Color(0xFF7C2D12)),
+        GenreMood("g_4", "Hip-Hop", "Rap & Trap", Color(0xFFD97706), Color(0xFF78350F)),
+        GenreMood("g_5", "R&B & Chill", "Late Night Soul", Color(0xFF7C3AED), Color(0xFF3B0764)),
+        GenreMood("g_6", "Lo-Fi & Focus", "Beats to Study", Color(0xFF0D9488), Color(0xFF134E4A)),
+        GenreMood("g_7", "Electronic", "Synth & Bass", Color(0xFF0284C7), Color(0xFF0C4A6E)),
+        GenreMood("g_8", "Top Charts", "Trending Now", Color(0xFF16A34A), Color(0xFF14532D))
     )
 }
