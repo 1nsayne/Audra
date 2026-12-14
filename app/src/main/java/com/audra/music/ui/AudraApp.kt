@@ -357,7 +357,7 @@ fun AudraApp(
                         bottomContentPadding = bottomListInset,
                         onBack = { activeCollection = null },
                         onPlayCollection = { shuffle -> viewModel.playCollection(col, shuffle) },
-                        onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
+                        onPlayTrack = { track, queue -> viewModel.playTrack(track, queue, sourceLabel = col.title) },
                         onToggleFavorite = viewModel::toggleFavorite,
                         onDislikeTrack = viewModel::dislikeTrack,
                         onAddToPlaylistSheet = { actionSheetTrack = it },
@@ -452,17 +452,19 @@ fun AudraApp(
                     .padding(bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                FloatingMiniPlayer(
-                    track = uiState.currentTrack,
-                    isPlaying = uiState.isPlaying,
-                    isResolvingStream = uiState.isResolvingStream,
-                    progress = uiState.progress,
-                    bitPerfectActive = uiState.audioEngine.bitPerfectEnabled,
-                    onExpand = { viewModel.setNowPlayingExpanded(true) },
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onNext = viewModel::skipNext,
-                    onPrevious = viewModel::skipPrevious
-                )
+                if (uiState.hasActiveTrack) {
+                    FloatingMiniPlayer(
+                        track = uiState.currentTrack,
+                        isPlaying = uiState.isPlaying,
+                        isResolvingStream = uiState.isResolvingStream,
+                        progress = uiState.progress,
+                        bitPerfectActive = uiState.audioEngine.bitPerfectEnabled,
+                        onExpand = { viewModel.setNowPlayingExpanded(true) },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onNext = viewModel::skipNext,
+                        onPrevious = viewModel::skipPrevious
+                    )
+                }
 
                 AudraGlassBottomNav(
                     activeTab = activeTab,
@@ -582,13 +584,19 @@ fun AudraApp(
             )
         }
 
-        // Up Next & History Queue Sheet
+        // Up Next & History Queue Sheet (Spotify / YouTube Music style)
         if (showQueueSheet) {
             QueueBottomSheet(
                 uiState = uiState,
                 onDismiss = { showQueueSheet = false },
-                onPlayTrack = { track -> viewModel.playTrack(track) },
-                onRemoveFromQueue = viewModel::removeFromQueue
+                onPlayFromUserQueue = viewModel::playFromUserQueue,
+                onPlayFromContextQueue = viewModel::playFromContextQueue,
+                onPlayHistoryTrack = { track -> viewModel.playTrack(track) },
+                onRemoveUserQueue = viewModel::removeFromUserQueue,
+                onMoveUserQueue = viewModel::moveInUserQueue,
+                onClearUserQueue = viewModel::clearUserQueue,
+                onRemoveContextQueue = viewModel::removeFromContextQueue,
+                onMoveContextQueue = viewModel::moveInContextQueue
             )
         }
 
@@ -612,6 +620,7 @@ fun AudraApp(
                 customPlaylists = uiState.customPlaylists,
                 onDismiss = { actionSheetTrack = null },
                 onPlayNext = { viewModel.addToQueueNext(liveTrack) },
+                onAddToQueue = { viewModel.addToQueueEnd(liveTrack) },
                 onToggleFavorite = { viewModel.toggleFavorite(liveTrack.id) },
                 onToggleDownload = { viewModel.toggleDownload(liveTrack) },
                 onToggleInPlaylist = { plId -> viewModel.toggleTrackInCustomPlaylist(plId, liveTrack) },

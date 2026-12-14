@@ -73,7 +73,7 @@ fun NowPlayingPreview() {
 @Composable
 fun SyncedLyricsPreview() {
     val state = AudraUiState(
-        currentTrack = SampleCatalog.tracks.first(),
+        currentTrack = SampleCatalog.emptyTrack,
         positionSec = 50,
         isNowPlayingExpanded = true,
         showLyricsInPlayer = true

@@ -75,7 +75,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {}
 ) {
-    val featuredCollection = uiState.collections.first()
+    val featuredCollection = uiState.collections.firstOrNull()
     val jumpBackItems = uiState.collections.take(6)
     val greeting = remember {
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
@@ -317,29 +317,31 @@ fun HomeScreen(
             }
         }
 
-        item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text(
-                    text = "Jump Back In",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = AudraTextPrimary
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    jumpBackItems.chunked(2).forEach { pair ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            pair.forEach { col ->
-                                QuickGridTile(
-                                    collection = col,
-                                    onClick = { onOpenCollection(col) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+        if (jumpBackItems.isNotEmpty()) {
+            item {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text(
+                        text = "Jump Back In",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = AudraTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        jumpBackItems.chunked(2).forEach { pair ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                pair.forEach { col ->
+                                    QuickGridTile(
+                                        collection = col,
+                                        onClick = { onOpenCollection(col) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -414,42 +416,49 @@ fun HomeScreen(
         }
 
         // Apple Music-Style Featured Hi-Res Spotlight Hero Card
-        item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text(
-                    text = "Hi-Res Spotlight",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = AudraTextPrimary
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                FeaturedHeroCard(
-                    collection = featuredCollection,
-                    sampleTrack = uiState.tracks.first(),
-                    onOpen = { onOpenCollection(featuredCollection) },
-                    onPlay = { onPlayCollection(featuredCollection, false) },
-                    onShuffle = { onPlayCollection(featuredCollection, true) }
-                )
+        val featuredSample = featuredCollection?.trackIds?.firstOrNull()?.let { id ->
+            uiState.tracks.find { it.id == id }
+        } ?: uiState.tracks.firstOrNull() ?: uiState.exploreTracks.firstOrNull()
+        if (featuredCollection != null && featuredSample != null) {
+            item {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text(
+                        text = "Hi-Res Spotlight",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = AudraTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    FeaturedHeroCard(
+                        collection = featuredCollection,
+                        sampleTrack = featuredSample,
+                        onOpen = { onOpenCollection(featuredCollection) },
+                        onPlay = { onPlayCollection(featuredCollection, false) },
+                        onShuffle = { onPlayCollection(featuredCollection, true) }
+                    )
+                }
             }
         }
 
         // Studio Masters & Albums Carousel
-        item {
-            Column {
-                SectionHeader(
-                    title = "Albums & Curated Mixes",
-                    subtitle = "Local FLAC + YouTube Music",
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(uiState.collections, key = { it.id }) { collection ->
-                        CollectionSquareCard(
-                            collection = collection,
-                            onClick = { onOpenCollection(collection) }
-                        )
+        if (uiState.collections.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader(
+                        title = "Albums & Playlists",
+                        subtitle = "Local Library + YouTube Music & Spotify",
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(uiState.collections, key = { it.id }) { collection ->
+                            CollectionSquareCard(
+                                collection = collection,
+                                onClick = { onOpenCollection(collection) }
+                            )
+                        }
                     }
                 }
             }

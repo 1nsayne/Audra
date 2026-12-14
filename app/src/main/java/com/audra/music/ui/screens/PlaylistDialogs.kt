@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -181,6 +182,7 @@ fun TrackActionsAndPlaylistSheet(
     customPlaylists: List<MusicCollection>,
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit = {},
     onToggleFavorite: () -> Unit,
     onToggleDownload: () -> Unit,
     onToggleInPlaylist: (String) -> Unit,
@@ -243,11 +245,21 @@ fun TrackActionsAndPlaylistSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 SheetQuickActionChip(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
                     label = "Play Next",
                     accent = AudraAccentCyan,
                     onClick = {
                         onPlayNext()
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SheetQuickActionChip(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    label = "Queue",
+                    accent = AudraTextPrimary,
+                    onClick = {
+                        onAddToQueue()
                         onDismiss()
                     },
                     modifier = Modifier.weight(1f)
