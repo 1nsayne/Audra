@@ -3,10 +3,14 @@ package com.audra.music.ui.state
 import android.Manifest
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.telephony.TelephonyManager
 import android.webkit.CookieManager
+import java.util.Locale
+import java.util.TimeZone
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -77,6 +81,10 @@ data class AudraUiState(
     val artists: List<ArtistItem> = emptyList(),
     val localFolders: List<Pair<String, Int>> = emptyList(),
     val exploreTracks: List<Track> = emptyList(),
+    val exploreNewReleases: List<MusicCollection> = emptyList(),
+    val exploreCharts: List<MusicCollection> = emptyList(),
+    val countryCode: String = "PH",
+    val countryName: String = "",
     val isLoadingExplore: Boolean = false,
     val ytSearchResults: List<Track> = emptyList(),
     val isSearchingYt: Boolean = false,
@@ -98,7 +106,7 @@ data class AudraUiState(
     val libraryCategoryTab: LibraryCategoryTab = LibraryCategoryTab.SONGS,
     val searchQuery: String = "",
     val searchFilterSource: LibrarySourceFilter = LibrarySourceFilter.ALL,
-    val recentSearches: List<String> = listOf("The Weeknd", "Paramore", "Daft Punk", "Lo-Fi"),
+    val recentSearches: List<String> = emptyList(),
     val audioEngine: AudioEngineState = AudioEngineState(),
     val settings: SettingsState = SettingsState(),
     val listenTogether: ListenTogetherState = ListenTogetherState(),
@@ -212,6 +220,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        val (detectedCode, detectedName) = detectUserCountry()
+        ytMusicClient.countryCode = detectedCode
+        _uiState.update { it.copy(countryCode = detectedCode, countryName = detectedName) }
         loadPersistedStateAndScan()
         connectMediaController()
         observeOutputDevices()
@@ -221,6 +232,38 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         observeListeningHistory()
         observeIntegrations()
         startPositionTicker()
+    }
+
+    private fun detectUserCountry(): Pair<String, String> {
+        val tm = runCatching {
+            appContext.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        }.getOrNull()
+        val simOrNet = listOfNotNull(
+            tm?.networkCountryIso?.trim()?.uppercase()?.takeIf { it.length == 2 },
+            tm?.simCountryIso?.trim()?.uppercase()?.takeIf { it.length == 2 }
+        ).firstOrNull()
+
+        val tzCode = when (TimeZone.getDefault().id) {
+            "Asia/Manila" -> "PH"
+            "Asia/Tokyo" -> "JP"
+            "Asia/Seoul" -> "KR"
+            "Asia/Singapore" -> "SG"
+            "Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura" -> "ID"
+            "Asia/Kuala_Lumpur" -> "MY"
+            "Asia/Bangkok" -> "TH"
+            "Asia/Ho_Chi_Minh" -> "VN"
+            "Asia/Kolkata" -> "IN"
+            "Australia/Sydney", "Australia/Melbourne" -> "AU"
+            "Europe/London" -> "GB"
+            "Europe/Paris" -> "FR"
+            "Europe/Berlin" -> "DE"
+            "America/Toronto", "America/Vancouver" -> "CA"
+            else -> null
+        }
+
+        val code = simOrNet ?: tzCode ?: Locale.getDefault().country.uppercase().ifBlank { "US" }
+        val display = Locale("", code).displayCountry.ifBlank { code }
+        return code to display
     }
 
     private fun checkAudioPermission(): Boolean {
@@ -648,6 +691,17 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             val fetched = ytMusicClient.fetchPlaylistTracks(browseId, ytMusicClient.authCookie)
             if (fetched.isNotEmpty()) {
                 cachedYtPlaylistTracksMap[browseId] = fetched
+                val ids = fetched.map { it.id }
+                _uiState.update { state ->
+                    state.copy(
+                        exploreNewReleases = state.exploreNewReleases.map {
+                            if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                        },
+                        exploreCharts = state.exploreCharts.map {
+                            if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                        }
+                    )
+                }
                 rebuildMergedLibrary()
             }
             _uiState.update { it.copy(isLoadingCollection = false) }
@@ -1001,7 +1055,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshExploreTracks() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingExplore = true) }
-            val fetched = ytMusicClient.fetchTrendingExplore()
+            val (fetched, newReleases, charts) = coroutineScope {
+                val trendingDef = async { ytMusicClient.fetchTrendingExplore() }
+                val releasesDef = async { ytMusicClient.fetchCountryNewReleases() }
+                val chartsDef = async { ytMusicClient.fetchCountryCharts() }
+                Triple(trendingDef.await(), releasesDef.await(), chartsDef.await())
+            }
             val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
             val enriched = fetched.map { t ->
                 downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
@@ -1009,6 +1068,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     exploreTracks = enriched,
+                    exploreNewReleases = newReleases,
+                    exploreCharts = charts,
                     isLoadingExplore = false
                 )
             }

@@ -111,11 +111,8 @@ fun ExploreScreen(
     onMoodClick: (String) -> Unit,
     onOpenSearch: () -> Unit = {}
 ) {
-    val ytTracks = remember(uiState.exploreTracks, uiState.tracks) {
-        uiState.exploreTracks.ifEmpty {
-            uiState.tracks.filter { it.source != AudioSource.LOCAL }
-        }
-    }
+    val ytTracks = uiState.exploreTracks
+    val countryLabel = uiState.countryName.ifBlank { uiState.countryCode }
 
     LazyColumn(
         modifier = Modifier
@@ -187,7 +184,7 @@ fun ExploreScreen(
             }
         }
 
-        // 2. YouTube Music Signature 3-Tile Action Row (New releases | Charts | Moods & genres)
+        // 2. YouTube Music Signature 3-Tile Action Row (Country-localized New releases | Top charts | Moods & genres)
         item {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -198,22 +195,33 @@ fun ExploreScreen(
                 ExploreShortcutCard(
                     icon = Icons.Rounded.NewReleases,
                     label = "New\nreleases",
+                    subtitle = countryLabel,
                     tint = Color(0xFF38BDF8),
-                    onClick = { onMoodClick("new music releases 2026") },
+                    onClick = {
+                        val firstRelease = uiState.exploreNewReleases.firstOrNull()
+                        if (firstRelease != null) onOpenCollection(firstRelease)
+                        else onMoodClick("new music releases $countryLabel")
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 ExploreShortcutCard(
                     icon = Icons.AutoMirrored.Rounded.TrendingUp,
                     label = "Top\ncharts",
+                    subtitle = countryLabel,
                     tint = Color(0xFFFF4D6D),
-                    onClick = { onMoodClick("top songs chart") },
+                    onClick = {
+                        val firstChart = uiState.exploreCharts.firstOrNull()
+                        if (firstChart != null) onOpenCollection(firstChart)
+                        else onMoodClick("top songs chart $countryLabel")
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 ExploreShortcutCard(
                     icon = Icons.Rounded.Mood,
                     label = "Moods &\ngenres",
+                    subtitle = "Explore",
                     tint = Color(0xFF1DB954),
-                    onClick = { onMoodClick("chill hits playlist") },
+                    onClick = { onMoodClick("$countryLabel top hits") },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -289,7 +297,7 @@ fun ExploreScreen(
                     ) {
                         Column {
                             Text(
-                                text = "TOP SONGS",
+                                text = "TOP SONGS · ${countryLabel.uppercase()}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.5.sp,
                                     letterSpacing = 0.8.sp,
@@ -442,6 +450,86 @@ fun ExploreScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4b. Country-Localized Top Charts Carousel (e.g. Trending 20 Philippines, Top 100 Philippines)
+        if (uiState.exploreCharts.isNotEmpty()) {
+            item {
+                Column {
+                    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        Text(
+                            text = "CHARTS · ${countryLabel.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.8.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = ExpSubtleGray
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Top charts",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 21.sp
+                            ),
+                            color = Color.White
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(uiState.exploreCharts, key = { it.id }) { chart ->
+                            CollectionSquareCard(
+                                collection = chart,
+                                onClick = { onOpenCollection(chart) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4c. Country-Localized New Releases Carousel (Singles, Albums & RELEASED in your country)
+        if (uiState.exploreNewReleases.isNotEmpty()) {
+            item {
+                Column {
+                    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        Text(
+                            text = "NEW IN ${countryLabel.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.8.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = ExpSubtleGray
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "New releases",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 21.sp
+                            ),
+                            color = Color.White
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(uiState.exploreNewReleases, key = { it.id }) { release ->
+                            CollectionSquareCard(
+                                collection = release,
+                                onClick = { onOpenCollection(release) }
+                            )
                         }
                     }
                 }
@@ -602,6 +690,7 @@ fun ExploreScreen(
 private fun ExploreShortcutCard(
     icon: ImageVector,
     label: String,
+    subtitle: String = "",
     tint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -609,7 +698,7 @@ private fun ExploreShortcutCard(
     Column(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
-            .height(92.dp)
+            .height(98.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(ExpSurface)
             .clickable(onClick = onClick)
@@ -619,18 +708,29 @@ private fun ExploreShortcutCard(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(21.dp)
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.5.sp,
-                lineHeight = 16.sp
-            ),
-            color = Color.White,
-            maxLines = 2
-        )
+        Column {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    lineHeight = 16.sp
+                ),
+                color = Color.White,
+                maxLines = 2
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = ExpSubtleGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

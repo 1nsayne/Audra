@@ -353,7 +353,10 @@ fun AudraApp(
                 }
 
                 activeCollection != null -> {
-                    val col = uiState.collections.find { it.id == activeCollection!!.id } ?: activeCollection!!
+                    val col = uiState.collections.find { it.id == activeCollection!!.id }
+                        ?: uiState.exploreNewReleases.find { it.id == activeCollection!!.id }
+                        ?: uiState.exploreCharts.find { it.id == activeCollection!!.id }
+                        ?: activeCollection!!
                     CollectionDetailScreen(
                         collection = col,
                         uiState = uiState,

@@ -55,6 +55,8 @@ class YouTubeMusicClient(
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     @Volatile
     var authCookie: String? = null
+    @Volatile
+    var countryCode: String = Locale.getDefault().country.ifBlank { "US" }
 
     private val paletteSeeds = listOf(
         Triple(Color(0xFFFF3B6B), Color(0xFF5D2BFF), Color(0xFFFFB86C)),
@@ -217,19 +219,127 @@ class YouTubeMusicClient(
     }
 
     suspend fun fetchTrendingExplore(): List<Track> = withContext(Dispatchers.IO) {
-        // 1) Live YouTube Music Explore charts/trending endpoint (localized via device country!)
+        // 1) Live YouTube Music Explore charts/trending endpoint (localized via detected device country!)
         val exploreTracks = fetchBrowseExploreTrending()
         if (exploreTracks.isNotEmpty()) return@withContext exploreTracks
 
-        // 2) Fallback: personalized home picks if signed in
+        // 2) Fallback: first country chart playlist tracks
+        val firstChartBrowseId = fetchCountryCharts().firstOrNull()?.ytBrowseId
+        if (!firstChartBrowseId.isNullOrBlank()) {
+            val chartTracks = fetchPlaylistTracks(firstChartBrowseId, authCookie)
+            if (chartTracks.isNotEmpty()) return@withContext chartTracks
+        }
+
+        // 3) Fallback: personalized home picks if signed in
         val cookie = authCookie
         if (!cookie.isNullOrBlank()) {
             val personalized = fetchHomeRecommendations(cookie)
             if (personalized.isNotEmpty()) return@withContext personalized
         }
 
-        // 3) Final fallback: search current top songs
-        searchSongs("top songs chart official audio", limit = 16)
+        emptyList()
+    }
+
+    /**
+     * Fetches country-localized New Releases (singles, albums, and RELEASED mix)
+     * from YouTube Music's `FEmusic_new_releases` endpoint for [countryCode].
+     */
+    suspend fun fetchCountryNewReleases(): List<MusicCollection> = withContext(Dispatchers.IO) {
+        fetchBrowseTwoRowCollections(
+            browseId = "FEmusic_new_releases",
+            idPrefix = "yt_nr_",
+            defaultType = CollectionType.ALBUM,
+            limit = 16
+        )
+    }
+
+    /**
+     * Fetches country-localized official Top Charts (e.g. Trending 20 Philippines,
+     * Top 100 Music Videos Philippines) from YouTube Music's `FEmusic_charts` endpoint.
+     */
+    suspend fun fetchCountryCharts(): List<MusicCollection> = withContext(Dispatchers.IO) {
+        fetchBrowseTwoRowCollections(
+            browseId = "FEmusic_charts",
+            idPrefix = "yt_chart_",
+            defaultType = CollectionType.PLAYLIST,
+            limit = 8
+        )
+    }
+
+    private fun fetchBrowseTwoRowCollections(
+        browseId: String,
+        idPrefix: String,
+        defaultType: CollectionType,
+        limit: Int
+    ): List<MusicCollection> {
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("browseId", browseId)
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(authCookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+
+                val renderers = mutableListOf<JSONObject>()
+                collectRenderers(JSONObject(body), "musicTwoRowItemRenderer", renderers)
+
+                val out = mutableListOf<MusicCollection>()
+                val seen = mutableSetOf<String>()
+                for (item in renderers) {
+                    if (out.size >= limit) break
+                    val colBrowseId = item.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")
+                        ?.optString("browseId")
+                        ?.takeIf { it.isNotBlank() } ?: continue
+                    if (!seen.add(colBrowseId)) continue
+
+                    val title = extractRunsText(item.optJSONObject("title")).ifBlank { continue }
+                    val subtitle = extractRunsText(item.optJSONObject("subtitle")).ifBlank { "YouTube Music" }
+                    val thumb = extractBestThumbnail(item)
+                    val seed = paletteSeeds[abs(colBrowseId.hashCode()) % paletteSeeds.size]
+                    val style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size]
+
+                    out.add(
+                        MusicCollection(
+                            id = "$idPrefix$colBrowseId",
+                            title = title,
+                            subtitle = subtitle,
+                            type = if (colBrowseId.startsWith("MPREb")) CollectionType.ALBUM else defaultType,
+                            source = AudioSource.YOUTUBE_MUSIC,
+                            artwork = ArtworkSpec(
+                                primaryColor = seed.first,
+                                secondaryColor = seed.second,
+                                accentColor = seed.third,
+                                style = style,
+                                monogram = title.take(2).uppercase(),
+                                imageUri = thumb
+                            ),
+                            trackIds = emptyList(),
+                            description = subtitle,
+                            ytBrowseId = colBrowseId
+                        )
+                    )
+                }
+                Log.d(TAG, "fetchBrowseTwoRowCollections($browseId, gl=$countryCode) -> ${out.size}")
+                out
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "fetchBrowseTwoRowCollections($browseId) failed", e)
+            emptyList()
+        }
     }
 
     private fun fetchBrowseExploreTrending(): List<Track> {
@@ -760,7 +870,7 @@ class YouTubeMusicClient(
             put("clientName", "WEB_REMIX")
             put("clientVersion", "1.20250101.01.00")
             put("hl", "en")
-            put("gl", Locale.getDefault().country.ifBlank { "US" })
+            put("gl", countryCode.uppercase().ifBlank { "US" })
         }
     )
 }

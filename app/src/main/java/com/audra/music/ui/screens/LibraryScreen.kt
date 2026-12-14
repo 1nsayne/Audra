@@ -121,7 +121,7 @@ fun LibraryScreen(
                         text = if (uiState.isDeviceLibraryLoaded) {
                             "${filteredTracks.size} tracks • ${uiState.localTrackCount} scanned from device"
                         } else {
-                            "${filteredTracks.size} tracks • Sample catalog preview"
+                            "${filteredTracks.size} tracks in your library"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = AudraTextSecondary

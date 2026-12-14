@@ -138,7 +138,10 @@ fun CollectionDetailScreen(
     onRemoveTrack: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
-    val liveCollection = uiState.collections.find { it.id == collection.id } ?: collection
+    val liveCollection = uiState.collections.find { it.id == collection.id }
+        ?: uiState.exploreNewReleases.find { it.id == collection.id }
+        ?: uiState.exploreCharts.find { it.id == collection.id }
+        ?: collection
     val baseTracks = liveCollection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
     val primary = liveCollection.artwork.primaryColor
     val isPinned = liveCollection.id in uiState.pinnedCollectionIds
