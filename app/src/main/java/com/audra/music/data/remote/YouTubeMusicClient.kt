@@ -294,7 +294,7 @@ class YouTubeMusicClient(
                 primaryColor = seed.first,
                 secondaryColor = seed.second,
                 accentColor = seed.third,
-                style = ArtworkStyle.RADIAL_GLOW,
+                style = ArtworkStyle.ORBITAL_RINGS,
                 monogram = code.take(2),
                 imageUri = thumb
             ),
