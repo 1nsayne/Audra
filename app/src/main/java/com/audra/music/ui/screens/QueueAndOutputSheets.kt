@@ -86,18 +86,7 @@ fun QueueBottomSheet(
     onMoveContextQueue: (Int, Int) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val upcomingTracks = remember(uiState.userQueue, uiState.contextQueue) {
-        uiState.userQueue + uiState.contextQueue
-    }
-    val upcomingCount = upcomingTracks.size
-    val readyNext5Count = remember(upcomingTracks, uiState.prefetchedVideoIds) {
-        upcomingTracks.take(5).count { t ->
-            !t.mediaUri.isNullOrBlank() ||
-                t.isDownloaded ||
-                (t.youtubeVideoId != null && t.youtubeVideoId in uiState.prefetchedVideoIds)
-        }
-    }
-    val next5Target = upcomingCount.coerceAtMost(5)
+    val upcomingCount = uiState.userQueue.size + uiState.contextQueue.size
     val density = LocalDensity.current
     val itemSpacingPx = with(density) { 6.dp.toPx() }
     val defaultRowHeightPx = with(density) { 64.dp.toPx() }
@@ -143,24 +132,11 @@ fun QueueBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column {
-                    Text(
-                        text = "Queue",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = AudraTextPrimary
-                    )
-                    if (next5Target > 0) {
-                        Text(
-                            text = if (readyNext5Count >= next5Target) {
-                                "$readyNext5Count songs ready offline"
-                            } else {
-                                "Buffering $readyNext5Count/$next5Target for offline"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (readyNext5Count >= next5Target) Color(0xFF1DB954) else AudraAccentCyan
-                        )
-                    }
-                }
+                Text(
+                    text = "Queue",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = AudraTextPrimary
+                )
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -254,9 +230,6 @@ fun QueueBottomSheet(
                     ) { idx, track ->
                         val itemKey = userQueueKeys[idx]
                         val isDragged = draggingKey == itemKey
-                        val isOfflineReady = !track.mediaUri.isNullOrBlank() ||
-                            track.isDownloaded ||
-                            (track.youtubeVideoId != null && track.youtubeVideoId in uiState.prefetchedVideoIds)
                         QueueTrackCard(
                             track = track,
                             stableKey = itemKey,
@@ -264,7 +237,6 @@ fun QueueBottomSheet(
                             listSize = uiState.userQueue.size,
                             isCurrent = false,
                             isPlaying = false,
-                            isOfflineReady = isOfflineReady,
                             isDragging = isDragged,
                             dragOffsetY = if (isDragged) dragOffsetY else 0f,
                             itemSpacingPx = itemSpacingPx,
@@ -307,9 +279,6 @@ fun QueueBottomSheet(
                     ) { idx, track ->
                         val itemKey = contextQueueKeys[idx]
                         val isDragged = draggingKey == itemKey
-                        val isOfflineReady = !track.mediaUri.isNullOrBlank() ||
-                            track.isDownloaded ||
-                            (track.youtubeVideoId != null && track.youtubeVideoId in uiState.prefetchedVideoIds)
                         QueueTrackCard(
                             track = track,
                             stableKey = itemKey,
@@ -317,7 +286,6 @@ fun QueueBottomSheet(
                             listSize = uiState.contextQueue.size,
                             isCurrent = false,
                             isPlaying = false,
-                            isOfflineReady = isOfflineReady,
                             isDragging = isDragged,
                             dragOffsetY = if (isDragged) dragOffsetY else 0f,
                             itemSpacingPx = itemSpacingPx,
@@ -365,7 +333,6 @@ private fun QueueTrackCard(
     listSize: Int,
     isCurrent: Boolean,
     isPlaying: Boolean,
-    isOfflineReady: Boolean = false,
     isDragging: Boolean,
     dragOffsetY: Float,
     itemSpacingPx: Float,
@@ -491,14 +458,6 @@ private fun QueueTrackCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (isOfflineReady && !isCurrent) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF1DB954))
-                    )
-                }
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.bodySmall,

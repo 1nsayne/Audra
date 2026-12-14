@@ -43,8 +43,6 @@ import com.audra.music.data.network.NetworkStatus
 @Composable
 fun ConnectionStatusBanner(
     networkStatus: NetworkStatus,
-    offlineReadyQueueCount: Int,
-    isResolvingStream: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -75,19 +73,8 @@ fun ConnectionStatusBanner(
     }
 
     val label = when (networkStatus.state) {
-        NetworkConnectionState.OFFLINE -> {
-            if (offlineReadyQueueCount > 0) {
-                val noun = if (offlineReadyQueueCount == 1) "song" else "songs"
-                "No connection · $offlineReadyQueueCount $noun ready offline"
-            } else {
-                "No connection"
-            }
-        }
-
-        NetworkConnectionState.SLOW -> {
-            if (isResolvingStream) "Slow connection · Buffering…" else "Slow connection"
-        }
-
+        NetworkConnectionState.OFFLINE -> "No connection"
+        NetworkConnectionState.SLOW -> "Slow connection"
         NetworkConnectionState.CONNECTED -> "Connected"
     }
 

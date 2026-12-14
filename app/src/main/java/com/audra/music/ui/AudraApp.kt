@@ -633,22 +633,8 @@ fun AudraApp(
             }
 
             // Network Status Pill (No connection / Slow connection / Connected)
-            val offlineReadyQueueCount = remember(
-                uiState.userQueue,
-                uiState.contextQueue,
-                uiState.prefetchedVideoIds
-            ) {
-                (uiState.userQueue + uiState.contextQueue)
-                    .take(5)
-                    .count { t ->
-                        !t.mediaUri.isNullOrBlank() ||
-                            (!t.youtubeVideoId.isNullOrBlank() && t.youtubeVideoId in uiState.prefetchedVideoIds)
-                    }
-            }
             ConnectionStatusBanner(
                 networkStatus = uiState.networkStatus,
-                offlineReadyQueueCount = offlineReadyQueueCount,
-                isResolvingStream = uiState.isResolvingStream,
                 onDismiss = viewModel::dismissNetworkBanner,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
