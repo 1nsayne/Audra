@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,6 +68,7 @@ import com.audra.music.ui.theme.AudraSurface
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.LocalAudraLayout
 import com.audra.music.ui.theme.LocalAudraPalette
 
 @Composable
@@ -87,6 +89,7 @@ fun LibraryScreen(
     onClearHistory: () -> Unit = {}
 ) {
     val accent = LocalAudraPalette.current.primaryGlow
+    val layout = LocalAudraLayout.current
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     if (showClearHistoryDialog) {
@@ -358,22 +361,23 @@ fun LibraryScreen(
             }
 
             LibraryCategoryTab.ALBUMS -> {
+                val cols = layout.gridColumns
                 val albums = filteredCollections.filter { it.type == CollectionType.ALBUM }
-                items(albums.chunked(2)) { pair ->
+                items(albums.chunked(cols)) { rowAlbums ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                     ) {
-                        pair.forEach { album ->
+                        rowAlbums.forEach { album ->
                             LibraryGridCollectionCard(
                                 collection = album,
                                 onClick = { onOpenCollection(album) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        repeat(cols - rowAlbums.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                 }
             }
@@ -713,7 +717,7 @@ private fun LibraryGridCollectionCard(
             spec = collection.artwork,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(160.dp),
+                .aspectRatio(1f),
             cornerRadius = 16.dp
         )
         Spacer(modifier = Modifier.height(8.dp))

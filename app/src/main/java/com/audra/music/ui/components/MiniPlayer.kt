@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.Track
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.LocalAudraLayout
 import kotlin.math.abs
 
 @Composable
@@ -62,6 +64,14 @@ fun FloatingMiniPlayer(
     onPrevious: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val layout = LocalAudraLayout.current
+    val compact = layout.isCompactWidth
+    val artSize = if (compact) 42.dp else 46.dp
+    val navBtnSize = if (compact) 32.dp else 36.dp
+    val playBtnSize = if (compact) 36.dp else 38.dp
+    val skipIconSize = if (compact) 21.dp else 23.dp
+    val showBadge = layout.screenWidthDp >= 375.dp
+
     val tintPrimary by animateColorAsState(
         targetValue = track.artwork.primaryColor,
         animationSpec = tween(550),
@@ -144,15 +154,15 @@ fun FloatingMiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                    .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 9.dp)
             ) {
                 AudraArtwork(
                     spec = track.artwork,
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(artSize),
                     cornerRadius = 11.dp
                 )
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(if (compact) 9.dp else 11.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -172,17 +182,31 @@ fun FloatingMiniPlayer(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        QualityBadge(format = track.format, compact = true)
+                        if (showBadge) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            QualityBadge(format = track.format, compact = true)
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier.size(navBtnSize)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Previous track",
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(skipIconSize)
+                    )
+                }
 
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(playBtnSize)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f))
                         .clickable(onClick = onTogglePlayPause)
@@ -205,13 +229,13 @@ fun FloatingMiniPlayer(
 
                 IconButton(
                     onClick = onNext,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(navBtnSize)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next track",
                         tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(skipIconSize)
                     )
                 }
             }

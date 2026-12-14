@@ -97,6 +97,7 @@ import com.audra.music.ui.theme.AudraObsidian
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.LocalAudraLayout
 import com.audra.music.ui.theme.AudraTextTertiary
 
 private enum class PlaylistSortOrder(val label: String) {
@@ -429,7 +430,7 @@ fun CollectionDetailScreen(
                     AudraArtwork(
                         spec = liveCollection.artwork,
                         modifier = Modifier
-                            .size(236.dp)
+                            .size(LocalAudraLayout.current.collectionHeroArtSize)
                             .shadow(24.dp, RoundedCornerShape(18.dp), spotColor = Color.Black.copy(alpha = 0.7f)),
                         cornerRadius = 18.dp
                     )

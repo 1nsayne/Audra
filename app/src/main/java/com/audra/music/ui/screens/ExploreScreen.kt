@@ -76,6 +76,7 @@ import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.LocalAudraLayout
 
 private val ExpSurface = Color(0xFF1C1D21)
 private val ExpSubtleGray = Color(0xFF9A9AA2)
@@ -118,6 +119,7 @@ fun ExploreScreen(
     onOpenSearch: () -> Unit = {}
 ) {
     val ytTracks = uiState.exploreTracks
+    val layout = LocalAudraLayout.current
     val countryLabel = uiState.countryName.ifBlank { uiState.countryCode }
 
     LazyColumn(
@@ -367,7 +369,7 @@ fun ExploreScreen(
                         itemsIndexed(pages) { pageIdx, pageTracks ->
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.width(304.dp)
+                                modifier = Modifier.width(layout.wideColumnCardWidth)
                             ) {
                                 pageTracks.forEachIndexed { rowIdx, track ->
                                     val rank = pageIdx * 4 + rowIdx + 1
@@ -661,7 +663,8 @@ fun ExploreScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SampleCatalog.moodsAndGenres.chunked(2).forEach { rowItems ->
+                    val cols = layout.gridColumns
+                    SampleCatalog.moodsAndGenres.chunked(cols).forEach { rowItems ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -696,6 +699,9 @@ fun ExploreScreen(
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                            repeat(cols - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }

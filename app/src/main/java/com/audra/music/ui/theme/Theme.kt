@@ -40,7 +40,12 @@ fun AudraTheme(
         outlineVariant = AudraGlassBorderSubtle
     )
 
-    CompositionLocalProvider(LocalAudraPalette provides dynamicPalette) {
+    val layoutMetrics = rememberAudraLayoutMetrics()
+
+    CompositionLocalProvider(
+        LocalAudraPalette provides dynamicPalette,
+        LocalAudraLayout provides layoutMetrics
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AudraTypography,

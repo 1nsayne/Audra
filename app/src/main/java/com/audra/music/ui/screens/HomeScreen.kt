@@ -70,6 +70,7 @@ import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.LocalAudraLayout
 
 private enum class HomeFilterChip(val label: String) {
     ALL("All"),
@@ -105,6 +106,7 @@ fun HomeScreen(
     onSelectHomeMood: (MoodGenreItem?) -> Unit = {}
 ) {
     var selectedChip by remember { mutableStateOf(HomeFilterChip.ALL) }
+    val layout = LocalAudraLayout.current
     val activeMood = uiState.selectedHomeMood
     val countryLabel = uiState.countryName.ifBlank { uiState.countryCode }
 
@@ -464,7 +466,7 @@ fun HomeScreen(
                             items(moodPages) { pageTracks ->
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.width(314.dp)
+                                    modifier = Modifier.width(layout.wideColumnCardWidth)
                                 ) {
                                     pageTracks.forEach { track ->
                                         QuickPickCompactRow(
@@ -680,12 +682,13 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(horizontal = 18.dp)
                     ) {
-                        spotifyGridItems.chunked(2).forEach { pair ->
+                        val cols = layout.gridColumns
+                        spotifyGridItems.chunked(cols).forEach { rowItems ->
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                pair.forEach { col ->
+                                rowItems.forEach { col ->
                                     SpotifyShortcutTile(
                                         collection = col,
                                         isActive = col.trackIds.contains(uiState.currentTrack.id) && uiState.hasActiveTrack,
@@ -694,7 +697,7 @@ fun HomeScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                if (pair.size == 1) {
+                                repeat(cols - rowItems.size) {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
@@ -822,7 +825,7 @@ fun HomeScreen(
                             items(pages) { pageTracks ->
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.width(314.dp)
+                                    modifier = Modifier.width(layout.wideColumnCardWidth)
                                 ) {
                                     pageTracks.forEach { track ->
                                         QuickPickCompactRow(
@@ -865,7 +868,7 @@ fun HomeScreen(
                             items(dlPages) { pageTracks ->
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.width(314.dp)
+                                    modifier = Modifier.width(layout.wideColumnCardWidth)
                                 ) {
                                     pageTracks.forEach { track ->
                                         QuickPickCompactRow(
@@ -1188,16 +1191,17 @@ private fun SpotifyEditorialCard(
     onOpen: () -> Unit,
     onQuickPlay: () -> Unit
 ) {
+    val cardSize = LocalAudraLayout.current.shelfCardSize
     Column(
         modifier = Modifier
-            .width(154.dp)
+            .width(cardSize)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onOpen)
     ) {
-        Box(modifier = Modifier.size(154.dp)) {
+        Box(modifier = Modifier.size(cardSize)) {
             AudraArtwork(
                 spec = collection.artwork,
-                modifier = Modifier.size(154.dp),
+                modifier = Modifier.size(cardSize),
                 cornerRadius = 10.dp,
                 showGlassRim = false
             )
@@ -1247,15 +1251,16 @@ fun CollectionSquareCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cardSize = LocalAudraLayout.current.shelfCardSize
     Column(
         modifier = modifier
-            .width(152.dp)
+            .width(cardSize)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
     ) {
         AudraArtwork(
             spec = collection.artwork,
-            modifier = Modifier.size(152.dp),
+            modifier = Modifier.size(cardSize),
             cornerRadius = 12.dp,
             showGlassRim = false
         )

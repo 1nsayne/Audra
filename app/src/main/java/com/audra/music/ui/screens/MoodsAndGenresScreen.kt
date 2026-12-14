@@ -57,6 +57,7 @@ import com.audra.music.ui.components.AudraShelfSkeletonRow
 import com.audra.music.ui.components.AudraShimmerBox
 import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.state.AudraUiState
+import com.audra.music.ui.theme.LocalAudraLayout
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraObsidian
 
@@ -288,7 +289,8 @@ private fun MoodGenreGridSection(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items.chunked(2).forEach { rowItems ->
+            val cols = LocalAudraLayout.current.gridColumns
+            items.chunked(cols).forEach { rowItems ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -301,7 +303,7 @@ private fun MoodGenreGridSection(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    if (rowItems.size == 1) {
+                    repeat(cols - rowItems.size) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
@@ -527,6 +529,7 @@ fun MoodCategoryDetailScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
+                        val colWidth = LocalAudraLayout.current.wideColumnCardWidth
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -534,7 +537,7 @@ fun MoodCategoryDetailScreen(
                             itemsIndexed(pages) { _, pageTracks ->
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.width(304.dp)
+                                    modifier = Modifier.width(colWidth)
                                 ) {
                                     pageTracks.forEach { track ->
                                         val isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack

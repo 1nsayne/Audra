@@ -71,6 +71,7 @@ import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
+import com.audra.music.ui.theme.LocalAudraLayout
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -158,12 +159,13 @@ fun QueueBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            val sheetListHeight = LocalAudraLayout.current.queueSheetHeight
             LazyColumn(
                 userScrollEnabled = draggingKey == null,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(440.dp)
+                    .height(sheetListHeight)
             ) {
                 // 1. NOW PLAYING
                 if (uiState.hasActiveTrack) {

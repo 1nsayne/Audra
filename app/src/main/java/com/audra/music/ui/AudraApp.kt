@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
@@ -57,6 +58,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -100,6 +102,7 @@ import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTheme
+import com.audra.music.ui.theme.LocalAudraLayout
 
 private enum class AudraTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
@@ -217,9 +220,10 @@ fun AudraApp(
     )
 
     AudraTheme(dynamicPalette = palette) {
+        val layout = LocalAudraLayout.current
         val baseBg = if (uiState.settings.amoledPureBlack) AudraPitchBlack else AudraObsidian
         // Space reserved at bottom of scrolling lists for Floating MiniPlayer + Glass Bottom Bar
-        val bottomListInset = 186.dp
+        val bottomListInset = if (uiState.hasActiveTrack) 186.dp else 112.dp
 
         Box(
             modifier = Modifier
@@ -239,7 +243,17 @@ fun AudraApp(
                 viewModel.loadCollectionTracksIfNeeded(col)
             }
 
-            // Primary Screen Content
+            // Primary Screen Content (centered with max-width on foldables & tablets)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .then(
+                        if (layout.contentMaxWidth != Dp.Unspecified) {
+                            Modifier.widthIn(max = layout.contentMaxWidth)
+                        } else Modifier
+                    )
+                    .fillMaxSize()
+            ) {
             when {
                 showDiscordSettings -> {
                     DiscordSettingsScreen(
@@ -532,9 +546,11 @@ fun AudraApp(
                     }
                 }
             }
+            }
 
             // Floating Mini-Player + Floating Glass Navigation Bar Dock
             Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -549,8 +565,12 @@ fun AudraApp(
                     )
                     .navigationBarsPadding()
                     .padding(bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(if (layout.isShortHeight) 6.dp else 10.dp)
             ) {
+                val dockWidthMod = if (layout.bottomDockMaxWidth != Dp.Unspecified) {
+                    Modifier.widthIn(max = layout.bottomDockMaxWidth)
+                } else Modifier
+
                 if (uiState.hasActiveTrack) {
                     FloatingMiniPlayer(
                         track = uiState.currentTrack,
@@ -561,7 +581,8 @@ fun AudraApp(
                         onExpand = { viewModel.setNowPlayingExpanded(true) },
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onNext = viewModel::skipNext,
-                        onPrevious = viewModel::skipPrevious
+                        onPrevious = viewModel::skipPrevious,
+                        modifier = dockWidthMod
                     )
                 }
 
@@ -580,7 +601,8 @@ fun AudraApp(
                         showListenTogether = false
                         showAccountIntegrations = false
                         showSettings = false
-                    }
+                    },
+                    modifier = dockWidthMod
                 )
             }
 
@@ -832,15 +854,17 @@ fun AudraApp(
 private fun AudraGlassBottomNav(
     activeTab: AudraTab,
     accentColor: Color,
-    onSelectTab: (AudraTab) -> Unit
+    onSelectTab: (AudraTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val layout = LocalAudraLayout.current
     Row(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(64.dp)
+            .padding(horizontal = if (layout.isCompactWidth) 12.dp else 16.dp)
+            .height(if (layout.isShortHeight) 58.dp else 64.dp)
             .shadow(18.dp, RoundedCornerShape(24.dp))
             .clip(RoundedCornerShape(24.dp))
             .background(Color(0xFF131622).copy(alpha = 0.94f))
