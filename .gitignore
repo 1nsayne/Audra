@@ -8,3 +8,8 @@
 /captures
 .externalNativeBuild
 .cxx
+/.kotlin
+*.jks
+*.keystore
+keystore.properties
+/dist
