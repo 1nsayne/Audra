@@ -406,7 +406,7 @@ fun NowPlayingScreen(
                         color = Color.White.copy(alpha = 0.72f)
                     )
                     Text(
-                        text = "-${formatDuration((track.durationSec - uiState.positionSec).coerceAtLeast(0))}",
+                        text = formatDuration(track.durationSec.coerceAtLeast(0)),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = Color.White.copy(alpha = 0.72f)
                     )
