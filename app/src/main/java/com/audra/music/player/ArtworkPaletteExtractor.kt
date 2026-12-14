@@ -8,8 +8,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -20,6 +22,10 @@ data class ExtractedPalette(
 )
 
 class ArtworkPaletteExtractor(private val context: Context) {
+
+    companion object {
+        private const val MAX_ARTWORK_BYTES = 2 * 1024 * 1024 // 2 MB hard cap
+    }
 
     private val cache = ConcurrentHashMap<String, ExtractedPalette>()
     private val httpClient = OkHttpClient.Builder()
@@ -33,22 +39,29 @@ class ArtworkPaletteExtractor(private val context: Context) {
 
         return withContext(Dispatchers.IO) {
             runCatching {
-                val bmp: Bitmap? = if (imageUri.startsWith("http://") || imageUri.startsWith("https://")) {
-                    val req = Request.Builder().url(imageUri).build()
+                val bmp: Bitmap? = if (imageUri.startsWith("https://", ignoreCase = true)) {
+                    val parsed = imageUri.toHttpUrlOrNull() ?: return@runCatching null
+                    if (parsed.scheme != "https") return@runCatching null
+                    val req = Request.Builder().url(parsed).build()
                     httpClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) null
                         else {
-                            val bytes = resp.body?.bytes() ?: return@use null
+                            val body = resp.body ?: return@use null
+                            if (body.contentLength() > MAX_ARTWORK_BYTES) return@use null
+                            val bytes = readBoundedBytes(body.byteStream(), MAX_ARTWORK_BYTES)
+                                ?: return@use null
                             val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
                         }
                     }
-                } else {
+                } else if (imageUri.startsWith("content://") || imageUri.startsWith("file://")) {
                     val uri = Uri.parse(imageUri)
                     val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
                     context.contentResolver.openInputStream(uri)?.use { stream ->
                         BitmapFactory.decodeStream(stream, null, opts)
                     }
+                } else {
+                    null
                 }
 
                 if (bmp == null) return@withContext null
@@ -74,5 +87,19 @@ class ArtworkPaletteExtractor(private val context: Context) {
                 ).also { cache[imageUri] = it }
             }.getOrNull()
         }
+    }
+
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n == -1) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 }

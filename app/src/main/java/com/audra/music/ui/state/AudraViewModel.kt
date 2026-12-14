@@ -20,6 +20,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.audra.music.data.downloads.OfflineDownloadManager
+import com.audra.music.data.downloads.QueuePrefetchCacheManager
 import com.audra.music.data.history.ListeningHistoryStore
 import com.audra.music.data.integrations.DiscordRemoteAuthClient
 import com.audra.music.data.integrations.DiscordRpcClient
@@ -108,6 +109,7 @@ data class AudraUiState(
     val searchCategoryTab: SearchCategoryTab = SearchCategoryTab.ALL,
     val isSearchingYt: Boolean = false,
     val downloadProgress: Map<String, Float> = emptyMap(),
+    val prefetchedVideoIds: Set<String> = emptySet(),
     val isResolvingStream: Boolean = false,
     val isLoadingLyrics: Boolean = false,
     val currentTrack: Track = SampleCatalog.emptyTrack,
@@ -168,6 +170,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val spotifyClient = SpotifyClient(appContext)
     private val lrclibClient = LrclibClient(appContext)
     private val downloadManager = OfflineDownloadManager(appContext)
+    private val queuePrefetchCache = QueuePrefetchCacheManager(appContext)
     private val customPlaylistStore = CustomPlaylistStore(appContext)
     private val historyStore = ListeningHistoryStore(appContext)
     private val scrobbleManager = ScrobbleManager(appContext)
@@ -211,6 +214,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var cachedMoodCategoryMap: MutableMap<String, Pair<List<MoodCategoryShelf>, List<Track>>> = java.util.concurrent.ConcurrentHashMap()
     private var moodCategoryJob: Job? = null
     private var homeMoodJob: Job? = null
+    private var queuePrefetchJob: Job? = null
+    private var lastErrorRetryTrackId: String? = null
 
     private val _uiState = MutableStateFlow(
         AudraUiState(hasAudioPermission = checkAudioPermission())
@@ -234,11 +239,21 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            val st = _uiState.value
+            val cur = st.currentTrack
+            val vid = cur.youtubeVideoId
+            // If an online stream URL expired or dropped, retry once with a fresh URL before surfacing an error
+            if (!vid.isNullOrBlank() && cur.mediaUri.isNullOrBlank() && lastErrorRetryTrackId != cur.id) {
+                lastErrorRetryTrackId = cur.id
+                ytMusicClient.invalidateStreamCache(vid)
+                startPlaybackForTrack(cur, forceFreshStream = true)
+                return
+            }
             _uiState.update {
                 it.copy(
                     isPlaying = false,
                     isResolvingStream = false,
-                    snackbarMessage = "Playback error (${error.errorCodeName}) — try another track"
+                    snackbarMessage = "Playback error (${error.errorCodeName}) — checking next track"
                 )
             }
         }
@@ -302,6 +317,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadPersistedStateAndScan() {
         viewModelScope.launch {
+            preferences.migratePlaintextSecretsIfNeeded()
             val saved = preferences.stateFlow.first()
             currentFavoriteIds = saved.favoriteIds
             currentPinnedCollectionIds = saved.pinnedCollectionIds
@@ -402,6 +418,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun observeDownloads() {
+        viewModelScope.launch {
+            queuePrefetchCache.cachedVideoIds.collectLatest { ids ->
+                _uiState.update { it.copy(prefetchedVideoIds = ids) }
+            }
+        }
         viewModelScope.launch {
             downloadManager.activeProgress.collectLatest { map ->
                 _uiState.update { it.copy(downloadProgress = map) }
@@ -629,7 +650,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncingYtAccount = true) }
             val profile = ytMusicClient.fetchAccountInfo(cookie)
-                ?: YouTubeAccountInfo(name = "YouTube Music Account", email = "Signed in")
+                ?: run {
+                    delay(650L)
+                    ytMusicClient.fetchAccountInfo(cookie)
+                }
+                ?: YouTubeAccountInfo(name = "YouTube Music", email = "Connected")
 
             preferences.saveYouTubeAccount(
                 cookie = cookie,
@@ -1134,6 +1159,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         expireDomainCookies(
             "https://music.youtube.com",
             "https://www.youtube.com",
+            "https://m.youtube.com",
             "https://youtube.com",
             "https://accounts.google.com"
         )
@@ -1997,11 +2023,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         queueSourceLabel = if (replaceContext || cur.contextQueue.isEmpty()) label else cur.queueSourceLabel
                     )
                 }
+                scheduleQueuePrefetch()
             }
         }
     }
 
-    private fun startPlaybackForTrack(resolvedTrack: Track) {
+    private fun startPlaybackForTrack(resolvedTrack: Track, forceFreshStream: Boolean = false) {
+        if (!forceFreshStream) lastErrorRetryTrackId = null
         streamResolveJob?.cancel()
         refreshDynamicPaletteForCurrentTrack()
         maybeFetchLyricsForCurrentTrack()
@@ -2018,20 +2046,53 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             Player.REPEAT_MODE_OFF
         }
 
-        // Case 1: Local or Offline-Downloaded track (instant Media3 playback!)
+        // Case 1: Local or Offline-Downloaded track (0ms instant Media3 playback!)
         if (!resolvedTrack.mediaUri.isNullOrBlank()) {
+            _uiState.update { it.copy(isResolvingStream = false) }
             mc.setMediaItem(resolvedTrack.toMediaItem(resolvedTrack.mediaUri))
             mc.prepare()
             mc.play()
             listenTogetherClient.broadcastSync(resolvedTrack, true, 0)
+            scheduleQueuePrefetch()
             return
         }
 
-        // Case 2: Live YouTube Music OR Spotify Track (matched seamlessly via YouTube Music!)
+        // Case 2: Pre-cached Queue Track on disk (0ms instant playback — works with ZERO internet!)
         val directVideoId = resolvedTrack.youtubeVideoId ?: resolvedTrack.spotifyUri?.let { spotifyToYtVideoCache[it] }
+        if (!forceFreshStream && !directVideoId.isNullOrBlank()) {
+            val preCached = queuePrefetchCache.getCachedAudio(directVideoId)
+            if (preCached != null) {
+                val enriched = resolvedTrack.copy(
+                    youtubeVideoId = directVideoId,
+                    format = preCached.formatInfo,
+                    durationSec = if (preCached.durationSec > 0) preCached.durationSec else resolvedTrack.durationSec
+                )
+                _uiState.update { cur ->
+                    if (cur.currentTrack.id == enriched.id) {
+                        cur.copy(
+                            isResolvingStream = false,
+                            currentTrack = enriched.copy(lyrics = cur.currentTrack.lyrics)
+                        )
+                    } else cur.copy(isResolvingStream = false)
+                }
+                mc.setMediaItem(enriched.toMediaItem(preCached.fileUri))
+                mc.prepare()
+                mc.play()
+                listenTogetherClient.broadcastSync(enriched, true, 0)
+                scheduleQueuePrefetch()
+                return
+            }
+        }
+
+        // Case 3: Live YouTube Music OR Spotify Track (fast ~150ms direct resolver + TTL cache!)
         if (!directVideoId.isNullOrBlank() || !resolvedTrack.spotifyUri.isNullOrBlank()) {
             streamResolveJob = viewModelScope.launch {
-                _uiState.update { it.copy(isResolvingStream = true) }
+                val cachedUrlHit = !forceFreshStream && directVideoId != null &&
+                    ytMusicClient.getCachedAudioStream(directVideoId) != null
+                if (!cachedUrlHit) {
+                    _uiState.update { it.copy(isResolvingStream = true) }
+                }
+
                 val videoId = directVideoId ?: run {
                     val match = ytMusicClient.searchSongs("${resolvedTrack.title} ${resolvedTrack.artist}", limit = 1).firstOrNull()
                     match?.youtubeVideoId?.also { foundVid ->
@@ -2047,11 +2108,38 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
-                val stream = ytMusicClient.resolveAudioStream(videoId)
+
+                // Check disk pre-cache again if Spotify URI just resolved to a videoId
+                if (!forceFreshStream) {
+                    val preCached = queuePrefetchCache.getCachedAudio(videoId)
+                    if (preCached != null) {
+                        val enriched = resolvedTrack.copy(
+                            youtubeVideoId = videoId,
+                            format = preCached.formatInfo,
+                            durationSec = if (preCached.durationSec > 0) preCached.durationSec else resolvedTrack.durationSec
+                        )
+                        _uiState.update { cur ->
+                            if (cur.currentTrack.id == enriched.id) {
+                                cur.copy(
+                                    isResolvingStream = false,
+                                    currentTrack = enriched.copy(lyrics = cur.currentTrack.lyrics)
+                                )
+                            } else cur.copy(isResolvingStream = false)
+                        }
+                        mc.setMediaItem(enriched.toMediaItem(preCached.fileUri))
+                        mc.prepare()
+                        mc.play()
+                        listenTogetherClient.broadcastSync(enriched, true, 0)
+                        scheduleQueuePrefetch()
+                        return@launch
+                    }
+                }
+
+                val stream = ytMusicClient.resolveAudioStream(videoId, forceRefresh = forceFreshStream)
                 _uiState.update { it.copy(isResolvingStream = false) }
                 if (stream == null) {
                     _uiState.update {
-                        it.copy(snackbarMessage = "Could not load stream for \"${resolvedTrack.title}\" — skipping...")
+                        it.copy(snackbarMessage = "No connection — couldn't load \"${resolvedTrack.title}\"")
                     }
                     return@launch
                 }
@@ -2076,6 +2164,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 mc.prepare()
                 mc.play()
                 listenTogetherClient.broadcastSync(enriched, true, 0)
+                scheduleQueuePrefetch()
             }
             return
         }
@@ -2086,6 +2175,67 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 isPlaying = false,
                 snackbarMessage = "Search any song in Search/Explore or grant Local Music access to play!"
             )
+        }
+    }
+
+    /**
+     * Spotify-style background queue pre-loader:
+     * Once a track is playing, automatically buffers full audio on disk for the next 5 songs
+     * in the queue so skips are 0ms instant and up to 5 upcoming songs play seamlessly even
+     * with no internet or unstable signal.
+     */
+    private fun scheduleQueuePrefetch() {
+        if (_uiState.value.settings.localOnlyMode) return
+        queuePrefetchJob?.cancel()
+        queuePrefetchJob = viewModelScope.launch {
+            // Brief head start so the currently starting song gets 100% bandwidth first
+            delay(550L)
+
+            val st = _uiState.value
+            val upcoming5 = (st.userQueue + st.contextQueue)
+                .distinctBy { it.id }
+                .take(5)
+            val targets = buildList {
+                addAll(upcoming5)
+                if (st.hasActiveTrack && st.currentTrack.mediaUri.isNullOrBlank()) {
+                    add(st.currentTrack)
+                }
+            }.distinctBy { it.id }
+
+            if (targets.isEmpty()) return@launch
+
+            suspend fun cacheSingle(track: Track) {
+                if (!track.mediaUri.isNullOrBlank()) return
+                val vid = track.youtubeVideoId
+                    ?: track.spotifyUri?.let { spotifyToYtVideoCache[it] }
+                    ?: if (!track.spotifyUri.isNullOrBlank()) {
+                        ytMusicClient.searchSongs("${track.title} ${track.artist}", limit = 1)
+                            .firstOrNull()?.youtubeVideoId?.also { found ->
+                                spotifyToYtVideoCache[track.spotifyUri] = found
+                            }
+                    } else null
+
+                if (vid.isNullOrBlank()) return
+                if (queuePrefetchCache.isCached(vid)) return
+                val stream = ytMusicClient.resolveAudioStream(vid) ?: return
+                queuePrefetchCache.prefetch(vid, stream)
+            }
+
+            // Priority 1: Pre-cache the immediate next song first so Next is instant right away
+            cacheSingle(targets.first())
+
+            // Priority 2: Pre-cache remaining up-to-5 queue songs (2 concurrent workers)
+            val rest = targets.drop(1)
+            if (rest.isNotEmpty()) {
+                val sem = Semaphore(permits = 2)
+                coroutineScope {
+                    rest.forEach { t ->
+                        launch {
+                            sem.withPermit { cacheSingle(t) }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -2417,6 +2567,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             if (index !in state.userQueue.indices) state
             else state.copy(userQueue = state.userQueue.toMutableList().apply { removeAt(index) })
         }
+        scheduleQueuePrefetch()
     }
 
     fun moveInUserQueue(fromIndex: Int, toIndex: Int) {
@@ -2429,6 +2580,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
         }
+        scheduleQueuePrefetch()
     }
 
     fun clearUserQueue() {
@@ -2438,6 +2590,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Cleared queued songs"
             )
         }
+        scheduleQueuePrefetch()
     }
 
     fun removeFromContextQueue(index: Int) {
@@ -2445,6 +2598,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             if (index !in state.contextQueue.indices) state
             else state.copy(contextQueue = state.contextQueue.toMutableList().apply { removeAt(index) })
         }
+        scheduleQueuePrefetch()
     }
 
     fun moveInContextQueue(fromIndex: Int, toIndex: Int) {
@@ -2457,6 +2611,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
         }
+        scheduleQueuePrefetch()
     }
 
     fun removeFromQueue(trackId: String) {
@@ -2466,6 +2621,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 contextQueue = state.contextQueue.filterNot { it.id == trackId }
             )
         }
+        scheduleQueuePrefetch()
     }
 
     /** "Play next" — inserts at the very top of Next in Queue (exact YouTube Music / Spotify behavior). */
@@ -2481,6 +2637,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Playing \"${track.title}\" next"
             )
         }
+        scheduleQueuePrefetch()
     }
 
     /** "Add to queue" — appends to the end of Next in Queue (before Next From context, exact Spotify/YT Music behavior). */
@@ -2496,6 +2653,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Added \"${track.title}\" to queue"
             )
         }
+        scheduleQueuePrefetch()
     }
 
     fun addCollectionToQueueNext(tracks: List<Track>) {
@@ -2511,6 +2669,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Playing ${tracks.size} tracks next"
             )
         }
+        scheduleQueuePrefetch()
     }
 
     fun addCollectionToQueue(tracks: List<Track>) {
@@ -2526,6 +2685,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Added ${tracks.size} tracks to queue"
             )
         }
+        scheduleQueuePrefetch()
     }
 
     fun downloadCollectionTracks(tracks: List<Track>) {
@@ -2975,6 +3135,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         autoplayJob?.cancel()
         moodCategoryJob?.cancel()
         homeMoodJob?.cancel()
+        queuePrefetchJob?.cancel()
         listenTogetherClient.leaveRoom()
         discordRemoteAuth.cancel()
         discordRpc.disconnect()

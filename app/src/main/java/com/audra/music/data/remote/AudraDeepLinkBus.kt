@@ -23,8 +23,11 @@ object AudraDeepLinkBus {
             return
         }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-            if (shared.contains("spotify.com") || shared.contains("spotify:")) {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+            val validSpotifyShare = Regex(
+                """(?:https://(?:open\.spotify\.com/(?:intl-[a-z-]+/)?(?:playlist|album)/|spotify\.link/|spoti\.fi/)\S+|spotify:(?:playlist|album):[a-zA-Z0-9]+)"""
+            ).containsMatchIn(shared)
+            if (validSpotifyShare) {
                 _events.tryEmit(AudraDeepLinkEvent.SharedSpotifyLink(shared))
             }
         }

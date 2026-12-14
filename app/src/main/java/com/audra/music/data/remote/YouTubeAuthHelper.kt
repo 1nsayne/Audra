@@ -15,7 +15,18 @@ object YouTubeAuthHelper {
             ?: map["__Secure-1PAPISID"]
     }
 
-    fun isValidAuthCookie(cookie: String?): Boolean = !extractSapisid(cookie).isNullOrBlank()
+    fun isValidAuthCookie(cookie: String?): Boolean {
+        if (cookie.isNullOrBlank()) return false
+        val map = parseCookieMap(cookie)
+        val hasSapisid = !map["SAPISID"].isNullOrBlank() ||
+            !map["__Secure-3PAPISID"].isNullOrBlank() ||
+            !map["__Secure-1PAPISID"].isNullOrBlank()
+        val hasSession = !map["SID"].isNullOrBlank() ||
+            !map["__Secure-3PSID"].isNullOrBlank() ||
+            !map["__Secure-1PSID"].isNullOrBlank() ||
+            !map["LOGIN_INFO"].isNullOrBlank()
+        return hasSapisid && hasSession
+    }
 
     fun buildSapisidHash(cookie: String, origin: String = YT_MUSIC_ORIGIN): String? {
         val sapisid = extractSapisid(cookie) ?: return null

@@ -68,7 +68,6 @@ import com.audra.music.ui.screens.AudioEngineBottomSheet
 import com.audra.music.ui.screens.CollectionDetailScreen
 import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
 import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
-import com.audra.music.ui.screens.DiscordLoginScreen
 import com.audra.music.ui.screens.DiscordRpcConnectDialog
 import com.audra.music.ui.screens.DiscordSettingsScreen
 import com.audra.music.ui.screens.ExploreScreen
@@ -122,7 +121,6 @@ fun AudraApp(
     var showSpotifySettings by remember { mutableStateOf(false) }
     var showListenTogether by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
-    var showDiscordLogin by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -173,14 +171,13 @@ fun AudraApp(
 
     // System back button hierarchy
     BackHandler(
-        enabled = showDiscordLogin || showYouTubeLogin ||
+        enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
             showListenTogether || showAccountIntegrations || showSettings || showSearch ||
             activeCollection != null || uiState.activeMoodCategory != null || showMoodsAndGenres ||
             (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
     ) {
         when {
-            showDiscordLogin -> showDiscordLogin = false
             showYouTubeLogin -> showYouTubeLogin = false
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
             showDiscordSettings -> showDiscordSettings = false
@@ -607,25 +604,6 @@ fun AudraApp(
                         viewModel.onYouTubeLoginSuccess(cookie)
                     },
                     onDismiss = { showYouTubeLogin = false }
-                )
-            }
-
-            // Full-Screen Discord Sign-In WebView
-            AnimatedVisibility(
-                visible = showDiscordLogin,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
-            ) {
-                DiscordLoginScreen(
-                    onTokenCaptured = { token ->
-                        showDiscordLogin = false
-                        viewModel.connectDiscordRpc(token)
-                    },
-                    onEnterTokenInstead = {
-                        showDiscordLogin = false
-                        showDiscordRpcDialog = true
-                    },
-                    onDismiss = { showDiscordLogin = false }
                 )
             }
 

@@ -123,26 +123,26 @@ class AudraPreferences(private val context: Context) {
             preampDb = prefs[Keys.PREAMP_DB] ?: 0f,
             activePreset = prefs[Keys.EQ_PRESET] ?: "Audiophile",
             eqBandsDb = parsedBands,
-            ytCookie = prefs[Keys.YT_COOKIE]?.takeIf { it.isNotBlank() },
+            ytCookie = AudraKeystoreCrypto.decrypt(prefs[Keys.YT_COOKIE]),
             ytAccountName = prefs[Keys.YT_ACCOUNT_NAME]?.takeIf { it.isNotBlank() },
             ytAccountEmail = prefs[Keys.YT_ACCOUNT_EMAIL]?.takeIf { it.isNotBlank() },
             ytAccountAvatarUrl = prefs[Keys.YT_ACCOUNT_AVATAR]?.takeIf { it.isNotBlank() },
             lastFmEnabled = prefs[Keys.LASTFM_ENABLED] ?: false,
             lastFmUsername = prefs[Keys.LASTFM_USER]?.takeIf { it.isNotBlank() },
-            lastFmSessionKey = prefs[Keys.LASTFM_SESSION]?.takeIf { it.isNotBlank() },
-            lastFmApiKey = prefs[Keys.LASTFM_API_KEY]?.takeIf { it.isNotBlank() },
-            lastFmApiSecret = prefs[Keys.LASTFM_API_SECRET]?.takeIf { it.isNotBlank() },
+            lastFmSessionKey = AudraKeystoreCrypto.decrypt(prefs[Keys.LASTFM_SESSION]),
+            lastFmApiKey = AudraKeystoreCrypto.decrypt(prefs[Keys.LASTFM_API_KEY]),
+            lastFmApiSecret = AudraKeystoreCrypto.decrypt(prefs[Keys.LASTFM_API_SECRET]),
             listenBrainzEnabled = prefs[Keys.LB_ENABLED] ?: false,
-            listenBrainzToken = prefs[Keys.LB_TOKEN]?.takeIf { it.isNotBlank() },
+            listenBrainzToken = AudraKeystoreCrypto.decrypt(prefs[Keys.LB_TOKEN]),
             listenBrainzUsername = prefs[Keys.LB_USER]?.takeIf { it.isNotBlank() },
             discordRpcEnabled = prefs[Keys.DISCORD_ENABLED] ?: false,
-            discordToken = prefs[Keys.DISCORD_TOKEN]?.takeIf { it.isNotBlank() },
+            discordToken = AudraKeystoreCrypto.decrypt(prefs[Keys.DISCORD_TOKEN]),
             discordLeadWithSong = prefs[Keys.DISCORD_LEAD_SONG] ?: true,
             discordShowAudioQuality = prefs[Keys.DISCORD_SHOW_QUALITY] ?: true,
             discordShowTimestamps = prefs[Keys.DISCORD_SHOW_TIMESTAMPS] ?: true,
-            spotifySpDc = prefs[Keys.SPOTIFY_SP_DC]?.takeIf { it.isNotBlank() },
-            spotifyAccessToken = prefs[Keys.SPOTIFY_ACCESS_TOKEN]?.takeIf { it.isNotBlank() },
-            spotifyRefreshToken = prefs[Keys.SPOTIFY_REFRESH_TOKEN]?.takeIf { it.isNotBlank() },
+            spotifySpDc = AudraKeystoreCrypto.decrypt(prefs[Keys.SPOTIFY_SP_DC]),
+            spotifyAccessToken = AudraKeystoreCrypto.decrypt(prefs[Keys.SPOTIFY_ACCESS_TOKEN]),
+            spotifyRefreshToken = AudraKeystoreCrypto.decrypt(prefs[Keys.SPOTIFY_REFRESH_TOKEN]),
             spotifyClientId = prefs[Keys.SPOTIFY_CLIENT_ID]?.takeIf { it.isNotBlank() },
             spotifyUserName = prefs[Keys.SPOTIFY_USER_NAME]?.takeIf { it.isNotBlank() },
             spotifyAvatarUrl = prefs[Keys.SPOTIFY_AVATAR_URL]?.takeIf { it.isNotBlank() },
@@ -207,6 +207,29 @@ class AudraPreferences(private val context: Context) {
         }
     }
 
+    /** Transparently upgrades any legacy plaintext tokens in DataStore to Keystore AES-GCM ciphertext. */
+    suspend fun migratePlaintextSecretsIfNeeded() {
+        val secretKeys = listOf(
+            Keys.YT_COOKIE,
+            Keys.LASTFM_SESSION,
+            Keys.LASTFM_API_KEY,
+            Keys.LASTFM_API_SECRET,
+            Keys.LB_TOKEN,
+            Keys.DISCORD_TOKEN,
+            Keys.SPOTIFY_SP_DC,
+            Keys.SPOTIFY_ACCESS_TOKEN,
+            Keys.SPOTIFY_REFRESH_TOKEN
+        )
+        context.audraDataStore.edit { prefs ->
+            for (key in secretKeys) {
+                val raw = prefs[key]
+                if (!raw.isNullOrBlank() && !AudraKeystoreCrypto.isEncrypted(raw)) {
+                    prefs[key] = AudraKeystoreCrypto.encrypt(raw)
+                }
+            }
+        }
+    }
+
     suspend fun saveYouTubeAccount(
         cookie: String,
         name: String,
@@ -214,7 +237,7 @@ class AudraPreferences(private val context: Context) {
         avatarUrl: String?
     ) {
         context.audraDataStore.edit {
-            it[Keys.YT_COOKIE] = cookie
+            it[Keys.YT_COOKIE] = AudraKeystoreCrypto.encrypt(cookie)
             it[Keys.YT_ACCOUNT_NAME] = name
             it[Keys.YT_ACCOUNT_EMAIL] = email
             it[Keys.YT_ACCOUNT_AVATAR] = avatarUrl.orEmpty()
@@ -240,9 +263,9 @@ class AudraPreferences(private val context: Context) {
         context.audraDataStore.edit {
             it[Keys.LASTFM_ENABLED] = enabled
             if (username != null) it[Keys.LASTFM_USER] = username else it.remove(Keys.LASTFM_USER)
-            if (sessionKey != null) it[Keys.LASTFM_SESSION] = sessionKey else it.remove(Keys.LASTFM_SESSION)
-            if (apiKey != null) it[Keys.LASTFM_API_KEY] = apiKey else it.remove(Keys.LASTFM_API_KEY)
-            if (apiSecret != null) it[Keys.LASTFM_API_SECRET] = apiSecret else it.remove(Keys.LASTFM_API_SECRET)
+            if (sessionKey != null) it[Keys.LASTFM_SESSION] = AudraKeystoreCrypto.encrypt(sessionKey) else it.remove(Keys.LASTFM_SESSION)
+            if (apiKey != null) it[Keys.LASTFM_API_KEY] = AudraKeystoreCrypto.encrypt(apiKey) else it.remove(Keys.LASTFM_API_KEY)
+            if (apiSecret != null) it[Keys.LASTFM_API_SECRET] = AudraKeystoreCrypto.encrypt(apiSecret) else it.remove(Keys.LASTFM_API_SECRET)
         }
     }
 
@@ -253,7 +276,7 @@ class AudraPreferences(private val context: Context) {
     suspend fun saveListenBrainz(enabled: Boolean, token: String?, username: String?) {
         context.audraDataStore.edit {
             it[Keys.LB_ENABLED] = enabled
-            if (token != null) it[Keys.LB_TOKEN] = token else it.remove(Keys.LB_TOKEN)
+            if (token != null) it[Keys.LB_TOKEN] = AudraKeystoreCrypto.encrypt(token) else it.remove(Keys.LB_TOKEN)
             if (username != null) it[Keys.LB_USER] = username else it.remove(Keys.LB_USER)
         }
     }
@@ -265,7 +288,7 @@ class AudraPreferences(private val context: Context) {
     suspend fun saveDiscordRpc(enabled: Boolean, token: String?) {
         context.audraDataStore.edit {
             it[Keys.DISCORD_ENABLED] = enabled
-            if (token != null) it[Keys.DISCORD_TOKEN] = token else it.remove(Keys.DISCORD_TOKEN)
+            if (token != null) it[Keys.DISCORD_TOKEN] = AudraKeystoreCrypto.encrypt(token) else it.remove(Keys.DISCORD_TOKEN)
         }
     }
 
@@ -295,9 +318,9 @@ class AudraPreferences(private val context: Context) {
         refreshToken: String? = null
     ) {
         context.audraDataStore.edit {
-            if (!spDc.isNullOrBlank()) it[Keys.SPOTIFY_SP_DC] = spDc else it.remove(Keys.SPOTIFY_SP_DC)
-            if (!accessToken.isNullOrBlank()) it[Keys.SPOTIFY_ACCESS_TOKEN] = accessToken else it.remove(Keys.SPOTIFY_ACCESS_TOKEN)
-            if (!refreshToken.isNullOrBlank()) it[Keys.SPOTIFY_REFRESH_TOKEN] = refreshToken
+            if (!spDc.isNullOrBlank()) it[Keys.SPOTIFY_SP_DC] = AudraKeystoreCrypto.encrypt(spDc) else it.remove(Keys.SPOTIFY_SP_DC)
+            if (!accessToken.isNullOrBlank()) it[Keys.SPOTIFY_ACCESS_TOKEN] = AudraKeystoreCrypto.encrypt(accessToken) else it.remove(Keys.SPOTIFY_ACCESS_TOKEN)
+            if (!refreshToken.isNullOrBlank()) it[Keys.SPOTIFY_REFRESH_TOKEN] = AudraKeystoreCrypto.encrypt(refreshToken)
             if (!userName.isNullOrBlank()) it[Keys.SPOTIFY_USER_NAME] = userName else it.remove(Keys.SPOTIFY_USER_NAME)
             if (!avatarUrl.isNullOrBlank()) it[Keys.SPOTIFY_AVATAR_URL] = avatarUrl else it.remove(Keys.SPOTIFY_AVATAR_URL)
         }

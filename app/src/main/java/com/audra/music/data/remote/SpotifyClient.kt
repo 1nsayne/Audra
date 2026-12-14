@@ -14,6 +14,7 @@ import com.audra.music.data.model.SpotifyAccountInfo
 import com.audra.music.data.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -318,26 +319,37 @@ class SpotifyClient(
      */
     suspend fun importPublicLink(rawInput: String): SpotifyImportedPlaylist? = withContext(Dispatchers.IO) {
         val cleaned = rawInput.trim()
-        val urlInText = Regex("""https?://\S+""").find(cleaned)?.value ?: cleaned
+        val urlInText = Regex("""https://\S+""").find(cleaned)?.value ?: cleaned
 
-        // Resolve mobile short links (e.g. https://spotify.link/xxxxx or https://spoti.fi/xxxxx)
-        val resolvedUrl = if (urlInText.contains("spotify.link", ignoreCase = true) ||
-            urlInText.contains("spoti.fi", ignoreCase = true)
-        ) {
+        // Strictly validate short-link host (exact HTTPS match) before following any redirect
+        val parsedInput = urlInText.toHttpUrlOrNull()
+        val isAllowedShortLink = parsedInput != null &&
+            parsedInput.scheme == "https" &&
+            parsedInput.host.lowercase() in setOf("spotify.link", "spoti.fi")
+
+        val resolvedUrl = if (isAllowedShortLink) {
             runCatching {
+                val noDowngradeClient = httpClient.newBuilder()
+                    .followSslRedirects(false)
+                    .build()
                 val req = Request.Builder()
-                    .url(urlInText)
+                    .url(parsedInput!!)
                     .header("User-Agent", DESKTOP_UA)
                     .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    resp.request.url.toString()
+                noDowngradeClient.newCall(req).execute().use { resp ->
+                    val finalUrl = resp.request.url
+                    if (finalUrl.scheme == "https" && finalUrl.host.equals("open.spotify.com", ignoreCase = true)) {
+                        finalUrl.toString()
+                    } else {
+                        ""
+                    }
                 }
-            }.getOrDefault(urlInText)
+            }.getOrDefault("")
         } else {
             urlInText
         }
 
-        val match = Regex("""(?:open\.spotify\.com/(?:intl-[a-z-]+/)?|spotify:)(playlist|album)[/:]([a-zA-Z0-9]+)""")
+        val match = Regex("""(?:https://open\.spotify\.com/(?:intl-[a-z-]+/)?|spotify:)(playlist|album)[/:]([a-zA-Z0-9]{15,30})""")
             .find(resolvedUrl)
         val type = match?.groupValues?.getOrNull(1) ?: "playlist"
         val id = match?.groupValues?.getOrNull(2)

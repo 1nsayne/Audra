@@ -131,7 +131,7 @@ class DiscordRemoteAuthClient(
                                 val fp = json.optString("fingerprint")
                                 if (fp.isNotBlank()) {
                                     val url = "https://discord.com/ra/$fp"
-                                    Log.d(TAG, "Remote Auth URL ready: $url")
+                                    Log.d(TAG, "Remote Auth URL ready")
                                     _state.value = DiscordRemoteAuthState(
                                         active = true,
                                         authUrl = url,
@@ -215,7 +215,7 @@ class DiscordRemoteAuthClient(
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    Log.w(TAG, "remote-auth/login HTTP ${resp.code}: $raw")
+                    Log.w(TAG, "remote-auth/login failed with HTTP ${resp.code}")
                     fail("Discord rejected login ticket (HTTP ${resp.code})", onError)
                     return
                 }

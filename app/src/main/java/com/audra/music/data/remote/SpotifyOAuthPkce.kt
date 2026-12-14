@@ -80,7 +80,9 @@ class SpotifyOAuthPkce(
             val code = uri.getQueryParameter("code")
                 ?: return@withContext Result.failure(IllegalStateException("Missing Spotify authorization code"))
             val state = uri.getQueryParameter("state")
-            if (pendingState != null && state != pendingState) {
+            val expectedState = pendingState
+                ?: return@withContext Result.failure(IllegalStateException("PKCE session expired — please tap Sign In again"))
+            if (state.isNullOrBlank() || state != expectedState) {
                 return@withContext Result.failure(IllegalStateException("Spotify state mismatch — please try again"))
             }
             val verifier = pendingVerifier
@@ -110,7 +112,7 @@ class SpotifyOAuthPkce(
                 httpClient.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        Log.w(TAG, "Token exchange HTTP ${resp.code}: $raw")
+                        Log.w(TAG, "Token exchange failed with HTTP ${resp.code}")
                         val desc = runCatching {
                             JSONObject(raw).optString("error_description").ifBlank {
                                 JSONObject(raw).optString("error")

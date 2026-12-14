@@ -11,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -23,6 +24,7 @@ import com.audra.music.MainActivity
 import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.remote.AudraNewPipeDownloader
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -63,10 +65,22 @@ class AudraPlaybackService : MediaSessionService() {
             .build()
 
         val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            .build()
+
+        // Fast-start LoadControl (450ms initial playback threshold vs ExoPlayer's 2500ms default)
+        // with a generous 60s forward RAM buffer for uninterrupted playback on unstable networks.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000,
+                60_000,
+                450,
+                1_000
+            )
             .build()
 
         val httpFactory = OkHttpDataSource.Factory(okHttpClient)
@@ -74,6 +88,7 @@ class AudraPlaybackService : MediaSessionService() {
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
 
         player = ExoPlayer.Builder(this, renderersFactory)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -129,6 +144,27 @@ class AudraPlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityIntent)
+            .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo
+                ): MediaSession.ConnectionResult {
+                    // Full control for Audra's own UI process
+                    if (controller.packageName == packageName) {
+                        return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+                    }
+                    // External controllers (SystemUI, Bluetooth, WearOS, third-party) get safe transport controls only
+                    val restrictedPlayerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                        .buildUpon()
+                        .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                        .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                        .remove(Player.COMMAND_SET_PLAYLIST_METADATA)
+                        .build()
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailablePlayerCommands(restrictedPlayerCommands)
+                        .build()
+                }
+            })
             .build()
     }
 
