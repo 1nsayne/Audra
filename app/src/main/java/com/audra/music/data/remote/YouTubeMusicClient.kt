@@ -56,9 +56,14 @@ class YouTubeMusicClient(
     companion object {
         private const val TAG = "AudraYTMusic"
         private const val STREAM_CACHE_TTL_MS = 45L * 60L * 1000L
-        private const val IOS_CLIENT_VERSION = "20.10.4"
-        private const val IOS_USER_AGENT =
-            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+        private const val VISITOR_DATA_TTL_MS = 30L * 60L * 1000L
+        private const val VISIONOS_CLIENT_NAME = "VISIONOS"
+        private const val VISIONOS_CLIENT_VERSION = "1.04"
+        private const val VISIONOS_DEVICE_MODEL = "RealityDevice17,1"
+        private const val VISIONOS_OS_VERSION = "26.6.0.23O770"
+        private const val VISIONOS_USER_AGENT =
+            "com.google.ios.youtube/1.04 (RealityDevice17,1; U; CPU OS 26_6_0 like Mac OS X; en_US)"
+        private const val TOKEN_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
         private val newPipeInitialized = AtomicBoolean(false)
     }
 
@@ -68,6 +73,11 @@ class YouTubeMusicClient(
     )
 
     private val streamCache = ConcurrentHashMap<String, CachedStreamEntry>()
+    private val visitorDataLock = Any()
+    @Volatile
+    private var cachedVisionOsVisitorData: String? = null
+    @Volatile
+    private var cachedVisionOsVisitorAtMs: Long = 0L
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     @Volatile
@@ -1224,26 +1234,38 @@ class YouTubeMusicClient(
     }
 
     /**
+     * Pre-warms the cached VISIONOS visitorData token at app launch so the very first
+     * track tap resolves in a single ~240ms round-trip.
+     */
+    suspend fun warmStreamSession() = withContext(Dispatchers.IO) {
+        getOrFetchVisionOsVisitorData(forceRefresh = false)
+    }
+
+    /**
      * Ultra-fast audio stream resolver:
      * 1) Instant 0ms in-memory TTL cache hit
-     * 2) Direct InnerTube IOS `/youtubei/v1/player` (~150ms, no HTML/JS parsing)
-     * 3) Automatic NewPipeExtractor fallback for age-gated or special videos
+     * 2) Direct InnerTube VISIONOS `/youtubei/v1/player` (~240ms, full HTTP 200 + 206 seekable)
+     * 3) Automatic NewPipeExtractor fallback for age-gated or retry cases
      */
     suspend fun resolveAudioStream(
         videoId: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        skipFastPath: Boolean = false
     ): ResolvedAudioStream? = withContext(Dispatchers.IO) {
         if (!forceRefresh) {
             getCachedAudioStream(videoId)?.let { return@withContext it }
         } else {
             streamCache.remove(videoId)
+            cachedVisionOsVisitorData = null
         }
 
-        // Fast path: direct InnerTube iOS player API (~140–250ms!)
-        val fastResolved = resolveDirectIosPlayer(videoId)
-        if (fastResolved != null) {
-            streamCache[videoId] = CachedStreamEntry(fastResolved, System.currentTimeMillis())
-            return@withContext fastResolved
+        // Fast path: direct InnerTube VISIONOS player API (~240–300ms, full HTTP 200 stream!)
+        if (!skipFastPath) {
+            val fastResolved = resolveDirectVisionOsPlayer(videoId)
+            if (fastResolved != null) {
+                streamCache[videoId] = CachedStreamEntry(fastResolved, System.currentTimeMillis())
+                return@withContext fastResolved
+            }
         }
 
         // Fallback: NewPipeExtractor v0.27.1 (handles signature deciphering & edge cases)
@@ -1319,36 +1341,92 @@ class YouTubeMusicClient(
         fallbackResolved
     }
 
-    private fun resolveDirectIosPlayer(videoId: String): ResolvedAudioStream? {
+    private fun randomInnerTubeToken(length: Int): String {
+        val rnd = java.security.SecureRandom()
+        val sb = StringBuilder(length)
+        repeat(length) {
+            sb.append(TOKEN_CHARS[rnd.nextInt(TOKEN_CHARS.length)])
+        }
+        return sb.toString()
+    }
+
+    private fun visionOsClientJson(visitorData: String?): JSONObject {
+        return JSONObject().apply {
+            put("clientName", VISIONOS_CLIENT_NAME)
+            put("clientVersion", VISIONOS_CLIENT_VERSION)
+            put("clientScreen", "WATCH")
+            put("platform", "MOBILE")
+            put("deviceMake", "Apple")
+            put("deviceModel", VISIONOS_DEVICE_MODEL)
+            put("osName", "visionOS")
+            put("osVersion", VISIONOS_OS_VERSION)
+            put("hl", "en")
+            put("gl", countryCode.uppercase().ifBlank { "US" })
+            put("utcOffsetMinutes", 0)
+            if (!visitorData.isNullOrBlank()) {
+                put("visitorData", visitorData)
+            }
+        }
+    }
+
+    private fun getOrFetchVisionOsVisitorData(forceRefresh: Boolean): String? {
+        val now = System.currentTimeMillis()
+        val existing = cachedVisionOsVisitorData
+        if (!forceRefresh && !existing.isNullOrBlank() && (now - cachedVisionOsVisitorAtMs) < VISITOR_DATA_TTL_MS) {
+            return existing
+        }
+        synchronized(visitorDataLock) {
+            val current = cachedVisionOsVisitorData
+            val nowLocked = System.currentTimeMillis()
+            if (!forceRefresh && !current.isNullOrBlank() && (nowLocked - cachedVisionOsVisitorAtMs) < VISITOR_DATA_TTL_MS) {
+                return current
+            }
+            return runCatching {
+                val payload = JSONObject().put(
+                    "context",
+                    JSONObject().put("client", visionOsClientJson(visitorData = null))
+                )
+                val req = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false")
+                    .header("User-Agent", VISIONOS_USER_AGENT)
+                    .header("X-Goog-Api-Format-Version", "2")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use null
+                    val vd = JSONObject(body)
+                        .optJSONObject("responseContext")
+                        ?.optString("visitorData")
+                        ?.takeIf { it.isNotBlank() }
+                    if (vd != null) {
+                        cachedVisionOsVisitorData = vd
+                        cachedVisionOsVisitorAtMs = System.currentTimeMillis()
+                    }
+                    vd
+                }
+            }.getOrNull()
+        }
+    }
+
+    private fun resolveDirectVisionOsPlayer(videoId: String): ResolvedAudioStream? {
         return runCatching {
             val t0 = System.currentTimeMillis()
+            val visitorData = getOrFetchVisionOsVisitorData(forceRefresh = false)
             val payload = JSONObject().apply {
                 put("videoId", videoId)
+                put("cpn", randomInnerTubeToken(16))
                 put("contentCheckOk", true)
                 put("racyCheckOk", true)
-                put(
-                    "context",
-                    JSONObject().put(
-                        "client",
-                        JSONObject().apply {
-                            put("clientName", "IOS")
-                            put("clientVersion", IOS_CLIENT_VERSION)
-                            put("deviceMake", "Apple")
-                            put("deviceModel", "iPhone16,2")
-                            put("osName", "iPhone")
-                            put("osVersion", "18.3.2.22D82")
-                            put("hl", "en")
-                            put("gl", countryCode.uppercase().ifBlank { "US" })
-                        }
-                    )
-                )
+                put("context", JSONObject().put("client", visionOsClientJson(visitorData)))
             }
 
+            val tParam = randomInnerTubeToken(12)
             val req = Request.Builder()
-                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                .header("User-Agent", IOS_USER_AGENT)
-                .header("X-YouTube-Client-Name", "5")
-                .header("X-YouTube-Client-Version", IOS_CLIENT_VERSION)
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false&t=$tParam&id=$videoId")
+                .header("User-Agent", VISIONOS_USER_AGENT)
+                .header("X-Goog-Api-Format-Version", "2")
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
 
@@ -1401,7 +1479,7 @@ class YouTubeMusicClient(
                     val ext = if (isOpus) "webm" else "m4a"
                     val kbps = (bestBitrate / 1000).coerceAtLeast(96)
                     val elapsed = System.currentTimeMillis() - t0
-                    Log.i(TAG, "Fast-resolved $videoId in ${elapsed}ms -> $codec ${kbps}kbps ($bestMime)")
+                    Log.i(TAG, "Fast-resolved $videoId via VISIONOS in ${elapsed}ms -> $codec ${kbps}kbps ($bestMime)")
                     return@use ResolvedAudioStream(
                         streamUrl = bestUrl,
                         mimeType = bestMime,

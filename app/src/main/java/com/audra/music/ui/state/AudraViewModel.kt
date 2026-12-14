@@ -306,6 +306,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         observeListeningHistory()
         observeIntegrations()
         startPositionTicker()
+        viewModelScope.launch { ytMusicClient.warmStreamSession() }
         AudraEngineBridge.onSkipNextRequest = { viewModelScope.launch { skipNext() } }
         AudraEngineBridge.onSkipPreviousRequest = { viewModelScope.launch { skipPrevious() } }
     }
@@ -2211,7 +2212,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                val stream = ytMusicClient.resolveAudioStream(videoId, forceRefresh = forceFreshStream)
+                val stream = ytMusicClient.resolveAudioStream(
+                    videoId = videoId,
+                    forceRefresh = forceFreshStream,
+                    skipFastPath = forceFreshStream
+                )
                 resolveSlowJob?.cancel()
                 _uiState.update { it.copy(isResolvingStream = false) }
                 if (stream == null) {
