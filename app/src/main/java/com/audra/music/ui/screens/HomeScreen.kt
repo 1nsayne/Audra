@@ -24,15 +24,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,28 +49,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.audra.music.R
+import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
-import com.audra.music.ui.components.QualityBadge
-import com.audra.music.ui.components.SourcePill
-import com.audra.music.ui.components.TrackRow
 import com.audra.music.ui.state.AudraUiState
-import com.audra.music.ui.theme.AudraAccentYtRed
 import com.audra.music.ui.theme.AudraGlassBorder
-import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
-import java.util.Calendar
+
+private enum class HomeFilterChip(val label: String) {
+    ALL("All"),
+    MUSIC("Music"),
+    PLAYLISTS("Playlists"),
+    LOCAL("Local")
+}
+
+private val HomeMoodChips = listOf("Relax", "Energize", "Focus", "Workout", "Late Night")
+private val HomeTileSurface = Color(0xFF1F2024)
+private val HomeChipSurface = Color(0xFF1C1D21)
+private val HomeSubtleGray = Color(0xFF9A9AA2)
 
 @Composable
 fun HomeScreen(
     uiState: AudraUiState,
     bottomContentPadding: Dp,
     onPlayTrack: (Track) -> Unit,
+    onPlayTrackWithQueue: (Track, List<Track>, String) -> Unit = { t, _, _ -> onPlayTrack(t) },
     onOpenCollection: (MusicCollection) -> Unit,
     onPlayCollection: (MusicCollection, Boolean) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -73,65 +87,73 @@ fun HomeScreen(
     onRequestAudioPermission: () -> Unit,
     onSignInYouTube: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenSearch: () -> Unit = {}
+    onOpenSearch: () -> Unit = {},
+    onSelectMood: (String) -> Unit = {}
 ) {
-    val featuredCollection = uiState.collections.firstOrNull()
-    val jumpBackItems = uiState.collections.take(6)
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Good Morning"
-            in 12..16 -> "Good Afternoon"
-            in 17..21 -> "Good Evening"
-            else -> "Late Night"
+    var selectedChip by remember { mutableStateOf(HomeFilterChip.ALL) }
+
+    val filteredCollections = remember(uiState.collections, selectedChip) {
+        when (selectedChip) {
+            HomeFilterChip.LOCAL -> uiState.collections.filter { it.source == AudioSource.LOCAL }
+            else -> uiState.collections
         }
     }
-    val quickPicks = remember(uiState.history, uiState.exploreTracks, uiState.tracks) {
-        (uiState.exploreTracks + uiState.tracks)
-            .filter { !it.mediaUri.isNullOrBlank() || !it.youtubeVideoId.isNullOrBlank() }
+
+    val spotifyGridItems = remember(filteredCollections) { filteredCollections.take(8) }
+
+    val quickPicks = remember(uiState.exploreTracks, uiState.tracks, selectedChip) {
+        val pool = when (selectedChip) {
+            HomeFilterChip.LOCAL -> uiState.tracks.filter { it.source == AudioSource.LOCAL }
+            else -> (uiState.exploreTracks + uiState.tracks)
+        }
+        pool.filter { !it.mediaUri.isNullOrBlank() || !it.youtubeVideoId.isNullOrBlank() }
             .distinctBy { it.id }
-            .ifEmpty { uiState.tracks }
-            .take(8)
+            .take(16)
     }
+
+    val listenAgainTracks = remember(uiState.history, selectedChip) {
+        when (selectedChip) {
+            HomeFilterChip.LOCAL -> uiState.history.filter { it.source == AudioSource.LOCAL }
+            else -> uiState.history
+        }.take(12)
+    }
+
+    val accountNameUpper = uiState.settings.ytAccount?.name?.uppercase()
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // Brand Header
+        // 1. Clean Top Header: Brand Logo + Wordmark on left | Borderless Search + Compact Profile Avatar on right
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 18.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.audra_logo),
                     contentDescription = "Audra",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .border(0.8.dp, AudraGlassBorder, RoundedCornerShape(11.dp))
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(9.dp))
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Audra",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = AudraTextPrimary
-                    )
-                    Text(
-                        text = uiState.settings.ytAccount?.let { "$greeting, ${it.name}" } ?: "$greeting • Listen Now",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AudraTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Audra",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 23.sp,
+                        letterSpacing = (-0.5).sp
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
 
                 val signedInAccount = uiState.settings.ytAccount.takeIf { uiState.settings.ytMusicSignedIn }
                 val avatarUrl = signedInAccount?.avatarUrl
@@ -146,7 +168,7 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
-                        tint = AudraTextPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -179,14 +201,14 @@ fun HomeScreen(
                             Text(
                                 text = signedInAccount.name.take(1).uppercase(),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = AudraTextPrimary
+                                color = Color.White
                             )
                         }
                         else -> {
                             Icon(
                                 imageVector = Icons.Rounded.Person,
                                 contentDescription = "Settings & Profile",
-                                tint = AudraTextPrimary,
+                                tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -195,153 +217,189 @@ fun HomeScreen(
             }
         }
 
-        // Sign in with Google card when no YouTube Music account is connected
-        if (!uiState.settings.ytMusicSignedIn) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFF1A1D2B),
-                                    Color(0xFF221628),
-                                    Color(0xFF171A24)
-                                )
-                            )
-                        )
-                        .border(0.85.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = null,
-                                tint = AudraTextPrimary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "No Connected Account",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = AudraTextPrimary
-                            )
-                            Text(
-                                text = "Sign in with Google to sync your YouTube Music playlists, Liked Songs & recommendations.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AudraTextSecondary
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+        // 2. Spotify + YouTube Music Filter & Mood Pill Strip
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(HomeFilterChip.entries) { chip ->
+                    val selected = chip == selectedChip
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(Color.White)
-                            .clickable(onClick = onSignInYouTube)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF4285F4))
-                        ) {
-                            Text(
-                                text = "G",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.White
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) Color.White else HomeChipSurface)
+                            .border(
+                                width = if (selected) 0.dp else 0.6.dp,
+                                color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.08f),
+                                shape = CircleShape
                             )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
+                            .clickable { selectedChip = chip }
+                            .padding(horizontal = 15.dp)
+                    ) {
                         Text(
-                            text = "Sign in with Google",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFF111318)
+                            text = chip.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp
+                            ),
+                            color = if (selected) Color.Black else Color.White
+                        )
+                    }
+                }
+                items(HomeMoodChips) { mood ->
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(HomeChipSurface)
+                            .border(0.6.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                            .clickable { onSelectMood(mood) }
+                            .padding(horizontal = 15.dp)
+                    ) {
+                        Text(
+                            text = mood,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp
+                            ),
+                            color = Color.White
                         )
                     }
                 }
             }
         }
 
-        // Jump Back In — 2x3 Glass Quick Grid
+        // 3. Compact Account / Local Music Setup Prompts (only shown when needed)
+        if (!uiState.settings.ytMusicSignedIn) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(horizontal = 18.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF1A1D28), Color(0xFF211726))
+                            )
+                        )
+                        .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                        .clickable(onClick = onSignInYouTube)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountCircle,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Connect YouTube Music",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Sync playlists, Liked Songs & picks",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HomeSubtleGray,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .padding(horizontal = 13.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Sign in",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.Black
+                        )
+                    }
+                }
+            }
+        }
+
         if (!uiState.hasAudioPermission) {
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 18.dp)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(AudraSurfaceElevated.copy(alpha = 0.92f))
-                        .border(0.85.dp, Color(0xFF47D7FF).copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(HomeTileSurface)
                         .clickable(onClick = onRequestAudioPermission)
-                        .padding(14.dp)
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Connect Your Local Music",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AudraTextPrimary
+                            text = "Allow local music access",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Grant audio access to scan and play songs stored on your phone with Media3.",
+                            text = "Play FLAC, WAV & MP3 stored on your phone",
                             style = MaterialTheme.typography.bodySmall,
-                            color = AudraTextSecondary
+                            color = HomeSubtleGray
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Allow",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFF47D7FF)
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF1DB954)
                     )
                 }
             }
         }
 
-        if (jumpBackItems.isNotEmpty()) {
+        // 4. Spotify-Style Compact 2-Column Shortcut Grid (sits right at top under filter pills!)
+        if (spotifyGridItems.isNotEmpty() && selectedChip != HomeFilterChip.MUSIC) {
             item {
-                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    Text(
-                        text = "Jump Back In",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = AudraTextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        jumpBackItems.chunked(2).forEach { pair ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                pair.forEach { col ->
-                                    QuickGridTile(
-                                        collection = col,
-                                        onClick = { onOpenCollection(col) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                ) {
+                    spotifyGridItems.chunked(2).forEach { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            pair.forEach { col ->
+                                SpotifyShortcutTile(
+                                    collection = col,
+                                    isActive = col.trackIds.contains(uiState.currentTrack.id) && uiState.hasActiveTrack,
+                                    isPlaying = uiState.isPlaying,
+                                    onClick = { onOpenCollection(col) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -349,41 +407,48 @@ fun HomeScreen(
             }
         }
 
-        // Recently Played (real persistent listening history!)
-        if (uiState.history.isNotEmpty()) {
+        // 5. YouTube Music-Style "Listen again" Carousel (from real listening history)
+        if (listenAgainTracks.isNotEmpty() && selectedChip != HomeFilterChip.PLAYLISTS) {
             item {
                 Column {
-                    SectionHeader(
-                        title = "Recently Played",
-                        subtitle = "Pick up right where you left off",
-                        modifier = Modifier.padding(horizontal = 20.dp)
+                    YtMusicSectionHeader(
+                        eyebrow = accountNameUpper ?: "RECENTLY PLAYED",
+                        title = "Listen again",
+                        actionLabel = "Play all",
+                        onActionClick = {
+                            onPlayTrackWithQueue(listenAgainTracks.first(), listenAgainTracks, "Listen again")
+                        },
+                        modifier = Modifier.padding(horizontal = 18.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(uiState.history.take(12), key = { "hist_${it.id}" }) { track ->
-                            val isActive = uiState.currentTrack.id == track.id
+                        items(listenAgainTracks, key = { "la_${it.id}" }) { track ->
+                            val isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack
                             Column(
                                 modifier = Modifier
-                                    .width(124.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onPlayTrack(track) }
+                                    .width(116.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onPlayTrackWithQueue(track, listenAgainTracks, "Listen again")
+                                    }
                             ) {
-                                Box(modifier = Modifier.size(124.dp)) {
+                                Box(modifier = Modifier.size(116.dp)) {
                                     AudraArtwork(
                                         spec = track.artwork,
-                                        modifier = Modifier.size(124.dp),
-                                        cornerRadius = 15.dp
+                                        modifier = Modifier.size(116.dp),
+                                        cornerRadius = 10.dp,
+                                        showGlassRim = false
                                     )
                                     if (isActive) {
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .matchParentSize()
-                                                .clip(RoundedCornerShape(15.dp))
-                                                .background(Color.Black.copy(alpha = 0.42f))
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color.Black.copy(alpha = 0.45f))
                                         ) {
                                             AnimatedEqualizerBars(
                                                 isPlaying = uiState.isPlaying,
@@ -396,15 +461,18 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.height(7.dp))
                                 Text(
                                     text = track.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (isActive) track.artwork.accentColor else AudraTextPrimary,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = if (isActive) track.artwork.accentColor else Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = track.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AudraTextSecondary,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                    color = HomeSubtleGray,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -415,79 +483,69 @@ fun HomeScreen(
             }
         }
 
-        // Apple Music-Style Featured Hi-Res Spotlight Hero Card
-        val featuredSample = featuredCollection?.trackIds?.firstOrNull()?.let { id ->
-            uiState.tracks.find { it.id == id }
-        } ?: uiState.tracks.firstOrNull() ?: uiState.exploreTracks.firstOrNull()
-        if (featuredCollection != null && featuredSample != null) {
+        // 6. YouTube Music Signature "Quick picks" — Horizontally Swipeable 4-Song Columns!
+        if (quickPicks.isNotEmpty() && selectedChip != HomeFilterChip.PLAYLISTS) {
             item {
-                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    Text(
-                        text = "Hi-Res Spotlight",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = AudraTextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    FeaturedHeroCard(
-                        collection = featuredCollection,
-                        sampleTrack = featuredSample,
-                        onOpen = { onOpenCollection(featuredCollection) },
-                        onPlay = { onPlayCollection(featuredCollection, false) },
-                        onShuffle = { onPlayCollection(featuredCollection, true) }
-                    )
-                }
-            }
-        }
-
-        // Studio Masters & Albums Carousel
-        if (uiState.collections.isNotEmpty()) {
-            item {
+                val pages = remember(quickPicks) { quickPicks.chunked(4) }
                 Column {
-                    SectionHeader(
-                        title = "Albums & Playlists",
-                        subtitle = "Local Library + YouTube Music & Spotify",
-                        modifier = Modifier.padding(horizontal = 20.dp)
+                    YtMusicSectionHeader(
+                        eyebrow = "START RADIO FROM A SONG",
+                        title = "Quick picks",
+                        actionLabel = "Play all",
+                        onActionClick = {
+                            onPlayTrackWithQueue(quickPicks.first(), quickPicks, "Quick picks")
+                        },
+                        modifier = Modifier.padding(horizontal = 18.dp)
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(uiState.collections, key = { it.id }) { collection ->
-                            CollectionSquareCard(
-                                collection = collection,
-                                onClick = { onOpenCollection(collection) }
-                            )
+                        items(pages) { pageTracks ->
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.width(314.dp)
+                            ) {
+                                pageTracks.forEach { track ->
+                                    QuickPickCompactRow(
+                                        track = track,
+                                        isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
+                                        isPlaying = uiState.isPlaying,
+                                        onPlay = {
+                                            onPlayTrackWithQueue(track, quickPicks, "Quick picks")
+                                        },
+                                        onMore = { onAddToQueueNext(track) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Quick Picks Track List
-        item {
-            Column {
-                SectionHeader(
-                    title = "Quick Picks",
-                    subtitle = if (uiState.settings.ytMusicSignedIn) "Personalized from your library & YouTube Music"
-                    else "Ready for hi-res playback",
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    quickPicks.forEach { track ->
-                        TrackRow(
-                            track = track,
-                            isActive = uiState.currentTrack.id == track.id,
-                            isPlaying = uiState.isPlaying,
-                            showQualityBadge = uiState.settings.showBitrateBadges,
-                            onClick = { onPlayTrack(track) },
-                            onFavoriteClick = { onToggleFavorite(track.id) },
-                            onMoreClick = { onAddToQueueNext(track) }
-                        )
+        // 7. Spotify-Style Editorial "Your playlists & albums" Large Square Carousel
+        if (filteredCollections.isNotEmpty() && selectedChip != HomeFilterChip.MUSIC) {
+            item {
+                Column {
+                    YtMusicSectionHeader(
+                        eyebrow = "JUMP BACK INTO",
+                        title = "Your playlists & albums",
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(filteredCollections, key = { "ed_${it.id}" }) { collection ->
+                            SpotifyEditorialCard(
+                                collection = collection,
+                                onOpen = { onOpenCollection(collection) },
+                                onQuickPlay = { onPlayCollection(collection, false) }
+                            )
+                        }
                     }
                 }
             }
@@ -496,162 +554,233 @@ fun HomeScreen(
 }
 
 @Composable
-private fun QuickGridTile(
+private fun YtMusicSectionHeader(
+    eyebrow: String? = null,
+    title: String,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (!eyebrow.isNullOrBlank()) {
+                Text(
+                    text = eyebrow,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = HomeSubtleGray
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 21.sp,
+                    letterSpacing = (-0.3).sp
+                ),
+                color = Color.White
+            )
+        }
+        if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotifyShortcutTile(
     collection: MusicCollection,
+    isActive: Boolean,
+    isPlaying: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .height(58.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(AudraSurfaceElevated.copy(alpha = 0.86f))
-            .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(13.dp))
+            .height(54.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(HomeTileSurface)
             .clickable(onClick = onClick)
     ) {
         AudraArtwork(
             spec = collection.artwork,
-            modifier = Modifier.size(58.dp),
-            cornerRadius = 12.dp,
+            modifier = Modifier.size(54.dp),
+            cornerRadius = 0.dp,
             showGlassRim = false
         )
         Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = collection.title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = AudraTextPrimary,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                lineHeight = 16.sp
+            ),
+            color = if (isActive) Color(0xFF1DB954) else Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(end = 10.dp)
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
         )
+        if (isActive) {
+            AnimatedEqualizerBars(
+                isPlaying = isPlaying,
+                color = Color(0xFF1DB954),
+                maxHeight = 14.dp,
+                modifier = Modifier.padding(end = 10.dp)
+            )
+        }
     }
 }
 
 @Composable
-private fun FeaturedHeroCard(
-    collection: MusicCollection,
-    sampleTrack: Track,
-    onOpen: () -> Unit,
+private fun QuickPickCompactRow(
+    track: Track,
+    isActive: Boolean,
+    isPlaying: Boolean,
     onPlay: () -> Unit,
-    onShuffle: () -> Unit
+    onMore: () -> Unit
 ) {
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        collection.artwork.primaryColor.copy(alpha = 0.48f),
-                        collection.artwork.secondaryColor.copy(alpha = 0.72f),
-                        Color(0xFF10121B)
-                    )
-                )
-            )
-            .border(0.85.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(24.dp))
-            .clickable(onClick = onOpen)
-            .padding(18.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onPlay)
+            .padding(vertical = 5.dp)
     ) {
-        Column {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                SourcePill(source = collection.source, extraText = "24-BIT MASTER")
-                QualityBadge(format = sampleTrack.format, compact = true)
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AudraArtwork(
-                    spec = collection.artwork,
-                    modifier = Modifier.size(106.dp),
-                    cornerRadius = 18.dp
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = collection.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = collection.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = collection.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+        Box(modifier = Modifier.size(50.dp)) {
+            AudraArtwork(
+                spec = track.artwork,
+                modifier = Modifier.size(50.dp),
+                cornerRadius = 8.dp,
+                showGlassRim = false
+            )
+            if (isActive) {
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White)
-                        .clickable(onClick = onPlay)
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.5f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Play",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.Black
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                        .clickable(onClick = onShuffle)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Shuffle",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
-                    )
+                    AnimatedEqualizerBars(isPlaying = isPlaying, color = Color.White, maxHeight = 16.dp)
                 }
             }
         }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = if (isActive) track.artwork.accentColor else Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = HomeSubtleGray,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = onMore,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "More",
+                tint = HomeSubtleGray,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpotifyEditorialCard(
+    collection: MusicCollection,
+    onOpen: () -> Unit,
+    onQuickPlay: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(154.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpen)
+    ) {
+        Box(modifier = Modifier.size(154.dp)) {
+            AudraArtwork(
+                spec = collection.artwork,
+                modifier = Modifier.size(154.dp),
+                cornerRadius = 10.dp,
+                showGlassRim = false
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .clickable(onClick = onQuickPlay)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play ${collection.title}",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = collection.title,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = collection.subtitle,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+            color = HomeSubtleGray,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -664,15 +793,16 @@ fun CollectionSquareCard(
     Column(
         modifier = modifier
             .width(152.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
     ) {
         AudraArtwork(
             spec = collection.artwork,
             modifier = Modifier.size(152.dp),
-            cornerRadius = 16.dp
+            cornerRadius = 12.dp,
+            showGlassRim = false
         )
-        Spacer(modifier = Modifier.height(9.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = collection.title,
             style = MaterialTheme.typography.titleMedium,

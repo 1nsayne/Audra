@@ -387,6 +387,9 @@ fun AudraApp(
                             uiState = uiState,
                             bottomContentPadding = bottomListInset,
                             onPlayTrack = { track -> viewModel.playTrack(track) },
+                            onPlayTrackWithQueue = { track, queue, label ->
+                                viewModel.playTrack(track, queue, sourceLabel = label)
+                            },
                             onOpenCollection = openCollectionAction,
                             onPlayCollection = { col, shuffle -> viewModel.playCollection(col, shuffle) },
                             onToggleFavorite = viewModel::toggleFavorite,
@@ -394,7 +397,11 @@ fun AudraApp(
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
                             onSignInYouTube = { showYouTubeLogin = true },
                             onOpenSettings = { showSettings = true },
-                            onOpenSearch = { showSearch = true }
+                            onOpenSearch = { showSearch = true },
+                            onSelectMood = { mood ->
+                                viewModel.setSearchQuery(mood)
+                                showSearch = true
+                            }
                         )
 
                         AudraTab.EXPLORE -> ExploreScreen(

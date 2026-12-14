@@ -36,7 +36,7 @@ object SampleCatalog {
         albumId = "",
         durationSec = 0,
         source = AudioSource.LOCAL,
-        format = AudioFormatInfo("PCM", 16, 48000, 0, QualityTier.STANDARD_STREAM, false),
+        format = AudioFormatInfo("PCM", 16, 48000, 0, QualityTier.STANDARD, false),
         artwork = ArtworkSpec(
             primaryColor = Color(0xFF47D7FF),
             secondaryColor = Color(0xFF141824),
