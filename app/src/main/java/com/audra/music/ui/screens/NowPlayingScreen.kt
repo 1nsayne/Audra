@@ -76,15 +76,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.AudioSource
+import com.audra.music.data.model.PlayerVisualStyle
 import com.audra.music.data.model.RepeatMode
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.QualityBadge
 import com.audra.music.ui.components.SourcePill
+import com.audra.music.ui.components.SpinningCdDiscPlayer
+import com.audra.music.ui.components.VinylTurntablePlayer
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraAccentRose
 import com.audra.music.ui.theme.LocalAudraLayout
+import com.audra.music.ui.theme.LocalAudraPalette
 
 @Composable
 fun NowPlayingScreen(
@@ -108,10 +112,11 @@ fun NowPlayingScreen(
 ) {
     val track = uiState.currentTrack
     val layout = LocalAudraLayout.current
+    val themePalette = LocalAudraPalette.current
     val isTightVertical = layout.isShortHeight || layout.useTwoPanePlayer
 
     val bgPrimary by animateColorAsState(
-        targetValue = track.artwork.primaryColor,
+        targetValue = uiState.settings.appAccentStyle.swatchColor ?: track.artwork.primaryColor,
         animationSpec = tween(700),
         label = "npBgPrimary"
     )
@@ -121,7 +126,7 @@ fun NowPlayingScreen(
         label = "npBgSecondary"
     )
     val artworkScale by animateFloatAsState(
-        targetValue = if (uiState.isPlaying) 1.0f else 0.92f,
+        targetValue = if (uiState.isPlaying || uiState.settings.playerVisualStyle == PlayerVisualStyle.VINYL) 1.0f else 0.92f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
         label = "artScale"
     )
@@ -144,14 +149,24 @@ fun NowPlayingScreen(
                                 )
                             )
                         )
+                } else if (!uiState.settings.nowPlayingAmbientGlow) {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                themePalette.elevatedBg,
+                                themePalette.baseBg,
+                                themePalette.baseBg
+                            )
+                        )
+                    )
                 } else {
                     Modifier.background(
                         Brush.verticalGradient(
                             colors = listOf(
                                 bgSecondary.copy(alpha = 0.92f),
                                 bgPrimary.copy(alpha = 0.42f),
-                                Color(0xFF0A0B12),
-                                Color(0xFF06070B)
+                                themePalette.surfaceBg,
+                                themePalette.baseBg
                             )
                         )
                     )
@@ -372,37 +387,79 @@ private fun NowPlayingCenterStage(
                     .fillMaxSize()
                     .padding(horizontal = horizontalArtPadding, vertical = 8.dp)
             ) {
-                // Constrain square artwork to the smaller of width & height so small/short screens never clip!
+                // Constrain square visualizer to the smaller of width & height so small/short screens never clip!
                 val squareSide = minOf(maxWidth, maxHeight).coerceIn(112.dp, 400.dp)
-                AudraArtwork(
-                    spec = track.artwork,
-                    cornerRadius = if (squareSide < 180.dp) 18.dp else 26.dp,
-                    modifier = Modifier
-                        .size(squareSide)
-                        .pointerInput(track.id) {
-                            detectHorizontalDragGestures(
-                                onDragStart = { artDragX = 0f },
-                                onHorizontalDrag = { _, dragAmount -> artDragX += dragAmount },
-                                onDragEnd = {
-                                    if (artDragX < -90f) onNext()
-                                    else if (artDragX > 90f) onPrevious()
-                                    artDragX = 0f
-                                },
-                                onDragCancel = { artDragX = 0f }
-                            )
-                        }
-                        .graphicsLayer {
-                            scaleX = artworkScale
-                            scaleY = artworkScale
-                            translationX = artOffsetX * 0.55f
-                        }
-                        .shadow(
-                            elevation = if (uiState.isPlaying) 32.dp else 14.dp,
-                            shape = RoundedCornerShape(if (squareSide < 180.dp) 18.dp else 26.dp),
-                            ambientColor = bgPrimary.copy(alpha = 0.7f),
-                            spotColor = bgPrimary.copy(alpha = 0.8f)
+                val swipeMod = Modifier
+                    .size(squareSide)
+                    .pointerInput(track.id) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { artDragX = 0f },
+                            onHorizontalDrag = { _, dragAmount -> artDragX += dragAmount },
+                            onDragEnd = {
+                                if (artDragX < -90f) onNext()
+                                else if (artDragX > 90f) onPrevious()
+                                artDragX = 0f
+                            },
+                            onDragCancel = { artDragX = 0f }
                         )
-                )
+                    }
+                    .graphicsLayer {
+                        scaleX = artworkScale
+                        scaleY = artworkScale
+                        translationX = artOffsetX * 0.55f
+                    }
+
+                when (uiState.settings.playerVisualStyle) {
+                    PlayerVisualStyle.VINYL -> {
+                        VinylTurntablePlayer(
+                            artwork = track.artwork,
+                            isPlaying = uiState.isPlaying,
+                            progress = uiState.progress,
+                            tonearmMotionEnabled = uiState.settings.vinylTonearmMotion,
+                            modifier = swipeMod
+                        )
+                    }
+
+                    PlayerVisualStyle.CD_DISC -> {
+                        SpinningCdDiscPlayer(
+                            artwork = track.artwork,
+                            isPlaying = uiState.isPlaying,
+                            modifier = swipeMod
+                        )
+                    }
+
+                    PlayerVisualStyle.POSTER -> {
+                        AudraArtwork(
+                            spec = track.artwork,
+                            cornerRadius = 8.dp,
+                            showGlassRim = false,
+                            modifier = swipeMod.shadow(
+                                elevation = if (uiState.isPlaying) 32.dp else 14.dp,
+                                shape = RoundedCornerShape(8.dp),
+                                ambientColor = bgPrimary.copy(alpha = 0.7f),
+                                spotColor = bgPrimary.copy(alpha = 0.8f)
+                            )
+                        )
+                    }
+
+                    PlayerVisualStyle.CLASSIC -> {
+                        val cornerRad = if (squareSide < 180.dp) {
+                            (uiState.settings.artworkCornerStyle.radiusDp * 0.75f).dp
+                        } else {
+                            uiState.settings.artworkCornerStyle.radiusDp.dp
+                        }
+                        AudraArtwork(
+                            spec = track.artwork,
+                            cornerRadius = cornerRad,
+                            modifier = swipeMod.shadow(
+                                elevation = if (uiState.isPlaying) 32.dp else 14.dp,
+                                shape = RoundedCornerShape(cornerRad),
+                                ambientColor = bgPrimary.copy(alpha = 0.7f),
+                                spotColor = bgPrimary.copy(alpha = 0.8f)
+                            )
+                        )
+                    }
+                }
             }
         }
     }

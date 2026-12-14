@@ -30,6 +30,9 @@ import com.audra.music.data.integrations.ListenTogetherClient
 import com.audra.music.data.integrations.ScrobbleCredentials
 import com.audra.music.data.integrations.ScrobbleManager
 import com.audra.music.data.local.LocalMusicRepository
+import com.audra.music.data.model.AppAccentStyle
+import com.audra.music.data.model.AppThemeSurface
+import com.audra.music.data.model.ArtworkCornerStyle
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.ArtworkStyle
 import com.audra.music.data.model.ArtistItem
@@ -44,6 +47,7 @@ import com.audra.music.data.model.ListenTogetherState
 import com.audra.music.data.model.MoodCategoryShelf
 import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
+import com.audra.music.data.model.PlayerVisualStyle
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.RepeatMode
 import com.audra.music.data.model.SearchArtistResult
@@ -396,6 +400,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         amoledPureBlack = saved.amoledPureBlack,
                         dynamicArtworkTheme = saved.dynamicArtworkTheme,
                         showBitrateBadges = saved.showBitrateBadges,
+                        playerVisualStyle = runCatching { PlayerVisualStyle.valueOf(saved.playerVisualStyle) }.getOrDefault(PlayerVisualStyle.CLASSIC),
+                        appThemeSurface = runCatching { AppThemeSurface.valueOf(saved.appThemeSurface) }.getOrDefault(AppThemeSurface.AMOLED),
+                        appAccentStyle = runCatching { AppAccentStyle.valueOf(saved.appAccentStyle) }.getOrDefault(AppAccentStyle.DYNAMIC),
+                        artworkCornerStyle = runCatching { ArtworkCornerStyle.valueOf(saved.artworkCornerStyle) }.getOrDefault(ArtworkCornerStyle.ROUNDED),
+                        nowPlayingAmbientGlow = saved.nowPlayingAmbientGlow,
+                        vinylTonearmMotion = saved.vinylTonearmMotion,
                         ytMusicSignedIn = restoredAccount != null,
                         ytAccount = restoredAccount,
                         spotifyConnected = restoredSpotify != null,
@@ -3191,7 +3201,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 localOnly = s.localOnlyMode,
                 amoled = s.amoledPureBlack,
                 dynamicTheme = s.dynamicArtworkTheme,
-                showBadges = s.showBitrateBadges
+                showBadges = s.showBitrateBadges,
+                playerVisualStyle = s.playerVisualStyle.name,
+                appThemeSurface = s.appThemeSurface.name,
+                appAccentStyle = s.appAccentStyle.name,
+                artworkCornerStyle = s.artworkCornerStyle.name,
+                nowPlayingAmbientGlow = s.nowPlayingAmbientGlow,
+                vinylTonearmMotion = s.vinylTonearmMotion
             )
         }
     }

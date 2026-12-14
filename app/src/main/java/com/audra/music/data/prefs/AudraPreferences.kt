@@ -20,6 +20,12 @@ data class PersistedAudraState(
     val amoledPureBlack: Boolean = true,
     val dynamicArtworkTheme: Boolean = true,
     val showBitrateBadges: Boolean = true,
+    val playerVisualStyle: String = "CLASSIC",
+    val appThemeSurface: String = "AMOLED",
+    val appAccentStyle: String = "DYNAMIC",
+    val artworkCornerStyle: String = "ROUNDED",
+    val nowPlayingAmbientGlow: Boolean = true,
+    val vinylTonearmMotion: Boolean = true,
     val bitPerfectEnabled: Boolean = false,
     val eqEnabled: Boolean = true,
     val peakLimiterEnabled: Boolean = true,
@@ -64,6 +70,12 @@ class AudraPreferences(private val context: Context) {
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val DYNAMIC_THEME = booleanPreferencesKey("dynamic_theme")
         val SHOW_BADGES = booleanPreferencesKey("show_badges")
+        val PLAYER_VISUAL_STYLE = stringPreferencesKey("player_visual_style")
+        val APP_THEME_SURFACE = stringPreferencesKey("app_theme_surface")
+        val APP_ACCENT_STYLE = stringPreferencesKey("app_accent_style")
+        val ARTWORK_CORNER_STYLE = stringPreferencesKey("artwork_corner_style")
+        val NOW_PLAYING_AMBIENT_GLOW = booleanPreferencesKey("now_playing_ambient_glow")
+        val VINYL_TONEARM_MOTION = booleanPreferencesKey("vinyl_tonearm_motion")
         val BIT_PERFECT = booleanPreferencesKey("bit_perfect")
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val PEAK_LIMITER = booleanPreferencesKey("peak_limiter")
@@ -114,6 +126,12 @@ class AudraPreferences(private val context: Context) {
             amoledPureBlack = prefs[Keys.AMOLED_BLACK] ?: true,
             dynamicArtworkTheme = prefs[Keys.DYNAMIC_THEME] ?: true,
             showBitrateBadges = prefs[Keys.SHOW_BADGES] ?: true,
+            playerVisualStyle = prefs[Keys.PLAYER_VISUAL_STYLE] ?: "CLASSIC",
+            appThemeSurface = prefs[Keys.APP_THEME_SURFACE] ?: if (prefs[Keys.AMOLED_BLACK] == false) "OBSIDIAN" else "AMOLED",
+            appAccentStyle = prefs[Keys.APP_ACCENT_STYLE] ?: if (prefs[Keys.DYNAMIC_THEME] == false) "ROSE" else "DYNAMIC",
+            artworkCornerStyle = prefs[Keys.ARTWORK_CORNER_STYLE] ?: "ROUNDED",
+            nowPlayingAmbientGlow = prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] ?: true,
+            vinylTonearmMotion = prefs[Keys.VINYL_TONEARM_MOTION] ?: true,
             bitPerfectEnabled = prefs[Keys.BIT_PERFECT] ?: false,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
             peakLimiterEnabled = prefs[Keys.PEAK_LIMITER] ?: true,
@@ -174,12 +192,29 @@ class AudraPreferences(private val context: Context) {
         }
     }
 
-    suspend fun saveAppearance(localOnly: Boolean, amoled: Boolean, dynamicTheme: Boolean, showBadges: Boolean) {
+    suspend fun saveAppearance(
+        localOnly: Boolean,
+        amoled: Boolean,
+        dynamicTheme: Boolean,
+        showBadges: Boolean,
+        playerVisualStyle: String,
+        appThemeSurface: String,
+        appAccentStyle: String,
+        artworkCornerStyle: String,
+        nowPlayingAmbientGlow: Boolean,
+        vinylTonearmMotion: Boolean
+    ) {
         context.audraDataStore.edit {
             it[Keys.LOCAL_ONLY_MODE] = localOnly
             it[Keys.AMOLED_BLACK] = amoled
             it[Keys.DYNAMIC_THEME] = dynamicTheme
             it[Keys.SHOW_BADGES] = showBadges
+            it[Keys.PLAYER_VISUAL_STYLE] = playerVisualStyle
+            it[Keys.APP_THEME_SURFACE] = appThemeSurface
+            it[Keys.APP_ACCENT_STYLE] = appAccentStyle
+            it[Keys.ARTWORK_CORNER_STYLE] = artworkCornerStyle
+            it[Keys.NOW_PLAYING_AMBIENT_GLOW] = nowPlayingAmbientGlow
+            it[Keys.VINYL_TONEARM_MOTION] = vinylTonearmMotion
         }
     }
 

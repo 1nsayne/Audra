@@ -12,6 +12,6 @@ object AudraAppInfo {
     const val GITHUB_REPO_DISPLAY = "github.com/1nsayne/Audra"
     const val SUPPORT_EMAIL = "eljanajento2003@gmail.com"
     const val KO_FI_URL = "https://ko-fi.com/1nsayne"
-    // Optional: add your GCash/Maya number here if you want a 1-tap copy button in the Coffee dialog
-    const val GCASH_NUMBER = ""
+    const val GCASH_NUMBER = "09702123971"
+    const val GCASH_ACCOUNT_NAME = "Eljan F. Ajento"
 }

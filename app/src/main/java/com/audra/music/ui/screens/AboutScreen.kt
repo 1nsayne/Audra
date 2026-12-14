@@ -2,10 +2,16 @@ package com.audra.music.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,22 +25,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,14 +73,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.audra.music.BuildConfig
 import com.audra.music.R
 import com.audra.music.data.AudraAppInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 private val AboutBg = Color(0xFF000000)
 private val AboutCardBg = Color(0xFF161618)
 private val AboutDivider = Color(0xFF26262A)
 private val AboutLabelGray = Color(0xFF8E8E93)
+private val KofiCoral = Color(0xFFFF5E5B)
+private val GcashBlue = Color(0xFF007DFE)
 
 @Composable
 fun AboutScreen(
@@ -76,7 +98,9 @@ fun AboutScreen(
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showCoffeeDialog by remember { mutableStateOf(false) }
+    var showGcashQrDialog by remember { mutableStateOf(false) }
 
     fun openUrl(url: String) {
         val launched = runCatching {
@@ -122,16 +146,34 @@ fun AboutScreen(
     if (showCoffeeDialog) {
         AboutCoffeeSupportDialog(
             onDismiss = { showCoffeeDialog = false },
-            onOpenBuyMeACoffee = {
+            onOpenKofi = {
                 showCoffeeDialog = false
-                openUrl(AudraAppInfo.BUY_ME_A_COFFEE_URL)
+                openUrl(AudraAppInfo.KO_FI_URL)
             },
-            onCopyGcash = { number ->
-                copyText("GCash number", number)
-            },
-            onContactEmail = {
+            onOpenGcashQr = {
                 showCoffeeDialog = false
-                openSupportEmail("Audra — Pambili ng Kape Support")
+                showGcashQrDialog = true
+            },
+            onCopyGcashNumber = {
+                copyText("GCash number (${AudraAppInfo.GCASH_NUMBER})", AudraAppInfo.GCASH_NUMBER)
+            }
+        )
+    }
+
+    if (showGcashQrDialog) {
+        GcashQrDonateDialog(
+            onDismiss = { showGcashQrDialog = false },
+            onSaveQr = {
+                scope.launch {
+                    val saved = saveGcashQrToGallery(context)
+                    onShowMessage(
+                        if (saved) "Saved GCash QR to Gallery (Pictures/Audra)"
+                        else "Could not save QR code"
+                    )
+                }
+            },
+            onCopyNumber = {
+                copyText("GCash number (${AudraAppInfo.GCASH_NUMBER})", AudraAppInfo.GCASH_NUMBER)
             }
         )
     }
@@ -256,9 +298,9 @@ fun AboutScreen(
 
                 AboutActionRow(
                     icon = Icons.Rounded.LocalCafe,
-                    iconTint = Color(0xFFFFDD00),
+                    iconTint = KofiCoral,
                     title = "Support me (Pambili ng kape ☕)",
-                    subtitle = "Buy me a coffee to support Audra",
+                    subtitle = "Ko-fi or GCash QR — support Audra",
                     onClick = { showCoffeeDialog = true }
                 )
 
@@ -383,9 +425,9 @@ private fun AboutActionRow(
 @Composable
 private fun AboutCoffeeSupportDialog(
     onDismiss: () -> Unit,
-    onOpenBuyMeACoffee: () -> Unit,
-    onCopyGcash: (String) -> Unit,
-    onContactEmail: () -> Unit
+    onOpenKofi: () -> Unit,
+    onOpenGcashQr: () -> Unit,
+    onCopyGcashNumber: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -398,12 +440,12 @@ private fun AboutCoffeeSupportDialog(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFFFDD00).copy(alpha = 0.16f))
+                    .background(KofiCoral.copy(alpha = 0.16f))
             ) {
                 Icon(
                     imageVector = Icons.Rounded.LocalCafe,
                     contentDescription = null,
-                    tint = Color(0xFFFFDD00),
+                    tint = KofiCoral,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -415,91 +457,92 @@ private fun AboutCoffeeSupportDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Audra is free and ad-free, built with love by ${AudraAppInfo.DEVELOPER_NAME}. If you enjoy using Audra, treating me to a cup of coffee helps keep updates and new features coming!",
+                    text = "Audra is free and ad-free, built with love by ${AudraAppInfo.DEVELOPER_NAME}. Treating me to a cup of coffee helps keep updates and new features coming!",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFB5B5BC)
                 )
 
+                // Ko-fi primary button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFFFDD00))
-                        .clickable(onClick = onOpenBuyMeACoffee)
+                        .background(KofiCoral)
+                        .clickable(onClick = onOpenKofi)
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.LocalCafe,
                         contentDescription = null,
-                        tint = Color.Black,
+                        tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Buy me a coffee",
+                        text = "Buy me a coffee on Ko-fi",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color.Black
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                         contentDescription = null,
-                        tint = Color.Black.copy(alpha = 0.75f),
+                        tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(15.dp)
                     )
                 }
 
-                if (AudraAppInfo.GCASH_NUMBER.isNotBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF007DFE).copy(alpha = 0.18f))
-                            .border(0.85.dp, Color(0xFF007DFE).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .clickable { onCopyGcash(AudraAppInfo.GCASH_NUMBER) }
-                            .padding(horizontal = 14.dp, vertical = 11.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = null,
-                            tint = Color(0xFF60A5FA),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Copy GCash (${AudraAppInfo.GCASH_NUMBER})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
-                        )
-                    }
-                }
-
+                // GCash QR button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .clickable(onClick = onContactEmail)
+                        .background(GcashBlue)
+                        .clickable(onClick = onOpenGcashQr)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCode2,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Donate via GCash QR",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                }
+
+                // Quick Copy GCash Number
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onCopyGcashNumber)
                         .padding(horizontal = 14.dp, vertical = 11.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Email,
+                        imageVector = Icons.Rounded.ContentCopy,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.8f),
+                        tint = Color(0xFF60A5FA),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Email for GCash / Maya",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "Copy GCash: ${AudraAppInfo.GCASH_NUMBER}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White
                     )
                 }
@@ -511,4 +554,158 @@ private fun AboutCoffeeSupportDialog(
             }
         }
     )
+}
+
+@Composable
+private fun GcashQrDonateDialog(
+    onDismiss: () -> Unit,
+    onSaveQr: () -> Unit,
+    onCopyNumber: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF14161D))
+                .border(0.85.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp)
+        ) {
+            Text(
+                text = "GCash QR · Pambili ng kape ☕",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Scan or save the QR code, then upload it in GCash → Scan QR",
+                style = MaterialTheme.typography.bodySmall,
+                color = AboutLabelGray,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // High-resolution GCash QR Image
+            Image(
+                painter = painterResource(id = R.drawable.gcash_qr),
+                contentDescription = "GCash QR Code for ${AudraAppInfo.GCASH_ACCOUNT_NAME}",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 390.dp)
+                    .clip(RoundedCornerShape(18.dp))
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Save QR to Gallery button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GcashBlue)
+                    .clickable(onClick = onSaveQr)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Save QR Code to Gallery",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Copy Mobile Number button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onCopyNumber)
+                    .padding(horizontal = 16.dp, vertical = 11.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    tint = Color(0xFF60A5FA),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Copy Number: ${AudraAppInfo.GCASH_NUMBER}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = AboutLabelGray)
+            }
+        }
+    }
+}
+
+private suspend fun saveGcashQrToGallery(context: Context): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.gcash_qr)
+            ?: return@runCatching false
+        val fileName = "Audra_GCash_QR_${System.currentTimeMillis()}.png"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Audra")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching false
+            resolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            } ?: return@runCatching false
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            bitmap.recycle()
+            true
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                "Audra"
+            ).apply { mkdirs() }
+            val dest = File(dir, fileName)
+            FileOutputStream(dest).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            bitmap.recycle()
+            MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf("image/png"), null)
+            true
+        }
+    }.getOrDefault(false)
 }

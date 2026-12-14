@@ -97,6 +97,7 @@ fun SettingsScreen(
     onToggleLoudness: (Boolean) -> Unit,
     onRescanLibrary: () -> Unit,
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit,
+    onOpenAppearance: () -> Unit = {},
     onOpenAbout: () -> Unit = {}
 ) {
     val settings = uiState.settings
@@ -414,38 +415,19 @@ fun SettingsScreen(
         }
 
         // APPEARANCE & LYRICS Card
-        if (matches("appearance", "amoled", "black", "theme", "dynamic", "badge", "lyrics", "lrclib")) {
+        if (matches("appearance", "amoled", "black", "theme", "dynamic", "vinyl", "turntable", "player", "color", "accent", "badge", "lyrics", "lrclib")) {
             item {
                 SettingsCardContainer(sectionLabel = "APPEARANCE & LYRICS") {
-                    if (matches("amoled", "black", "dark", "appearance")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.DarkMode,
-                            title = "AMOLED Pitch Black",
-                            subtitle = "Pure #000000 background for OLED displays",
-                            checked = settings.amoledPureBlack,
-                            onCheckedChange = { v -> onUpdateSettings { it.copy(amoledPureBlack = v) } }
-                        )
-                        SettingsRowDivider()
-                    }
-                    if (matches("dynamic", "theme", "palette", "color", "appearance")) {
-                        SettingsSwitchRow(
+                    if (matches("appearance", "amoled", "black", "theme", "dynamic", "vinyl", "turntable", "player", "color", "accent", "badge")) {
+                        SettingsNavRow(
                             icon = Icons.Rounded.Palette,
-                            title = "Dynamic Artwork Palette",
-                            subtitle = "Adapt Now Playing & accents to album art",
-                            checked = settings.dynamicArtworkTheme,
-                            onCheckedChange = { v -> onUpdateSettings { it.copy(dynamicArtworkTheme = v) } }
+                            title = "Appearance",
+                            subtitle = "${settings.playerVisualStyle.label} • ${settings.appThemeSurface.label}",
+                            onClick = onOpenAppearance
                         )
-                        SettingsRowDivider()
-                    }
-                    if (matches("badge", "hi-res", "bitrate", "codec", "appearance")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.GraphicEq,
-                            title = "Hi-Res Format Badges",
-                            subtitle = "Show codec, bit-depth & sample rate pills",
-                            checked = settings.showBitrateBadges,
-                            onCheckedChange = { v -> onUpdateSettings { it.copy(showBitrateBadges = v) } }
-                        )
-                        SettingsRowDivider()
+                        if (matches("lyrics", "lrclib", "synced")) {
+                            SettingsRowDivider()
+                        }
                     }
                     if (matches("lyrics", "lrclib", "synced")) {
                         SettingsSwitchRow(

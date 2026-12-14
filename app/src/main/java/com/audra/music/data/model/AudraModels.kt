@@ -233,6 +233,41 @@ data class ListenTogetherState(
     val syncedTrackTitle: String? = null
 )
 
+enum class PlayerVisualStyle(val label: String, val subtitle: String) {
+    CLASSIC("Classic Card", "Rounded album artwork"),
+    VINYL("Vinyl Turntable", "Spinning vinyl & moving tonearm"),
+    CD_DISC("CD / SACD Disc", "Spinning holographic disc"),
+    POSTER("Full-Bleed", "Sharp editorial framing")
+}
+
+enum class AppThemeSurface(
+    val label: String,
+    val baseColor: Color,
+    val surfaceColor: Color,
+    val elevatedColor: Color
+) {
+    AMOLED("AMOLED Black", Color(0xFF000000), Color(0xFF0E0E12), Color(0xFF17171C)),
+    OBSIDIAN("Obsidian Dark", Color(0xFF090A0F), Color(0xFF131520), Color(0xFF1C2030)),
+    MIDNIGHT("Midnight Navy", Color(0xFF070C18), Color(0xFF0F182A), Color(0xFF17233B)),
+    CHARCOAL("Warm Charcoal", Color(0xFF121112), Color(0xFF1C1A1B), Color(0xFF262325))
+}
+
+enum class AppAccentStyle(val label: String, val swatchColor: Color?) {
+    DYNAMIC("Dynamic", null),
+    ROSE("Rose", Color(0xFFFF3B6B)),
+    CYAN("Cyan", Color(0xFF38BDF8)),
+    AMBER("Amber", Color(0xFFF59E0B)),
+    EMERALD("Emerald", Color(0xFF1DB954)),
+    VIOLET("Violet", Color(0xFFA855F7)),
+    WHITE("Mono", Color(0xFFF4F4F6))
+}
+
+enum class ArtworkCornerStyle(val label: String, val radiusDp: Int) {
+    SHARP("Sharp", 10),
+    ROUNDED("Rounded", 24),
+    SOFT("Soft", 36)
+}
+
 @Immutable
 data class SettingsState(
     val localOnlyMode: Boolean = false,
@@ -240,6 +275,12 @@ data class SettingsState(
     val dynamicArtworkTheme: Boolean = true,
     val liquidGlassEnabled: Boolean = true,
     val showBitrateBadges: Boolean = true,
+    val playerVisualStyle: PlayerVisualStyle = PlayerVisualStyle.CLASSIC,
+    val appThemeSurface: AppThemeSurface = AppThemeSurface.AMOLED,
+    val appAccentStyle: AppAccentStyle = AppAccentStyle.DYNAMIC,
+    val artworkCornerStyle: ArtworkCornerStyle = ArtworkCornerStyle.ROUNDED,
+    val nowPlayingAmbientGlow: Boolean = true,
+    val vinylTonearmMotion: Boolean = true,
     val ytMusicSignedIn: Boolean = false,
     val ytAccount: YouTubeAccountInfo? = null,
     val spotifyConnected: Boolean = false,

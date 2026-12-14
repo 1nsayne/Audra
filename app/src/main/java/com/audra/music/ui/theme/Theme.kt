@@ -13,7 +13,10 @@ data class AudraDynamicPalette(
     val primaryGlow: Color = AudraAccentRose,
     val secondaryGlow: Color = AudraAccentViolet,
     val deepTint: Color = Color(0xFF1A1124),
-    val amoledPureBlack: Boolean = false
+    val amoledPureBlack: Boolean = false,
+    val baseBg: Color = AudraObsidian,
+    val surfaceBg: Color = AudraSurface,
+    val elevatedBg: Color = AudraSurfaceElevated
 )
 
 val LocalAudraPalette = staticCompositionLocalOf { AudraDynamicPalette() }
@@ -23,7 +26,7 @@ fun AudraTheme(
     dynamicPalette: AudraDynamicPalette = AudraDynamicPalette(),
     content: @Composable () -> Unit
 ) {
-    val bg = if (dynamicPalette.amoledPureBlack) AudraPitchBlack else AudraObsidian
+    val bg = dynamicPalette.baseBg
     val colorScheme = darkColorScheme(
         primary = dynamicPalette.primaryGlow,
         onPrimary = Color.White,
@@ -32,9 +35,9 @@ fun AudraTheme(
         tertiary = AudraAccentCyan,
         background = bg,
         onBackground = AudraTextPrimary,
-        surface = AudraSurface,
+        surface = dynamicPalette.surfaceBg,
         onSurface = AudraTextPrimary,
-        surfaceVariant = AudraSurfaceElevated,
+        surfaceVariant = dynamicPalette.elevatedBg,
         onSurfaceVariant = AudraTextSecondary,
         outline = AudraGlassBorder,
         outlineVariant = AudraGlassBorderSubtle

@@ -69,6 +69,7 @@ import com.audra.music.ui.components.ConnectionStatusBanner
 import com.audra.music.ui.components.FloatingMiniPlayer
 import com.audra.music.ui.screens.AboutScreen
 import com.audra.music.ui.screens.AccountIntegrationsScreen
+import com.audra.music.ui.screens.AppearanceScreen
 import com.audra.music.ui.screens.AudioEngineBottomSheet
 import com.audra.music.ui.screens.CollectionDetailScreen
 import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
@@ -124,6 +125,7 @@ fun AudraApp(
     var showMoodsAndGenres by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showAccountIntegrations by remember { mutableStateOf(false) }
     var showDiscordSettings by remember { mutableStateOf(false) }
@@ -182,9 +184,10 @@ fun AudraApp(
     BackHandler(
         enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
-            showListenTogether || showAccountIntegrations || showAbout || showSettings || showSearch ||
-            showHistory || activeCollection != null || uiState.activeMoodCategory != null ||
-            showMoodsAndGenres || (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
+            showListenTogether || showAccountIntegrations || showAppearance || showAbout ||
+            showSettings || showSearch || showHistory || activeCollection != null ||
+            uiState.activeMoodCategory != null || showMoodsAndGenres ||
+            (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
     ) {
         when {
             showYouTubeLogin -> showYouTubeLogin = false
@@ -193,6 +196,7 @@ fun AudraApp(
             showSpotifySettings -> showSpotifySettings = false
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
+            showAppearance -> showAppearance = false
             showAbout -> showAbout = false
             showSettings -> showSettings = false
             activeCollection != null -> activeCollection = null
@@ -204,14 +208,21 @@ fun AudraApp(
         }
     }
 
-    // Dynamic Artwork-Driven Palette
+    // Dynamic Artwork & Custom Appearance Palette
+    val themeSurface = uiState.settings.appThemeSurface
+    val accentTarget = uiState.settings.appAccentStyle.swatchColor
+        ?: if (uiState.settings.dynamicArtworkTheme) uiState.currentTrack.artwork.primaryColor else AudraAccentRose
     val animatedPrimary by animateColorAsState(
-        targetValue = if (uiState.settings.dynamicArtworkTheme) uiState.currentTrack.artwork.primaryColor else AudraAccentRose,
+        targetValue = accentTarget,
         animationSpec = tween(600),
         label = "themePrimary"
     )
     val animatedSecondary by animateColorAsState(
-        targetValue = if (uiState.settings.dynamicArtworkTheme) uiState.currentTrack.artwork.secondaryColor else AudraAccentViolet,
+        targetValue = if (uiState.settings.appAccentStyle.swatchColor != null) {
+            accentTarget
+        } else if (uiState.settings.dynamicArtworkTheme) {
+            uiState.currentTrack.artwork.secondaryColor
+        } else AudraAccentViolet,
         animationSpec = tween(600),
         label = "themeSecondary"
     )
@@ -220,12 +231,15 @@ fun AudraApp(
         primaryGlow = animatedPrimary,
         secondaryGlow = animatedSecondary,
         deepTint = animatedSecondary.copy(alpha = 0.28f),
-        amoledPureBlack = uiState.settings.amoledPureBlack
+        amoledPureBlack = themeSurface == com.audra.music.data.model.AppThemeSurface.AMOLED,
+        baseBg = themeSurface.baseColor,
+        surfaceBg = themeSurface.surfaceColor,
+        elevatedBg = themeSurface.elevatedColor
     )
 
     AudraTheme(dynamicPalette = palette) {
         val layout = LocalAudraLayout.current
-        val baseBg = if (uiState.settings.amoledPureBlack) AudraPitchBlack else AudraObsidian
+        val baseBg = themeSurface.baseColor
         // Space reserved at bottom of scrolling lists for Floating MiniPlayer + Glass Bottom Bar
         val bottomListInset = if (uiState.hasActiveTrack) 186.dp else 112.dp
 
@@ -338,6 +352,15 @@ fun AudraApp(
                     )
                 }
 
+                showAppearance -> {
+                    AppearanceScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showAppearance = false },
+                        onUpdateSettings = viewModel::updateSettings
+                    )
+                }
+
                 showAbout -> {
                     AboutScreen(
                         bottomContentPadding = bottomListInset,
@@ -362,6 +385,7 @@ fun AudraApp(
                             else permissionLauncher.launch(requiredPermissions)
                         },
                         onUpdateSettings = viewModel::updateSettings,
+                        onOpenAppearance = { showAppearance = true },
                         onOpenAbout = { showAbout = true }
                     )
                 }
@@ -613,6 +637,7 @@ fun AudraApp(
                         showSpotifySettings = false
                         showListenTogether = false
                         showAccountIntegrations = false
+                        showAppearance = false
                         showAbout = false
                         showSettings = false
                     },
