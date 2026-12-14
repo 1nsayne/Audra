@@ -77,6 +77,8 @@ import com.audra.music.ui.screens.LastFmConnectDialog
 import com.audra.music.ui.screens.LibraryScreen
 import com.audra.music.ui.screens.ListenBrainzConnectDialog
 import com.audra.music.ui.screens.ListenTogetherScreen
+import com.audra.music.ui.screens.MoodCategoryDetailScreen
+import com.audra.music.ui.screens.MoodsAndGenresScreen
 import com.audra.music.ui.screens.NowPlayingScreen
 import com.audra.music.ui.screens.OutputAndTimerSheet
 import com.audra.music.ui.screens.QueueBottomSheet
@@ -112,6 +114,7 @@ fun AudraApp(
 
     var activeTab by remember { mutableStateOf(AudraTab.HOME) }
     var showSearch by remember { mutableStateOf(false) }
+    var showMoodsAndGenres by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAccountIntegrations by remember { mutableStateOf(false) }
@@ -172,7 +175,8 @@ fun AudraApp(
     BackHandler(
         enabled = showDiscordLogin || showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
-            showListenTogether || showAccountIntegrations || showSettings || showSearch || activeCollection != null
+            showListenTogether || showAccountIntegrations || showSettings || showSearch ||
+            activeCollection != null || uiState.activeMoodCategory != null || showMoodsAndGenres
     ) {
         when {
             showDiscordLogin -> showDiscordLogin = false
@@ -185,6 +189,8 @@ fun AudraApp(
             showSettings -> showSettings = false
             showSearch -> showSearch = false
             activeCollection != null -> activeCollection = null
+            uiState.activeMoodCategory != null -> viewModel.closeMoodGenreCategory()
+            showMoodsAndGenres -> showMoodsAndGenres = false
         }
     }
 
@@ -356,6 +362,7 @@ fun AudraApp(
                     val col = uiState.collections.find { it.id == activeCollection!!.id }
                         ?: uiState.exploreNewReleases.find { it.id == activeCollection!!.id }
                         ?: uiState.exploreCharts.find { it.id == activeCollection!!.id }
+                        ?: uiState.moodCategoryShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
                         ?: activeCollection!!
                     CollectionDetailScreen(
                         collection = col,
@@ -384,6 +391,35 @@ fun AudraApp(
                         onDeletePlaylist = { playlistToDelete = it },
                         onMoveTrack = viewModel::moveTrackInCustomPlaylist,
                         onRemoveTrack = viewModel::removeTrackFromCustomPlaylist
+                    )
+                }
+
+                uiState.activeMoodCategory != null -> {
+                    MoodCategoryDetailScreen(
+                        category = uiState.activeMoodCategory!!,
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = viewModel::closeMoodGenreCategory,
+                        onOpenCollection = openCollectionAction,
+                        onPlayTrack = { track, _ ->
+                            viewModel.playTrack(track, newQueue = null, startRadio = true)
+                        },
+                        onPlayAllTracks = { list, label ->
+                            list.firstOrNull()?.let { first ->
+                                viewModel.playTrack(first, list, sourceLabel = label)
+                            }
+                        },
+                        onTrackMore = { actionSheetTrack = it }
+                    )
+                }
+
+                showMoodsAndGenres -> {
+                    MoodsAndGenresScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showMoodsAndGenres = false },
+                        onSelectCategory = viewModel::openMoodGenreCategory,
+                        onRefresh = viewModel::refreshExploreTracks
                     )
                 }
 
@@ -431,6 +467,8 @@ fun AudraApp(
                                 viewModel.setSearchQuery(mood)
                                 showSearch = true
                             },
+                            onOpenMoodsAndGenres = { showMoodsAndGenres = true },
+                            onOpenMoodCategory = viewModel::openMoodGenreCategory,
                             onOpenSearch = { showSearch = true }
                         )
 
@@ -495,6 +533,8 @@ fun AudraApp(
                     onSelectTab = { tab ->
                         activeTab = tab
                         showSearch = false
+                        showMoodsAndGenres = false
+                        viewModel.closeMoodGenreCategory()
                         activeCollection = null
                         showDiscordSettings = false
                         showSpotifySettings = false

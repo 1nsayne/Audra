@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.GenreMood
+import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.data.repository.SampleCatalog
@@ -109,6 +110,8 @@ fun ExploreScreen(
     onRefreshExplore: () -> Unit,
     onSignInYouTube: () -> Unit,
     onMoodClick: (String) -> Unit,
+    onOpenMoodsAndGenres: () -> Unit = {},
+    onOpenMoodCategory: (MoodGenreItem) -> Unit = {},
     onOpenSearch: () -> Unit = {}
 ) {
     val ytTracks = uiState.exploreTracks
@@ -219,9 +222,9 @@ fun ExploreScreen(
                 ExploreShortcutCard(
                     icon = Icons.Rounded.Mood,
                     label = "Moods &\ngenres",
-                    subtitle = "Explore",
+                    subtitle = if (uiState.exploreMoodsAndGenres.isNotEmpty()) "${uiState.exploreMoodsAndGenres.size} vibes" else "Browse",
                     tint = Color(0xFF1DB954),
-                    onClick = { onMoodClick("$countryLabel top hits") },
+                    onClick = onOpenMoodsAndGenres,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -536,56 +539,81 @@ fun ExploreScreen(
             }
         }
 
-        // 5. YouTube Music Signature Left-Stripe "Moods & genres" 3-Row Horizontal Strip!
+        // 5. YouTube Music Signature Left-Stripe "Moods & genres" 3-Row Horizontal Strip (Live Country-Localized!)
         item {
-            val stripColumns = remember { YtMusicMoodStrips.chunked(3) }
+            val liveMoods = remember(uiState.exploreMoodsAndGenres, uiState.countryCode) {
+                prioritizeMoodGenreItems(uiState.exploreMoodsAndGenres, uiState.countryCode).take(15)
+            }
             Column {
-                Text(
-                    text = "Moods & genres",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 21.sp
-                    ),
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 18.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
                 ) {
-                    items(stripColumns) { colItems ->
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.width(164.dp)
-                        ) {
-                            colItems.forEach { strip ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(ExpSurface)
-                                        .clickable { onMoodClick(strip.query) }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(5.dp)
-                                            .fillMaxHeight()
-                                            .background(strip.stripeColor)
+                    Text(
+                        text = "Moods & genres",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 21.sp
+                        ),
+                        color = Color.White
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .clickable(onClick = onOpenMoodsAndGenres)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "See all",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                if (liveMoods.isNotEmpty()) {
+                    val liveColumns = remember(liveMoods) { liveMoods.chunked(3) }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(liveColumns) { colItems ->
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.width(168.dp)
+                            ) {
+                                colItems.forEach { item ->
+                                    MoodStripeTile(
+                                        title = item.title,
+                                        stripeColor = item.stripeColor,
+                                        onClick = { onOpenMoodCategory(item) },
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = strip.label,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp
-                                        ),
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(end = 10.dp)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val stripColumns = remember { YtMusicMoodStrips.chunked(3) }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(stripColumns) { colItems ->
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.width(168.dp)
+                            ) {
+                                colItems.forEach { strip ->
+                                    MoodStripeTile(
+                                        title = strip.label,
+                                        stripeColor = strip.stripeColor,
+                                        onClick = { onMoodClick(strip.query) },
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                             }
@@ -616,7 +644,31 @@ fun ExploreScreen(
                             rowItems.forEach { mood ->
                                 MoodTile(
                                     mood = mood,
-                                    onClick = { onMoodClick(mood.title) },
+                                    onClick = {
+                                        if (mood.id == "g_8") {
+                                            val firstChart = uiState.exploreCharts.firstOrNull()
+                                            if (firstChart != null) onOpenCollection(firstChart)
+                                            else onMoodClick("top 20 hits $countryLabel")
+                                        } else {
+                                            val matchKey = when (mood.id) {
+                                                "g_1" -> "opm"
+                                                "g_2" -> "pop"
+                                                "g_3" -> "rock"
+                                                "g_4" -> "hip-hop"
+                                                "g_5" -> "r&b"
+                                                "g_6" -> "focus"
+                                                "g_7" -> "dance"
+                                                else -> mood.title.lowercase()
+                                            }
+                                            val liveMatch = uiState.exploreMoodsAndGenres.firstOrNull {
+                                                it.title.equals(matchKey, ignoreCase = true)
+                                            } ?: uiState.exploreMoodsAndGenres.firstOrNull {
+                                                it.title.contains(matchKey, ignoreCase = true)
+                                            }
+                                            if (liveMatch != null) onOpenMoodCategory(liveMatch)
+                                            else onMoodClick(mood.title)
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
