@@ -23,17 +23,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +63,7 @@ import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraAccentGold
 import com.audra.music.ui.theme.AudraGlassBorder
+import com.audra.music.ui.theme.AudraSurface
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
@@ -73,9 +82,38 @@ fun LibraryScreen(
     onCreatePlaylist: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onRescanLibrary: () -> Unit,
-    onOpenSearch: () -> Unit = {}
+    onOpenSearch: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
+    onClearHistory: () -> Unit = {}
 ) {
     val accent = LocalAudraPalette.current.primaryGlow
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            containerColor = AudraSurface,
+            titleContentColor = AudraTextPrimary,
+            textContentColor = AudraTextSecondary,
+            title = { Text("Clear listening history?") },
+            text = { Text("This removes your recently played songs from Audra's local history.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearHistoryDialog = false
+                        onClearHistory()
+                    }
+                ) {
+                    Text("Clear", color = Color(0xFFFF6B7A), fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text("Cancel", color = AudraTextSecondary)
+                }
+            }
+        )
+    }
 
     val filteredTracks = uiState.tracks.filter { track ->
         when (uiState.librarySourceFilter) {
@@ -136,6 +174,22 @@ fun LibraryScreen(
                         )
                     }
                 }
+                // YouTube Music–style History clock icon next to Search
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenHistory)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = "History",
+                        tint = AudraTextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -433,6 +487,152 @@ fun LibraryScreen(
                                 color = AudraTextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            LibraryCategoryTab.HISTORY -> {
+                val filteredHistoryEntries = uiState.historyEntries.filter { entry ->
+                    when (uiState.librarySourceFilter) {
+                        LibrarySourceFilter.ALL -> true
+                        LibrarySourceFilter.LOCAL -> entry.track.source == AudioSource.LOCAL
+                        LibrarySourceFilter.YOUTUBE_MUSIC -> entry.track.source == AudioSource.YOUTUBE_MUSIC
+                        LibrarySourceFilter.DOWNLOADED -> entry.track.isDownloaded
+                    }
+                }
+                val filteredHistoryFallback = uiState.history.filter { track ->
+                    when (uiState.librarySourceFilter) {
+                        LibrarySourceFilter.ALL -> true
+                        LibrarySourceFilter.LOCAL -> track.source == AudioSource.LOCAL
+                        LibrarySourceFilter.YOUTUBE_MUSIC -> track.source == AudioSource.YOUTUBE_MUSIC
+                        LibrarySourceFilter.DOWNLOADED -> track.isDownloaded
+                    }
+                }
+                val historyGroups = groupHistoryEntriesByDate(filteredHistoryEntries, filteredHistoryFallback)
+                val allHistoryTracks = historyGroups.flatMap { it.tracks }
+
+                if (allHistoryTracks.isEmpty()) {
+                    item {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 48.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(AudraSurfaceElevated)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = null,
+                                    tint = AudraTextSecondary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "No listening history yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AudraTextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Songs you play will appear here grouped by day.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AudraTextSecondary
+                            )
+                        }
+                    }
+                } else {
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(accent)
+                                    .clickable { onPlayTrack(allHistoryTracks.first(), allHistoryTracks) }
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Play All", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AudraSurfaceElevated)
+                                    .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        val shuffled = allHistoryTracks.shuffled()
+                                        onPlayTrack(shuffled.first(), shuffled)
+                                    }
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = AudraTextPrimary, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Shuffle", style = MaterialTheme.typography.labelLarge, color = AudraTextPrimary)
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AudraSurfaceElevated)
+                                    .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
+                                    .clickable { showClearHistoryDialog = true }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Clear history",
+                                    tint = AudraTextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    historyGroups.forEach { group ->
+                        item(key = "lib_hist_hdr_${group.title}") {
+                            Text(
+                                text = group.title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = AudraTextPrimary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, top = 4.dp)
+                            )
+                        }
+                        items(
+                            items = group.tracks,
+                            key = { t -> "lib_hist_${group.title}_${t.id}" }
+                        ) { track ->
+                            TrackRow(
+                                track = track,
+                                isActive = uiState.currentTrack.id == track.id,
+                                isPlaying = uiState.isPlaying,
+                                showQualityBadge = uiState.settings.showBitrateBadges,
+                                onClick = { onPlayTrack(track, allHistoryTracks) },
+                                onFavoriteClick = { onToggleFavorite(track.id) },
+                                onMoreClick = { onAddToQueueNext(track) },
+                                modifier = Modifier.padding(horizontal = 8.dp)
                             )
                         }
                     }

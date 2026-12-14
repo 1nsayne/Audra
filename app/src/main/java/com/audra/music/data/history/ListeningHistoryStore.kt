@@ -66,9 +66,20 @@ class ListeningHistoryStore(context: Context) {
             lastPlayedMs = System.currentTimeMillis(),
             playCount = (existing?.playCount ?: 0) + 1
         )
-        val updated = (listOf(updatedEntry) + current.filterNot { it.track.id == track.id }).take(40)
+        val updated = (listOf(updatedEntry) + current.filterNot { it.track.id == track.id }).take(100)
         _entries.value = updated
         persist(updated)
+    }
+
+    suspend fun removeTrack(trackId: String) = withContext(Dispatchers.IO) {
+        val updated = _entries.value.filterNot { it.track.id == trackId }
+        _entries.value = updated
+        persist(updated)
+    }
+
+    suspend fun clearAll() = withContext(Dispatchers.IO) {
+        _entries.value = emptyList()
+        runCatching { if (file.exists()) file.delete() }
     }
 
     private fun persist(list: List<HistoryEntry>) {

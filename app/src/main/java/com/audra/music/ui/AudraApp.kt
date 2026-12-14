@@ -72,6 +72,7 @@ import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
 import com.audra.music.ui.screens.DiscordRpcConnectDialog
 import com.audra.music.ui.screens.DiscordSettingsScreen
 import com.audra.music.ui.screens.ExploreScreen
+import com.audra.music.ui.screens.HistoryScreen
 import com.audra.music.ui.screens.HomeScreen
 import com.audra.music.ui.screens.LastFmConnectDialog
 import com.audra.music.ui.screens.LibraryScreen
@@ -114,6 +115,7 @@ fun AudraApp(
 
     var activeTab by remember { mutableStateOf(AudraTab.HOME) }
     var showSearch by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
     var showMoodsAndGenres by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
@@ -175,8 +177,8 @@ fun AudraApp(
         enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
             showListenTogether || showAccountIntegrations || showSettings || showSearch ||
-            activeCollection != null || uiState.activeMoodCategory != null || showMoodsAndGenres ||
-            (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
+            showHistory || activeCollection != null || uiState.activeMoodCategory != null ||
+            showMoodsAndGenres || (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
     ) {
         when {
             showYouTubeLogin -> showYouTubeLogin = false
@@ -188,6 +190,7 @@ fun AudraApp(
             showSettings -> showSettings = false
             activeCollection != null -> activeCollection = null
             showSearch -> showSearch = false
+            showHistory -> showHistory = false
             uiState.activeMoodCategory != null -> viewModel.closeMoodGenreCategory()
             showMoodsAndGenres -> showMoodsAndGenres = false
             activeTab == AudraTab.HOME && uiState.selectedHomeMood != null -> viewModel.selectHomeMood(null)
@@ -487,25 +490,45 @@ fun AudraApp(
                             onOpenSearch = { showSearch = true }
                         )
 
-                        AudraTab.LIBRARY -> LibraryScreen(
-                            uiState = uiState,
-                            bottomContentPadding = bottomListInset,
-                            onSelectSourceFilter = viewModel::setLibrarySourceFilter,
-                            onSelectCategoryTab = viewModel::setLibraryCategoryTab,
-                            onPlayTrack = { track, queue ->
-                                viewModel.playTrack(track, queue, sourceLabel = "Library")
-                            },
-                            onOpenCollection = openCollectionAction,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onAddToQueueNext = { actionSheetTrack = it },
-                            onCreatePlaylist = {
-                                initialTrackForNewPlaylist = null
-                                showCreatePlaylistDialog = true
-                            },
-                            onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
-                            onRescanLibrary = viewModel::rescanLocalLibrary,
-                            onOpenSearch = { showSearch = true }
-                        )
+                        AudraTab.LIBRARY -> if (showHistory) {
+                            HistoryScreen(
+                                uiState = uiState,
+                                bottomContentPadding = bottomListInset,
+                                onBack = { showHistory = false },
+                                onOpenSearch = { showSearch = true },
+                                onPlayTrack = { track, queue ->
+                                    viewModel.playTrack(track, queue, sourceLabel = "History")
+                                },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onTrackMore = { actionSheetTrack = it },
+                                onClearHistory = viewModel::clearListeningHistory
+                            )
+                        } else {
+                            LibraryScreen(
+                                uiState = uiState,
+                                bottomContentPadding = bottomListInset,
+                                onSelectSourceFilter = viewModel::setLibrarySourceFilter,
+                                onSelectCategoryTab = viewModel::setLibraryCategoryTab,
+                                onPlayTrack = { track, queue ->
+                                    val label = if (uiState.libraryCategoryTab == com.audra.music.data.model.LibraryCategoryTab.HISTORY) {
+                                        "History"
+                                    } else "Library"
+                                    viewModel.playTrack(track, queue, sourceLabel = label)
+                                },
+                                onOpenCollection = openCollectionAction,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToQueueNext = { actionSheetTrack = it },
+                                onCreatePlaylist = {
+                                    initialTrackForNewPlaylist = null
+                                    showCreatePlaylistDialog = true
+                                },
+                                onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
+                                onRescanLibrary = viewModel::rescanLocalLibrary,
+                                onOpenSearch = { showSearch = true },
+                                onOpenHistory = { showHistory = true },
+                                onClearHistory = viewModel::clearListeningHistory
+                            )
+                        }
                     }
                 }
             }
@@ -548,6 +571,7 @@ fun AudraApp(
                     onSelectTab = { tab ->
                         activeTab = tab
                         showSearch = false
+                        showHistory = false
                         showMoodsAndGenres = false
                         viewModel.closeMoodGenreCategory()
                         activeCollection = null
@@ -664,14 +688,13 @@ fun AudraApp(
             )
         }
 
-        // Up Next & History Queue Sheet (Spotify / YouTube Music style)
+        // Up Next Queue Sheet (Spotify / YouTube Music style)
         if (showQueueSheet) {
             QueueBottomSheet(
                 uiState = uiState,
                 onDismiss = { showQueueSheet = false },
                 onPlayFromUserQueue = viewModel::playFromUserQueue,
                 onPlayFromContextQueue = viewModel::playFromContextQueue,
-                onPlayHistoryTrack = { track -> viewModel.playTrack(track) },
                 onRemoveUserQueue = viewModel::removeFromUserQueue,
                 onMoveUserQueue = viewModel::moveInUserQueue,
                 onClearUserQueue = viewModel::clearUserQueue,

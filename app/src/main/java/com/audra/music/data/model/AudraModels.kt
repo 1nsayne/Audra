@@ -146,6 +146,7 @@ enum class LibraryCategoryTab(val label: String) {
     ALBUMS("Albums"),
     PLAYLISTS("Playlists"),
     ARTISTS("Artists"),
+    HISTORY("History"),
     FOLDERS("Folders")
 }
 

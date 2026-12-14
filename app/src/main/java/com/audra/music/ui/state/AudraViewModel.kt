@@ -21,6 +21,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.audra.music.data.downloads.OfflineDownloadManager
 import com.audra.music.data.downloads.QueuePrefetchCacheManager
+import com.audra.music.data.history.HistoryEntry
 import com.audra.music.data.history.ListeningHistoryStore
 import com.audra.music.data.integrations.DiscordRemoteAuthClient
 import com.audra.music.data.integrations.DiscordRpcClient
@@ -120,6 +121,7 @@ data class AudraUiState(
     val contextQueue: List<Track> = emptyList(),
     val queueSourceLabel: String = "Up Next",
     val history: List<Track> = emptyList(),
+    val historyEntries: List<HistoryEntry> = emptyList(),
     val isPlaying: Boolean = false,
     val positionSec: Int = 0,
     val shuffleEnabled: Boolean = false,
@@ -506,22 +508,43 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             historyStore.entries.collectLatest { entries ->
                 val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
-                val tracks = entries
+                val filteredEntries = entries
                     .filter { e -> !e.track.id.startsWith("trk_") }
                     .map { entry ->
                         val t = downloadedById[entry.track.id] ?: entry.track
-                        t.copy(isFavorite = t.id in currentFavoriteIds)
+                        entry.copy(track = t.copy(isFavorite = t.id in currentFavoriteIds))
                     }
+                val tracks = filteredEntries.map { it.track }
                 _uiState.update { state ->
                     val restoredCurrent = if (!state.hasActiveTrack && tracks.isNotEmpty()) {
                         tracks.first()
                     } else state.currentTrack
                     state.copy(
                         history = tracks,
+                        historyEntries = filteredEntries,
                         currentTrack = restoredCurrent
                     )
                 }
             }
+        }
+    }
+
+    fun clearListeningHistory() {
+        viewModelScope.launch {
+            historyStore.clearAll()
+            _uiState.update {
+                it.copy(
+                    history = emptyList(),
+                    historyEntries = emptyList(),
+                    snackbarMessage = "Listening history cleared"
+                )
+            }
+        }
+    }
+
+    fun removeFromListeningHistory(trackId: String) {
+        viewModelScope.launch {
+            historyStore.removeTrack(trackId)
         }
     }
 
@@ -2407,10 +2430,18 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (!state.hasActiveTrack) return
         val mc = controller ?: return
+        if (state.isResolvingStream) {
+            streamResolveJob?.cancel()
+            resolveSlowJob?.cancel()
+            mc.pause()
+            _uiState.update { it.copy(isResolvingStream = false, isPlaying = false) }
+            return
+        }
         if (mc.mediaItemCount == 0) {
             startPlaybackForTrack(state.currentTrack)
-        } else if (mc.isPlaying) {
+        } else if (mc.isPlaying || mc.playWhenReady) {
             mc.pause()
+            _uiState.update { it.copy(isPlaying = false) }
         } else {
             mc.play()
         }

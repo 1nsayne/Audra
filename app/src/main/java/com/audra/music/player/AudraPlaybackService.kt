@@ -7,9 +7,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
-import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -178,70 +180,48 @@ class AudraPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Exposes Next & Previous transport commands to Android Lockscreen, Notification Shade,
-     * and Bluetooth media controls even while ExoPlayer plays one resolved stream at a time,
-     * forwarding skip requests directly to Audra's 2-tier Queue & Radio engine.
+     * Uses Media3's official [ForwardingSimpleBasePlayer] so every [Player.Listener] event
+     * (`onIsPlayingChanged`, `onPlayWhenReadyChanged`, `onPlaybackStateChanged`, metadata,
+     * errors, etc.) propagates cleanly to [MediaSession] and [androidx.media3.session.MediaController],
+     * while always exposing Next & Previous buttons on Lockscreen, Notification Shade, and Bluetooth
+     * controls and forwarding skip commands to Audra's 2-tier Queue & Radio engine.
      */
-    private class QueueForwardingPlayer(inner: ExoPlayer) : ForwardingPlayer(inner) {
-        private val listenerMap = mutableMapOf<Player.Listener, Player.Listener>()
+    private class QueueForwardingPlayer(inner: ExoPlayer) : ForwardingSimpleBasePlayer(inner) {
 
-        private fun augmentCommands(base: Player.Commands): Player.Commands {
-            return base.buildUpon()
+        override fun getState(): State {
+            val base = super.getState()
+            val augmentedCommands = base.availableCommands
+                .buildUpon()
                 .addAll(
-                    Player.COMMAND_SEEK_TO_NEXT,
-                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                    Player.COMMAND_SEEK_TO_PREVIOUS,
-                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                    COMMAND_SEEK_TO_NEXT,
+                    COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    COMMAND_SEEK_TO_PREVIOUS,
+                    COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
                 )
+                .build()
+            return base.buildUpon()
+                .setAvailableCommands(augmentedCommands)
                 .build()
         }
 
-        override fun getAvailableCommands(): Player.Commands =
-            augmentCommands(super.getAvailableCommands())
-
-        override fun isCommandAvailable(command: Int): Boolean {
-            return when (command) {
-                Player.COMMAND_SEEK_TO_NEXT,
-                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                Player.COMMAND_SEEK_TO_PREVIOUS,
-                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
-                else -> super.isCommandAvailable(command)
-            }
-        }
-
-        override fun hasNextMediaItem(): Boolean = true
-
-        override fun hasPreviousMediaItem(): Boolean = true
-
-        override fun seekToNext() {
-            AudraEngineBridge.requestSkipNext()
-        }
-
-        override fun seekToNextMediaItem() {
-            AudraEngineBridge.requestSkipNext()
-        }
-
-        override fun seekToPrevious() {
-            AudraEngineBridge.requestSkipPrevious()
-        }
-
-        override fun seekToPreviousMediaItem() {
-            AudraEngineBridge.requestSkipPrevious()
-        }
-
-        override fun addListener(listener: Player.Listener) {
-            val wrapped = object : Player.Listener by listener {
-                override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
-                    listener.onAvailableCommandsChanged(augmentCommands(availableCommands))
+        override fun handleSeek(
+            mediaItemIndex: Int,
+            positionMs: Long,
+            seekCommand: Int
+        ): ListenableFuture<*> {
+            return when (seekCommand) {
+                COMMAND_SEEK_TO_NEXT,
+                COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
+                    AudraEngineBridge.requestSkipNext()
+                    Futures.immediateVoidFuture()
                 }
+                COMMAND_SEEK_TO_PREVIOUS,
+                COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
+                    AudraEngineBridge.requestSkipPrevious()
+                    Futures.immediateVoidFuture()
+                }
+                else -> super.handleSeek(mediaItemIndex, positionMs, seekCommand)
             }
-            listenerMap[listener] = wrapped
-            super.addListener(wrapped)
-        }
-
-        override fun removeListener(listener: Player.Listener) {
-            val wrapped = listenerMap.remove(listener) ?: listener
-            super.removeListener(wrapped)
         }
     }
 

@@ -38,7 +38,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -80,7 +79,6 @@ fun QueueBottomSheet(
     onDismiss: () -> Unit,
     onPlayFromUserQueue: (Int) -> Unit,
     onPlayFromContextQueue: (Int) -> Unit,
-    onPlayHistoryTrack: (Track) -> Unit,
     onRemoveUserQueue: (Int) -> Unit,
     onMoveUserQueue: (Int, Int) -> Unit,
     onClearUserQueue: () -> Unit,
@@ -88,7 +86,6 @@ fun QueueBottomSheet(
     onMoveContextQueue: (Int, Int) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Up Next, 1 = History
     val upcomingTracks = remember(uiState.userQueue, uiState.contextQueue) {
         uiState.userQueue + uiState.contextQueue
     }
@@ -164,18 +161,21 @@ fun QueueBottomSheet(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AudraFilterChip(
-                        label = "Up Next ($upcomingCount)",
-                        selected = selectedTab == 0,
-                        accentColor = uiState.currentTrack.artwork.primaryColor,
-                        onClick = { selectedTab = 0 }
-                    )
-                    AudraFilterChip(
-                        label = "History",
-                        selected = selectedTab == 1,
-                        accentColor = uiState.currentTrack.artwork.primaryColor,
-                        onClick = { selectedTab = 1 }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(uiState.currentTrack.artwork.primaryColor.copy(alpha = 0.18f))
+                        .border(
+                            0.8.dp,
+                            uiState.currentTrack.artwork.primaryColor.copy(alpha = 0.45f),
+                            CircleShape
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Up Next ($upcomingCount)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AudraTextPrimary
                     )
                 }
             }
@@ -189,204 +189,167 @@ fun QueueBottomSheet(
                     .fillMaxWidth()
                     .height(440.dp)
             ) {
-                if (selectedTab == 0) {
-                    // 1. NOW PLAYING
-                    if (uiState.hasActiveTrack) {
-                        item(key = "hdr_now") {
-                            Text(
-                                text = "NOW PLAYING",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AudraTextTertiary,
-                                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-                            )
-                        }
-                        item(key = "now_playing_${uiState.currentTrack.id}") {
-                            QueueTrackCard(
-                                track = uiState.currentTrack,
-                                stableKey = "now_playing_${uiState.currentTrack.id}",
-                                index = 0,
-                                listSize = 1,
-                                isCurrent = true,
-                                isPlaying = uiState.isPlaying,
-                                isDragging = false,
-                                dragOffsetY = 0f,
-                                itemSpacingPx = itemSpacingPx,
-                                defaultRowHeightPx = defaultRowHeightPx,
-                                onClick = {},
-                                onDragStart = null,
-                                onDragDelta = null,
-                                onDragEnd = null,
-                                onMove = null,
-                                onRemove = null
-                            )
-                        }
+                // 1. NOW PLAYING
+                if (uiState.hasActiveTrack) {
+                    item(key = "hdr_now") {
+                        Text(
+                            text = "NOW PLAYING",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AudraTextTertiary,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                        )
                     }
+                    item(key = "now_playing_${uiState.currentTrack.id}") {
+                        QueueTrackCard(
+                            track = uiState.currentTrack,
+                            stableKey = "now_playing_${uiState.currentTrack.id}",
+                            index = 0,
+                            listSize = 1,
+                            isCurrent = true,
+                            isPlaying = uiState.isPlaying,
+                            isDragging = false,
+                            dragOffsetY = 0f,
+                            itemSpacingPx = itemSpacingPx,
+                            defaultRowHeightPx = defaultRowHeightPx,
+                            onClick = {},
+                            onDragStart = null,
+                            onDragDelta = null,
+                            onDragEnd = null,
+                            onMove = null,
+                            onRemove = null
+                        )
+                    }
+                }
 
-                    // 2. NEXT IN QUEUE (manually added via Play Next / Add to Queue — drag handle to reorder)
-                    if (uiState.userQueue.isNotEmpty()) {
-                        item(key = "hdr_user_queue") {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                // 2. NEXT IN QUEUE (manually added via Play Next / Add to Queue — drag handle to reorder)
+                if (uiState.userQueue.isNotEmpty()) {
+                    item(key = "hdr_user_queue") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp, bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = "NEXT IN QUEUE (${uiState.userQueue.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AudraAccentCyan
+                            )
+                            Text(
+                                text = "Clear queue",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AudraTextSecondary,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 12.dp, bottom = 4.dp)
-                            ) {
-                                Text(
-                                    text = "NEXT IN QUEUE (${uiState.userQueue.size})",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AudraAccentCyan
-                                )
-                                Text(
-                                    text = "Clear queue",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = AudraTextSecondary,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .clickable(onClick = onClearUserQueue)
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                        itemsIndexed(
-                            items = uiState.userQueue,
-                            key = { idx, _ -> userQueueKeys[idx] }
-                        ) { idx, track ->
-                            val itemKey = userQueueKeys[idx]
-                            val isDragged = draggingKey == itemKey
-                            val isOfflineReady = !track.mediaUri.isNullOrBlank() ||
-                                track.isDownloaded ||
-                                (track.youtubeVideoId != null && track.youtubeVideoId in uiState.prefetchedVideoIds)
-                            QueueTrackCard(
-                                track = track,
-                                stableKey = itemKey,
-                                index = idx,
-                                listSize = uiState.userQueue.size,
-                                isCurrent = false,
-                                isPlaying = false,
-                                isOfflineReady = isOfflineReady,
-                                isDragging = isDragged,
-                                dragOffsetY = if (isDragged) dragOffsetY else 0f,
-                                itemSpacingPx = itemSpacingPx,
-                                defaultRowHeightPx = defaultRowHeightPx,
-                                onClick = { onPlayFromUserQueue(idx) },
-                                onDragStart = {
-                                    draggingKey = itemKey
-                                    dragOffsetY = 0f
-                                },
-                                onDragDelta = { delta -> dragOffsetY += delta },
-                                onDragEnd = {
-                                    draggingKey = null
-                                    dragOffsetY = 0f
-                                },
-                                onMove = { from, to, offsetAdjust ->
-                                    onMoveUserQueue(from, to)
-                                    dragOffsetY += offsetAdjust
-                                },
-                                onRemove = { onRemoveUserQueue(idx) },
-                                modifier = if (isDragged) Modifier else Modifier.animateItem()
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .clickable(onClick = onClearUserQueue)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
+                    itemsIndexed(
+                        items = uiState.userQueue,
+                        key = { idx, _ -> userQueueKeys[idx] }
+                    ) { idx, track ->
+                        val itemKey = userQueueKeys[idx]
+                        val isDragged = draggingKey == itemKey
+                        val isOfflineReady = !track.mediaUri.isNullOrBlank() ||
+                            track.isDownloaded ||
+                            (track.youtubeVideoId != null && track.youtubeVideoId in uiState.prefetchedVideoIds)
+                        QueueTrackCard(
+                            track = track,
+                            stableKey = itemKey,
+                            index = idx,
+                            listSize = uiState.userQueue.size,
+                            isCurrent = false,
+                            isPlaying = false,
+                            isOfflineReady = isOfflineReady,
+                            isDragging = isDragged,
+                            dragOffsetY = if (isDragged) dragOffsetY else 0f,
+                            itemSpacingPx = itemSpacingPx,
+                            defaultRowHeightPx = defaultRowHeightPx,
+                            onClick = { onPlayFromUserQueue(idx) },
+                            onDragStart = {
+                                draggingKey = itemKey
+                                dragOffsetY = 0f
+                            },
+                            onDragDelta = { delta -> dragOffsetY += delta },
+                            onDragEnd = {
+                                draggingKey = null
+                                dragOffsetY = 0f
+                            },
+                            onMove = { from, to, offsetAdjust ->
+                                onMoveUserQueue(from, to)
+                                dragOffsetY += offsetAdjust
+                            },
+                            onRemove = { onRemoveUserQueue(idx) },
+                            modifier = if (isDragged) Modifier else Modifier.animateItem()
+                        )
+                    }
+                }
 
-                    // 3. NEXT FROM: <Playlist / Radio / Album> — also supports smooth drag-to-reorder!
-                    if (uiState.contextQueue.isNotEmpty()) {
-                        item(key = "hdr_context_queue") {
-                            Text(
-                                text = "NEXT FROM: ${uiState.queueSourceLabel.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AudraTextTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-                            )
-                        }
-                        itemsIndexed(
-                            items = uiState.contextQueue,
-                            key = { idx, _ -> contextQueueKeys[idx] }
-                        ) { idx, track ->
-                            val itemKey = contextQueueKeys[idx]
-                            val isDragged = draggingKey == itemKey
-                            val isOfflineReady = !track.mediaUri.isNullOrBlank() ||
-                                track.isDownloaded ||
-                                (track.youtubeVideoId != null && track.youtubeVideoId in uiState.prefetchedVideoIds)
-                            QueueTrackCard(
-                                track = track,
-                                stableKey = itemKey,
-                                index = idx,
-                                listSize = uiState.contextQueue.size,
-                                isCurrent = false,
-                                isPlaying = false,
-                                isOfflineReady = isOfflineReady,
-                                isDragging = isDragged,
-                                dragOffsetY = if (isDragged) dragOffsetY else 0f,
-                                itemSpacingPx = itemSpacingPx,
-                                defaultRowHeightPx = defaultRowHeightPx,
-                                onClick = { onPlayFromContextQueue(idx) },
-                                onDragStart = {
-                                    draggingKey = itemKey
-                                    dragOffsetY = 0f
-                                },
-                                onDragDelta = { delta -> dragOffsetY += delta },
-                                onDragEnd = {
-                                    draggingKey = null
-                                    dragOffsetY = 0f
-                                },
-                                onMove = { from, to, offsetAdjust ->
-                                    onMoveContextQueue(from, to)
-                                    dragOffsetY += offsetAdjust
-                                },
-                                onRemove = { onRemoveContextQueue(idx) },
-                                modifier = if (isDragged) Modifier else Modifier.animateItem()
-                            )
-                        }
+                // 3. NEXT FROM: <Playlist / Radio / Album> — also supports smooth drag-to-reorder!
+                if (uiState.contextQueue.isNotEmpty()) {
+                    item(key = "hdr_context_queue") {
+                        Text(
+                            text = "NEXT FROM: ${uiState.queueSourceLabel.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AudraTextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                        )
                     }
+                    itemsIndexed(
+                        items = uiState.contextQueue,
+                        key = { idx, _ -> contextQueueKeys[idx] }
+                    ) { idx, track ->
+                        val itemKey = contextQueueKeys[idx]
+                        val isDragged = draggingKey == itemKey
+                        val isOfflineReady = !track.mediaUri.isNullOrBlank() ||
+                            track.isDownloaded ||
+                            (track.youtubeVideoId != null && track.youtubeVideoId in uiState.prefetchedVideoIds)
+                        QueueTrackCard(
+                            track = track,
+                            stableKey = itemKey,
+                            index = idx,
+                            listSize = uiState.contextQueue.size,
+                            isCurrent = false,
+                            isPlaying = false,
+                            isOfflineReady = isOfflineReady,
+                            isDragging = isDragged,
+                            dragOffsetY = if (isDragged) dragOffsetY else 0f,
+                            itemSpacingPx = itemSpacingPx,
+                            defaultRowHeightPx = defaultRowHeightPx,
+                            onClick = { onPlayFromContextQueue(idx) },
+                            onDragStart = {
+                                draggingKey = itemKey
+                                dragOffsetY = 0f
+                            },
+                            onDragDelta = { delta -> dragOffsetY += delta },
+                            onDragEnd = {
+                                draggingKey = null
+                                dragOffsetY = 0f
+                            },
+                            onMove = { from, to, offsetAdjust ->
+                                onMoveContextQueue(from, to)
+                                dragOffsetY += offsetAdjust
+                            },
+                            onRemove = { onRemoveContextQueue(idx) },
+                            modifier = if (isDragged) Modifier else Modifier.animateItem()
+                        )
+                    }
+                }
 
-                    if (!uiState.hasActiveTrack && uiState.userQueue.isEmpty() && uiState.contextQueue.isEmpty()) {
-                        item(key = "empty_queue") {
-                            Text(
-                                text = "Your queue is empty. Play a song or tap ⋮ → Play next / Add to queue.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AudraTextSecondary,
-                                modifier = Modifier.padding(vertical = 32.dp)
-                            )
-                        }
-                    }
-                } else {
-                    if (uiState.history.isEmpty()) {
-                        item(key = "empty_history") {
-                            Text(
-                                text = "No recently played songs yet.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AudraTextSecondary,
-                                modifier = Modifier.padding(vertical = 32.dp)
-                            )
-                        }
-                    } else {
-                        itemsIndexed(
-                            items = uiState.history,
-                            key = { idx, t -> "hist_${t.id}_$idx" }
-                        ) { _, track ->
-                            QueueTrackCard(
-                                track = track,
-                                stableKey = "hist_${track.id}",
-                                index = 0,
-                                listSize = 1,
-                                isCurrent = false,
-                                isPlaying = false,
-                                isDragging = false,
-                                dragOffsetY = 0f,
-                                itemSpacingPx = itemSpacingPx,
-                                defaultRowHeightPx = defaultRowHeightPx,
-                                onClick = { onPlayHistoryTrack(track) },
-                                onDragStart = null,
-                                onDragDelta = null,
-                                onDragEnd = null,
-                                onMove = null,
-                                onRemove = null
-                            )
-                        }
+                if (!uiState.hasActiveTrack && uiState.userQueue.isEmpty() && uiState.contextQueue.isEmpty()) {
+                    item(key = "empty_queue") {
+                        Text(
+                            text = "Your queue is empty. Play a song or tap ⋮ → Play next / Add to queue.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AudraTextSecondary,
+                            modifier = Modifier.padding(vertical = 32.dp)
+                        )
                     }
                 }
             }
