@@ -411,9 +411,13 @@ fun AudraApp(
                             uiState = uiState,
                             bottomContentPadding = bottomListInset,
                             onPlayTrack = { track, _ ->
-                            // Like YouTube Music & Spotify: tapping a searched song starts a smart genre/band Radio queue!
-                            viewModel.playTrack(track, newQueue = null, startRadio = true)
-                        },
+                                viewModel.playTrack(track, newQueue = null, startRadio = true)
+                            },
+                            onPlayAllTrending = { list ->
+                                list.firstOrNull()?.let { first ->
+                                    viewModel.playTrack(first, list, sourceLabel = "Trending")
+                                }
+                            },
                             onOpenCollection = openCollectionAction,
                             onToggleDownload = viewModel::toggleDownload,
                             onTrackMore = { actionSheetTrack = it },

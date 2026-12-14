@@ -102,6 +102,7 @@ fun ExploreScreen(
     uiState: AudraUiState,
     bottomContentPadding: Dp,
     onPlayTrack: (Track, List<Track>) -> Unit,
+    onPlayAllTrending: (List<Track>) -> Unit = { list -> list.firstOrNull()?.let { onPlayTrack(it, list) } },
     onOpenCollection: (MusicCollection) -> Unit,
     onToggleDownload: (Track) -> Unit,
     onTrackMore: (Track) -> Unit = {},
@@ -277,7 +278,7 @@ fun ExploreScreen(
         // 4. YouTube Music Signature Numbered "Trending" Swipeable 4-Song Columns
         if (ytTracks.isNotEmpty()) {
             item {
-                val pages = remember(ytTracks) { ytTracks.chunked(4) }
+                val pages = remember(ytTracks) { ytTracks.take(16).chunked(4) }
                 Column {
                     Row(
                         verticalAlignment = Alignment.Bottom,
@@ -310,7 +311,7 @@ fun ExploreScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                                .clickable { onPlayTrack(ytTracks.first(), ytTracks) }
+                                .clickable { onPlayAllTrending(ytTracks) }
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
@@ -325,12 +326,12 @@ fun ExploreScreen(
 
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         itemsIndexed(pages) { pageIdx, pageTracks ->
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.width(316.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.width(304.dp)
                             ) {
                                 pageTracks.forEachIndexed { rowIdx, track ->
                                     val rank = pageIdx * 4 + rowIdx + 1
@@ -343,11 +344,11 @@ fun ExploreScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable { onPlayTrack(track, ytTracks) }
-                                            .padding(vertical = 5.dp)
+                                            .padding(vertical = 4.dp)
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
-                                            modifier = Modifier.width(24.dp)
+                                            modifier = Modifier.width(26.dp)
                                         ) {
                                             if (isActive) {
                                                 AnimatedEqualizerBars(
@@ -358,11 +359,12 @@ fun ExploreScreen(
                                             } else {
                                                 Text(
                                                     text = "$rank",
-                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                    style = MaterialTheme.typography.titleMedium.copy(
                                                         fontWeight = FontWeight.Bold,
+                                                        fontSize = 15.sp,
                                                         fontFeatureSettings = "tnum"
                                                     ),
-                                                    color = ExpSubtleGray
+                                                    color = if (rank <= 3) Color.White else ExpSubtleGray
                                                 )
                                             }
                                         }
@@ -371,7 +373,7 @@ fun ExploreScreen(
 
                                         AudraArtwork(
                                             spec = track.artwork,
-                                            modifier = Modifier.size(48.dp),
+                                            modifier = Modifier.size(50.dp),
                                             cornerRadius = 8.dp,
                                             showGlassRim = false
                                         )
@@ -390,44 +392,45 @@ fun ExploreScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = track.artist,
-                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                                                color = ExpSubtleGray,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                if (track.isDownloaded) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DownloadDone,
+                                                        contentDescription = "Offline",
+                                                        tint = AudraAccentCyan,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = track.artist,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                                    color = ExpSubtleGray,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
 
                                         if (dlProgress != null) {
                                             Box(
                                                 contentAlignment = Alignment.Center,
-                                                modifier = Modifier.size(34.dp)
+                                                modifier = Modifier.size(32.dp)
                                             ) {
                                                 CircularProgressIndicator(
                                                     progress = { dlProgress },
                                                     color = AudraAccentCyan,
                                                     strokeWidth = 2.dp,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        } else {
-                                            IconButton(
-                                                onClick = { onToggleDownload(track) },
-                                                modifier = Modifier.size(34.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                                    contentDescription = "Download",
-                                                    tint = if (track.isDownloaded) AudraAccentCyan else ExpSubtleGray,
-                                                    modifier = Modifier.size(19.dp)
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                             }
                                         }
 
                                         IconButton(
                                             onClick = { onTrackMore(track) },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(34.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.MoreVert,

@@ -217,17 +217,107 @@ class YouTubeMusicClient(
     }
 
     suspend fun fetchTrendingExplore(): List<Track> = withContext(Dispatchers.IO) {
+        // 1) Live YouTube Music Explore charts/trending endpoint (localized via device country!)
+        val exploreTracks = fetchBrowseExploreTrending()
+        if (exploreTracks.isNotEmpty()) return@withContext exploreTracks
+
+        // 2) Fallback: personalized home picks if signed in
         val cookie = authCookie
         if (!cookie.isNullOrBlank()) {
             val personalized = fetchHomeRecommendations(cookie)
             if (personalized.isNotEmpty()) return@withContext personalized
         }
-        val queries = listOf("top hits 2026 official audio", "chill synthwave lo-fi")
-        val combined = mutableListOf<Track>()
-        for (q in queries) {
-            combined.addAll(searchSongs(q, limit = 8))
+
+        // 3) Final fallback: search current top songs
+        searchSongs("top songs chart official audio", limit = 16)
+    }
+
+    private fun fetchBrowseExploreTrending(): List<Track> {
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("browseId", "FEmusic_explore")
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(authCookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+                val root = JSONObject(body)
+
+                val results = mutableListOf<Track>()
+                val seen = mutableSetOf<String>()
+
+                val listRenderers = mutableListOf<JSONObject>()
+                collectRenderers(root, "musicResponsiveListItemRenderer", listRenderers)
+                for (item in listRenderers) {
+                    if (results.size >= 20) break
+                    val track = parseMusicListItem(item) ?: continue
+                    val vid = track.youtubeVideoId ?: continue
+                    if (seen.add(vid)) results.add(track)
+                }
+
+                if (results.size < 16) {
+                    val twoRowRenderers = mutableListOf<JSONObject>()
+                    collectRenderers(root, "musicTwoRowItemRenderer", twoRowRenderers)
+                    for (item in twoRowRenderers) {
+                        if (results.size >= 20) break
+                        val vid = item.optJSONObject("navigationEndpoint")
+                            ?.optJSONObject("watchEndpoint")
+                            ?.optString("videoId")
+                            ?.takeIf { it.isNotBlank() } ?: continue
+                        if (!seen.add(vid)) continue
+
+                        val title = extractRunsText(item.optJSONObject("title")).ifBlank { continue }
+                        val subText = extractRunsText(item.optJSONObject("subtitle"))
+                        val artist = subText.split("•")
+                            .map { it.trim() }
+                            .firstOrNull { it.isNotBlank() && !it.contains("views", ignoreCase = true) && !it.contains("plays", ignoreCase = true) }
+                            ?: "YouTube Music"
+                        val thumb = extractBestThumbnail(item)
+                        val seed = paletteSeeds[abs(vid.hashCode()) % paletteSeeds.size]
+                        val style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size]
+
+                        results.add(
+                            Track(
+                                id = "yt_$vid",
+                                title = title,
+                                artist = artist,
+                                album = "Trending",
+                                albumId = "yt_trending",
+                                durationSec = 210,
+                                source = AudioSource.YOUTUBE_MUSIC,
+                                format = AudioFormatInfo("OPUS", null, 48000, 160, QualityTier.HIGH_RES_STREAM, false),
+                                artwork = ArtworkSpec(
+                                    primaryColor = seed.first,
+                                    secondaryColor = seed.second,
+                                    accentColor = seed.third,
+                                    style = style,
+                                    monogram = title.take(2).uppercase(),
+                                    imageUri = thumb
+                                ),
+                                youtubeVideoId = vid
+                            )
+                        )
+                    }
+                }
+                Log.d(TAG, "fetchBrowseExploreTrending -> ${results.size} tracks")
+                results
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "fetchBrowseExploreTrending failed", e)
+            emptyList()
         }
-        combined.distinctBy { it.youtubeVideoId ?: it.id }.take(14)
     }
 
     suspend fun fetchAccountInfo(cookie: String): YouTubeAccountInfo? = withContext(Dispatchers.IO) {
