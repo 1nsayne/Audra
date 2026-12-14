@@ -337,7 +337,10 @@ fun AudraApp(
                         onQueryChange = viewModel::setSearchQuery,
                         onSourceFilterChange = viewModel::setSearchFilterSource,
                         onClearRecent = viewModel::clearRecentSearches,
-                        onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
+                        onPlayTrack = { track, _ ->
+                            // Like YouTube Music & Spotify: tapping a searched song starts a smart genre/band Radio queue!
+                            viewModel.playTrack(track, newQueue = null, startRadio = true)
+                        },
                         onOpenCollection = { col ->
                             showSearch = false
                             openCollectionAction(col)
@@ -386,7 +389,7 @@ fun AudraApp(
                         AudraTab.HOME -> HomeScreen(
                             uiState = uiState,
                             bottomContentPadding = bottomListInset,
-                            onPlayTrack = { track -> viewModel.playTrack(track) },
+                            onPlayTrack = { track -> viewModel.playTrack(track, newQueue = null, startRadio = true) },
                             onPlayTrackWithQueue = { track, queue, label ->
                                 viewModel.playTrack(track, queue, sourceLabel = label)
                             },
@@ -407,7 +410,10 @@ fun AudraApp(
                         AudraTab.EXPLORE -> ExploreScreen(
                             uiState = uiState,
                             bottomContentPadding = bottomListInset,
-                            onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
+                            onPlayTrack = { track, _ ->
+                            // Like YouTube Music & Spotify: tapping a searched song starts a smart genre/band Radio queue!
+                            viewModel.playTrack(track, newQueue = null, startRadio = true)
+                        },
                             onOpenCollection = openCollectionAction,
                             onToggleDownload = viewModel::toggleDownload,
                             onTrackMore = { actionSheetTrack = it },
@@ -425,7 +431,9 @@ fun AudraApp(
                             bottomContentPadding = bottomListInset,
                             onSelectSourceFilter = viewModel::setLibrarySourceFilter,
                             onSelectCategoryTab = viewModel::setLibraryCategoryTab,
-                            onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
+                            onPlayTrack = { track, queue ->
+                                viewModel.playTrack(track, queue, sourceLabel = "Library")
+                            },
                             onOpenCollection = openCollectionAction,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToQueueNext = { actionSheetTrack = it },

@@ -1479,7 +1479,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         track: Track,
         newQueue: List<Track>? = null,
         expandPlayer: Boolean = false,
-        sourceLabel: String? = null
+        sourceLabel: String? = null,
+        startRadio: Boolean = false
     ) {
         if (track.id.isBlank()) return
         val state = _uiState.value
@@ -1488,7 +1489,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         val updatedContextQueue: List<Track>
         val updatedLabel: String
-        if (newQueue != null) {
+        if (startRadio) {
+            fullContextList = listOf(resolvedTrack)
+            updatedContextQueue = emptyList()
+            updatedLabel = "${resolvedTrack.title} Radio"
+        } else if (newQueue != null) {
             fullContextList = newQueue
             val idx = newQueue.indexOfFirst { it.id == resolvedTrack.id }
             updatedContextQueue = if (idx >= 0) newQueue.drop(idx + 1) else newQueue.filterNot { it.id == resolvedTrack.id }
@@ -1515,25 +1520,54 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         startPlaybackForTrack(resolvedTrack)
 
-        // Like YouTube Music & Spotify Autoplay: if playing a single online song with no upcoming context,
-        // populate related songs into contextQueue automatically.
-        if (updatedContextQueue.isEmpty() && state.userQueue.isEmpty() &&
-            (!resolvedTrack.youtubeVideoId.isNullOrBlank() || !resolvedTrack.spotifyUri.isNullOrBlank())
-        ) {
-            autoplayJob?.cancel()
-            autoplayJob = viewModelScope.launch {
-                val related = ytMusicClient.searchSongs("${resolvedTrack.artist} ${resolvedTrack.title}", limit = 12)
-                    .filterNot { it.id == resolvedTrack.id }
-                if (related.isNotEmpty()) {
-                    _uiState.update { cur ->
-                        if (cur.currentTrack.id == resolvedTrack.id && cur.contextQueue.isEmpty()) {
-                            fullContextList = listOf(resolvedTrack) + related
-                            cur.copy(
-                                contextQueue = related,
-                                queueSourceLabel = "Autoplay"
-                            )
-                        } else cur
+        // Populate smart YouTube Music RDAMVM song radio (same band hits + related bands in same genre/era!)
+        val shouldSeedRadio = startRadio ||
+            (updatedContextQueue.isEmpty() && state.userQueue.isEmpty() && !_uiState.value.settings.localOnlyMode)
+        if (shouldSeedRadio) {
+            populateSmartRadio(
+                seedTrack = resolvedTrack,
+                replaceContext = startRadio,
+                label = if (startRadio) "${resolvedTrack.title} Radio" else "${resolvedTrack.artist} Radio"
+            )
+        }
+    }
+
+    /**
+     * Uses YouTube Music's real Song Radio (`RDAMVM<videoId>`) recommendation engine so queueing
+     * automatically pulls popular tracks by the same artist/band AND related artists in the same genre & era.
+     */
+    private fun populateSmartRadio(seedTrack: Track, replaceContext: Boolean, label: String) {
+        autoplayJob?.cancel()
+        autoplayJob = viewModelScope.launch {
+            val seedVideoId = seedTrack.youtubeVideoId
+                ?: seedTrack.spotifyUri?.let { spotifyToYtVideoCache[it] }
+                ?: ytMusicClient.searchSongs("${seedTrack.title} ${seedTrack.artist}", limit = 1)
+                    .firstOrNull()?.youtubeVideoId
+
+            val rawRadio = if (!seedVideoId.isNullOrBlank()) {
+                ytMusicClient.fetchSongRadio(seedVideoId, limit = 25)
+            } else emptyList()
+
+            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+            val recentIds = (_uiState.value.history.take(8).map { it.id } + seedTrack.id).toSet()
+            val enriched = rawRadio
+                .filterNot { it.id in recentIds || (seedVideoId != null && it.youtubeVideoId == seedVideoId) }
+                .map { t -> downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds) }
+
+            if (enriched.isNotEmpty()) {
+                _uiState.update { cur ->
+                    if (cur.currentTrack.id != seedTrack.id && !replaceContext) return@update cur
+                    val newContext = if (replaceContext || cur.contextQueue.isEmpty()) {
+                        enriched
+                    } else {
+                        val existingIds = cur.contextQueue.map { it.id }.toSet()
+                        cur.contextQueue + enriched.filterNot { it.id in existingIds }
                     }
+                    fullContextList = listOf(seedTrack) + newContext
+                    cur.copy(
+                        contextQueue = newContext,
+                        queueSourceLabel = if (replaceContext || cur.contextQueue.isEmpty()) label else cur.queueSourceLabel
+                    )
                 }
             }
         }
@@ -1760,6 +1794,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             startPlaybackForTrack(next)
+            // Keep endless radio flowing when reaching the final 2 songs of context (when Repeat is OFF)
+            if (remainingContext.size <= 2 && state.repeatMode == RepeatMode.OFF && !state.settings.localOnlyMode) {
+                populateSmartRadio(
+                    seedTrack = next,
+                    replaceContext = false,
+                    label = "${next.artist} Radio"
+                )
+            }
             return
         }
 
@@ -2061,16 +2103,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startTrackRadio(track: Track) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(snackbarMessage = "Starting radio for \"${track.title}\"...") }
-            val related = ytMusicClient.searchSongs("${track.artist} ${track.title}", limit = 15)
-                .filterNot { it.id == track.id }
-            val radioQueue = listOf(track) + related
-            playTrack(track, radioQueue)
-            _uiState.update {
-                it.copy(snackbarMessage = "Radio started (${radioQueue.size} tracks)")
-            }
-        }
+        _uiState.update { it.copy(snackbarMessage = "Starting ${track.artist} & related genre radio...") }
+        playTrack(track, newQueue = null, startRadio = true)
     }
 
     fun dislikeTrack(track: Track) {

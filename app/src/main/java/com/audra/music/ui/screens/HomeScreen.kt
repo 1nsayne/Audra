@@ -513,7 +513,8 @@ fun HomeScreen(
                                         isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
                                         isPlaying = uiState.isPlaying,
                                         onPlay = {
-                                            onPlayTrackWithQueue(track, quickPicks, "Quick picks")
+                                            // "START RADIO FROM A SONG" — starts real genre/band Radio!
+                                            onPlayTrack(track)
                                         },
                                         onMore = { onAddToQueueNext(track) }
                                     )

@@ -26,6 +26,7 @@ import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -105,6 +106,114 @@ class YouTubeMusicClient(
             Log.w(TAG, "Search failed for '$query'", e)
             emptyList()
         }
+    }
+
+    /**
+     * Fetches YouTube Music's real Song Radio ("Up Next" / RDAMVM<videoId>) recommendations:
+     * popular songs from the same artist/band AND similar bands/artists in the exact same genre & era.
+     */
+    suspend fun fetchSongRadio(videoId: String, limit: Int = 25): List<Track> = withContext(Dispatchers.IO) {
+        val cleanId = videoId.trim()
+        if (cleanId.isBlank()) return@withContext emptyList()
+
+        runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("videoId", cleanId)
+                put("playlistId", "RDAMVM$cleanId")
+                put("isAudioOnly", true)
+                put("enablePersistentPlaylistPanel", true)
+            }
+
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/next?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(authCookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+
+                val renderers = mutableListOf<JSONObject>()
+                collectRenderers(JSONObject(body), "playlistPanelVideoRenderer", renderers)
+
+                val results = mutableListOf<Track>()
+                val seenIds = mutableSetOf(cleanId)
+                for (r in renderers) {
+                    if (results.size >= limit) break
+                    val track = parsePlaylistPanelItem(r) ?: continue
+                    val vid = track.youtubeVideoId ?: continue
+                    if (seenIds.add(vid)) {
+                        results.add(track)
+                    }
+                }
+                Log.d(TAG, "fetchSongRadio($cleanId) -> ${results.size} related tracks")
+                results
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "fetchSongRadio failed for '$cleanId'", e)
+            emptyList()
+        }
+    }
+
+    private fun parsePlaylistPanelItem(r: JSONObject): Track? {
+        val videoId = r.optString("videoId").takeIf { it.isNotBlank() } ?: return null
+        val title = extractRunsText(r.optJSONObject("title")).ifBlank { return null }
+
+        val bylineObj = r.optJSONObject("longBylineText") ?: r.optJSONObject("shortBylineText")
+        val bylineText = extractRunsText(bylineObj)
+        val parts = bylineText.split("•").map { it.trim() }.filter { it.isNotBlank() }
+        val artist = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "YouTube Music"
+        val album = parts.getOrNull(1)
+            ?.takeIf { !it.matches(Regex("""\d{4}""")) && !it.contains("plays", ignoreCase = true) && !it.contains("views", ignoreCase = true) }
+            ?: "Radio Mix"
+
+        val durText = extractRunsText(r.optJSONObject("lengthText"))
+        val durationSec = parseDurationToSeconds(durText) ?: 210
+
+        val thumbs = r.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+        val rawThumb = if (thumbs != null && thumbs.length() > 0) {
+            thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
+        } else ""
+        val thumbUrl = rawThumb.takeIf { it.isNotBlank() }
+            ?.replace(Regex("""=w\d+-h\d+"""), "=w544-h544")
+
+        val seed = paletteSeeds[abs(videoId.hashCode()) % paletteSeeds.size]
+        val style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size]
+
+        return Track(
+            id = "yt_$videoId",
+            title = title,
+            artist = artist,
+            album = album,
+            albumId = "yt_radio_$videoId",
+            durationSec = durationSec,
+            source = AudioSource.YOUTUBE_MUSIC,
+            format = AudioFormatInfo(
+                codec = "OPUS",
+                bitDepth = null,
+                sampleRateHz = 48000,
+                bitrateKbps = 160,
+                qualityTier = QualityTier.HIGH_RES_STREAM,
+                bitPerfectEligible = false
+            ),
+            artwork = ArtworkSpec(
+                primaryColor = seed.first,
+                secondaryColor = seed.second,
+                accentColor = seed.third,
+                style = style,
+                monogram = title.take(2).uppercase(),
+                imageUri = thumbUrl
+            ),
+            youtubeVideoId = videoId
+        )
     }
 
     suspend fun fetchTrendingExplore(): List<Track> = withContext(Dispatchers.IO) {
@@ -561,7 +670,7 @@ class YouTubeMusicClient(
             put("clientName", "WEB_REMIX")
             put("clientVersion", "1.20250101.01.00")
             put("hl", "en")
-            put("gl", "US")
+            put("gl", Locale.getDefault().country.ifBlank { "US" })
         }
     )
 }
