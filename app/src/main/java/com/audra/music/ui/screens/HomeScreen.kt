@@ -63,6 +63,9 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraShelfSkeletonRow
+import com.audra.music.ui.components.AudraShimmerBox
+import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraTextPrimary
@@ -415,17 +418,22 @@ fun HomeScreen(
 
             if (uiState.isLoadingHomeMood && uiState.homeMoodTracks.isEmpty() && uiState.homeMoodShelves.isEmpty()) {
                 item {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp)
                     ) {
-                        CircularProgressIndicator(
-                            color = activeMood.stripeColor,
-                            strokeWidth = 2.5.dp
+                        AudraShimmerBox(
+                            modifier = Modifier
+                                .width(160.dp)
+                                .height(19.dp),
+                            shape = RoundedCornerShape(6.dp)
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        repeat(4) { AudraTrackRowSkeleton() }
                     }
+                }
+                item {
+                    AudraShelfSkeletonRow(cardSize = 154.dp, count = 3)
                 }
             }
 
@@ -772,7 +780,23 @@ fun HomeScreen(
             }
 
             // 6. Quick Picks / Local Songs — Horizontally Swipeable 4-Song Columns!
-            if (quickPicks.isNotEmpty() && selectedChip != HomeFilterChip.PLAYLISTS) {
+            if (uiState.isLoadingExplore && quickPicks.isEmpty() && selectedChip != HomeFilterChip.PLAYLISTS && selectedChip != HomeFilterChip.LOCAL) {
+                item {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    ) {
+                        AudraShimmerBox(
+                            modifier = Modifier
+                                .width(136.dp)
+                                .height(19.dp),
+                            shape = RoundedCornerShape(6.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        repeat(4) { AudraTrackRowSkeleton() }
+                    }
+                }
+            } else if (quickPicks.isNotEmpty() && selectedChip != HomeFilterChip.PLAYLISTS) {
                 item {
                     val pages = remember(quickPicks) { quickPicks.chunked(4) }
                     val isLocalTab = selectedChip == HomeFilterChip.LOCAL

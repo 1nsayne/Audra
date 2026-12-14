@@ -53,6 +53,9 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraShelfSkeletonRow
+import com.audra.music.ui.components.AudraShimmerBox
+import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraObsidian
@@ -217,13 +220,29 @@ fun MoodsAndGenresScreen(
 
         if (uiState.exploreMoodsAndGenres.isEmpty() && uiState.isLoadingExplore) {
             item {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp)
                 ) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                    repeat(6) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            AudraShimmerBox(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            AudraShimmerBox(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -418,16 +437,24 @@ fun MoodCategoryDetailScreen(
 
             if (uiState.isLoadingMoodCategory && uiState.moodCategoryShelves.isEmpty() && uiState.moodCategoryTracks.isEmpty()) {
                 item {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 56.dp)
+                    AudraShelfSkeletonRow(cardSize = 152.dp, count = 3)
+                }
+                item {
+                    AudraShelfSkeletonRow(cardSize = 152.dp, count = 3)
+                }
+                item {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp)
                     ) {
-                        CircularProgressIndicator(
-                            color = category.stripeColor,
-                            strokeWidth = 2.5.dp
+                        AudraShimmerBox(
+                            modifier = Modifier
+                                .width(150.dp)
+                                .height(19.dp),
+                            shape = RoundedCornerShape(6.dp)
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        repeat(4) { AudraTrackRowSkeleton() }
                     }
                 }
             }

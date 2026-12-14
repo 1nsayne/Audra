@@ -87,6 +87,7 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
@@ -569,15 +570,11 @@ fun CollectionDetailScreen(
 
             // Tracklist
             if (uiState.isLoadingCollection && baseTracks.isEmpty()) {
-                item {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 40.dp)
-                    ) {
-                        CircularProgressIndicator(color = primary, strokeWidth = 2.5.dp)
-                    }
+                items(7) {
+                    AudraTrackRowSkeleton(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+                        artSize = 48.dp
+                    )
                 }
             } else if (displayedTracks.isEmpty()) {
                 item {

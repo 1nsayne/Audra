@@ -69,6 +69,9 @@ import com.audra.music.data.model.Track
 import com.audra.music.data.repository.SampleCatalog
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraShelfSkeletonRow
+import com.audra.music.ui.components.AudraShimmerBox
+import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraTextPrimary
@@ -287,7 +290,29 @@ fun ExploreScreen(
         }
 
         // 4. YouTube Music Signature Numbered "Top 20" Swipeable 4-Song Columns (#1 - #20)
-        if (ytTracks.isNotEmpty()) {
+        if (uiState.isLoadingExplore && ytTracks.isEmpty()) {
+            item {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                ) {
+                    AudraShimmerBox(
+                        modifier = Modifier
+                            .width(172.dp)
+                            .height(20.dp),
+                        shape = RoundedCornerShape(6.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    repeat(4) { AudraTrackRowSkeleton() }
+                }
+            }
+            item {
+                AudraShelfSkeletonRow(cardSize = 152.dp, count = 3)
+            }
+            item {
+                AudraShelfSkeletonRow(cardSize = 152.dp, count = 3)
+            }
+        } else if (ytTracks.isNotEmpty()) {
             item {
                 val pages = remember(ytTracks) { ytTracks.take(20).chunked(4) }
                 Column {

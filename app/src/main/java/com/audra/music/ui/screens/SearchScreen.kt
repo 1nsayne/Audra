@@ -51,6 +51,7 @@ import com.audra.music.data.model.Track
 import com.audra.music.data.repository.SampleCatalog
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.AudraFilterChip
+import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.components.QualityBadge
 import com.audra.music.ui.components.TrackRow
 import com.audra.music.ui.state.AudraUiState
@@ -325,6 +326,15 @@ fun SearchScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                }
+
+                if (uiState.isSearchingYt && uiState.ytSearchResults.isEmpty()) {
+                    items(5) {
+                        AudraTrackRowSkeleton(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                            artSize = 48.dp
+                        )
                     }
                 }
 
