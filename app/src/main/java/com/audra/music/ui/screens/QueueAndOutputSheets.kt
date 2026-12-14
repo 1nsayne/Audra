@@ -3,6 +3,7 @@ package com.audra.music.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,11 +20,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Timer
@@ -37,15 +37,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.OutputDeviceKind
 import com.audra.music.data.model.Track
@@ -79,6 +90,31 @@ fun QueueBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Up Next, 1 = History
     val upcomingCount = uiState.userQueue.size + uiState.contextQueue.size
+    val density = LocalDensity.current
+    val itemSpacingPx = with(density) { 6.dp.toPx() }
+    val defaultRowHeightPx = with(density) { 64.dp.toPx() }
+
+    // Active drag state across both Up Next sections
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    // Build stable position-independent keys so dragging an item never cancels its pointerInput gesture
+    val userQueueKeys = remember(uiState.userQueue) {
+        val counts = mutableMapOf<String, Int>()
+        uiState.userQueue.map { t ->
+            val n = counts.getOrDefault(t.id, 0)
+            counts[t.id] = n + 1
+            "uq_${t.id}_$n"
+        }
+    }
+    val contextQueueKeys = remember(uiState.contextQueue) {
+        val counts = mutableMapOf<String, Int>()
+        uiState.contextQueue.map { t ->
+            val n = counts.getOrDefault(t.id, 0)
+            counts[t.id] = n + 1
+            "cq_${t.id}_$n"
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -123,6 +159,7 @@ fun QueueBottomSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             LazyColumn(
+                userScrollEnabled = draggingKey == null,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -142,19 +179,26 @@ fun QueueBottomSheet(
                         item(key = "now_playing_${uiState.currentTrack.id}") {
                             QueueTrackCard(
                                 track = uiState.currentTrack,
+                                stableKey = "now_playing_${uiState.currentTrack.id}",
+                                index = 0,
+                                listSize = 1,
                                 isCurrent = true,
                                 isPlaying = uiState.isPlaying,
+                                isDragging = false,
+                                dragOffsetY = 0f,
+                                itemSpacingPx = itemSpacingPx,
+                                defaultRowHeightPx = defaultRowHeightPx,
                                 onClick = {},
-                                canMoveUp = false,
-                                canMoveDown = false,
-                                onMoveUp = null,
-                                onMoveDown = null,
+                                onDragStart = null,
+                                onDragDelta = null,
+                                onDragEnd = null,
+                                onMove = null,
                                 onRemove = null
                             )
                         }
                     }
 
-                    // 2. NEXT IN QUEUE (manually added via Play Next / Add to Queue — exact Spotify / YT Music order)
+                    // 2. NEXT IN QUEUE (manually added via Play Next / Add to Queue — drag handle to reorder)
                     if (uiState.userQueue.isNotEmpty()) {
                         item(key = "hdr_user_queue") {
                             Row(
@@ -183,23 +227,42 @@ fun QueueBottomSheet(
                         }
                         itemsIndexed(
                             items = uiState.userQueue,
-                            key = { idx, t -> "uq_${t.id}_$idx" }
+                            key = { idx, _ -> userQueueKeys[idx] }
                         ) { idx, track ->
+                            val itemKey = userQueueKeys[idx]
+                            val isDragged = draggingKey == itemKey
                             QueueTrackCard(
                                 track = track,
+                                stableKey = itemKey,
+                                index = idx,
+                                listSize = uiState.userQueue.size,
                                 isCurrent = false,
                                 isPlaying = false,
+                                isDragging = isDragged,
+                                dragOffsetY = if (isDragged) dragOffsetY else 0f,
+                                itemSpacingPx = itemSpacingPx,
+                                defaultRowHeightPx = defaultRowHeightPx,
                                 onClick = { onPlayFromUserQueue(idx) },
-                                canMoveUp = idx > 0,
-                                canMoveDown = idx < uiState.userQueue.lastIndex,
-                                onMoveUp = { onMoveUserQueue(idx, idx - 1) },
-                                onMoveDown = { onMoveUserQueue(idx, idx + 1) },
-                                onRemove = { onRemoveUserQueue(idx) }
+                                onDragStart = {
+                                    draggingKey = itemKey
+                                    dragOffsetY = 0f
+                                },
+                                onDragDelta = { delta -> dragOffsetY += delta },
+                                onDragEnd = {
+                                    draggingKey = null
+                                    dragOffsetY = 0f
+                                },
+                                onMove = { from, to, offsetAdjust ->
+                                    onMoveUserQueue(from, to)
+                                    dragOffsetY += offsetAdjust
+                                },
+                                onRemove = { onRemoveUserQueue(idx) },
+                                modifier = if (isDragged) Modifier else Modifier.animateItem()
                             )
                         }
                     }
 
-                    // 3. NEXT FROM: <Playlist / Album / Autoplay>
+                    // 3. NEXT FROM: <Playlist / Radio / Album> — also supports smooth drag-to-reorder!
                     if (uiState.contextQueue.isNotEmpty()) {
                         item(key = "hdr_context_queue") {
                             Text(
@@ -213,18 +276,37 @@ fun QueueBottomSheet(
                         }
                         itemsIndexed(
                             items = uiState.contextQueue,
-                            key = { idx, t -> "cq_${t.id}_$idx" }
+                            key = { idx, _ -> contextQueueKeys[idx] }
                         ) { idx, track ->
+                            val itemKey = contextQueueKeys[idx]
+                            val isDragged = draggingKey == itemKey
                             QueueTrackCard(
                                 track = track,
+                                stableKey = itemKey,
+                                index = idx,
+                                listSize = uiState.contextQueue.size,
                                 isCurrent = false,
                                 isPlaying = false,
+                                isDragging = isDragged,
+                                dragOffsetY = if (isDragged) dragOffsetY else 0f,
+                                itemSpacingPx = itemSpacingPx,
+                                defaultRowHeightPx = defaultRowHeightPx,
                                 onClick = { onPlayFromContextQueue(idx) },
-                                canMoveUp = idx > 0,
-                                canMoveDown = idx < uiState.contextQueue.lastIndex,
-                                onMoveUp = { onMoveContextQueue(idx, idx - 1) },
-                                onMoveDown = { onMoveContextQueue(idx, idx + 1) },
-                                onRemove = { onRemoveContextQueue(idx) }
+                                onDragStart = {
+                                    draggingKey = itemKey
+                                    dragOffsetY = 0f
+                                },
+                                onDragDelta = { delta -> dragOffsetY += delta },
+                                onDragEnd = {
+                                    draggingKey = null
+                                    dragOffsetY = 0f
+                                },
+                                onMove = { from, to, offsetAdjust ->
+                                    onMoveContextQueue(from, to)
+                                    dragOffsetY += offsetAdjust
+                                },
+                                onRemove = { onRemoveContextQueue(idx) },
+                                modifier = if (isDragged) Modifier else Modifier.animateItem()
                             )
                         }
                     }
@@ -256,13 +338,20 @@ fun QueueBottomSheet(
                         ) { _, track ->
                             QueueTrackCard(
                                 track = track,
+                                stableKey = "hist_${track.id}",
+                                index = 0,
+                                listSize = 1,
                                 isCurrent = false,
                                 isPlaying = false,
+                                isDragging = false,
+                                dragOffsetY = 0f,
+                                itemSpacingPx = itemSpacingPx,
+                                defaultRowHeightPx = defaultRowHeightPx,
                                 onClick = { onPlayHistoryTrack(track) },
-                                canMoveUp = false,
-                                canMoveDown = false,
-                                onMoveUp = null,
-                                onMoveDown = null,
+                                onDragStart = null,
+                                onDragDelta = null,
+                                onDragEnd = null,
+                                onMove = null,
                                 onRemove = null
                             )
                         }
@@ -276,27 +365,102 @@ fun QueueBottomSheet(
 @Composable
 private fun QueueTrackCard(
     track: Track,
+    stableKey: String,
+    index: Int,
+    listSize: Int,
     isCurrent: Boolean,
     isPlaying: Boolean,
+    isDragging: Boolean,
+    dragOffsetY: Float,
+    itemSpacingPx: Float,
+    defaultRowHeightPx: Float,
     onClick: () -> Unit,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMoveUp: (() -> Unit)?,
-    onMoveDown: (() -> Unit)?,
-    onRemove: (() -> Unit)?
+    onDragStart: (() -> Unit)?,
+    onDragDelta: ((Float) -> Unit)?,
+    onDragEnd: (() -> Unit)?,
+    onMove: ((from: Int, to: Int, offsetAdjust: Float) -> Unit)?,
+    onRemove: (() -> Unit)?,
+    modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+    var measuredHeightPx by remember { mutableFloatStateOf(defaultRowHeightPx) }
+    val latestIndex by rememberUpdatedState(index)
+    val latestListSize by rememberUpdatedState(listSize)
+    val latestDragOffset by rememberUpdatedState(dragOffsetY)
+    val latestMove by rememberUpdatedState(onMove)
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .zIndex(if (isDragging) 12f else 0f)
+            .onSizeChanged { if (it.height > 0) measuredHeightPx = it.height.toFloat() }
+            .graphicsLayer {
+                translationY = if (isDragging) dragOffsetY else 0f
+                scaleX = if (isDragging) 1.03f else 1f
+                scaleY = if (isDragging) 1.03f else 1f
+            }
+            .then(
+                if (isDragging) Modifier.shadow(16.dp, RoundedCornerShape(14.dp))
+                else Modifier
+            )
             .clip(RoundedCornerShape(14.dp))
             .background(
-                if (isCurrent) track.artwork.primaryColor.copy(alpha = 0.16f)
-                else AudraSurfaceElevated.copy(alpha = 0.6f)
+                when {
+                    isDragging -> Color(0xFF282A33)
+                    isCurrent -> track.artwork.primaryColor.copy(alpha = 0.16f)
+                    else -> AudraSurfaceElevated.copy(alpha = 0.6f)
+                }
             )
-            .clickable(enabled = !isCurrent, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .then(
+                if (isDragging) Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                else Modifier
+            )
+            .clickable(enabled = !isCurrent && !isDragging, onClick = onClick)
+            .padding(start = if (onMove != null) 4.dp else 10.dp, end = 10.dp, top = 9.dp, bottom = 9.dp)
     ) {
+        if (onMove != null && onDragStart != null && onDragDelta != null && onDragEnd != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(28.dp)
+                    .height(44.dp)
+                    .pointerInput(stableKey) {
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onDragStart()
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                onDragDelta(dragAmount)
+                                val step = measuredHeightPx + itemSpacingPx
+                                val curOffset = latestDragOffset + dragAmount
+                                val curIdx = latestIndex
+                                val size = latestListSize
+                                if (curOffset > step * 0.55f && curIdx < size - 1) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestMove?.invoke(curIdx, curIdx + 1, -step)
+                                } else if (curOffset < -step * 0.55f && curIdx > 0) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestMove?.invoke(curIdx, curIdx - 1, step)
+                                }
+                            },
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragEnd() }
+                        )
+                    }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DragHandle,
+                    contentDescription = "Drag to reorder",
+                    tint = if (isDragging) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.24f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+
         Box(modifier = Modifier.size(46.dp)) {
             AudraArtwork(
                 spec = track.artwork,
@@ -343,38 +507,10 @@ private fun QueueTrackCard(
             }
         }
 
-        if (onMoveUp != null) {
-            IconButton(
-                enabled = canMoveUp,
-                onClick = onMoveUp,
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowUpward,
-                    contentDescription = "Move up",
-                    tint = if (canMoveUp) AudraTextSecondary else AudraTextTertiary.copy(alpha = 0.3f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-        if (onMoveDown != null) {
-            IconButton(
-                enabled = canMoveDown,
-                onClick = onMoveDown,
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowDownward,
-                    contentDescription = "Move down",
-                    tint = if (canMoveDown) AudraTextSecondary else AudraTextTertiary.copy(alpha = 0.3f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
         if (onRemove != null) {
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(30.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
