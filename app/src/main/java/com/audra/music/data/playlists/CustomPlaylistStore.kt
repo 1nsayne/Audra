@@ -37,7 +37,9 @@ data class CustomPlaylistEntity(
             style = ArtworkStyle.entries[abs(id.hashCode()) % ArtworkStyle.entries.size],
             monogram = name.take(2).uppercase().ifBlank { "PL" }
         )
-        val art = tracks.firstOrNull()?.artwork ?: defaultArt
+        val art = tracks.firstOrNull { !it.artwork.imageUri.isNullOrBlank() }?.artwork
+            ?: tracks.firstOrNull()?.artwork
+            ?: defaultArt
         val hasLocal = tracks.any { it.source == AudioSource.LOCAL }
         val hasYt = tracks.any { it.source == AudioSource.YOUTUBE_MUSIC || it.source == AudioSource.DOWNLOADED }
         val source = when {

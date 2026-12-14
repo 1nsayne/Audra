@@ -1152,15 +1152,30 @@ class YouTubeMusicClient(
     }
 
     private fun extractBestThumbnail(item: JSONObject): String? {
-        val thumbs = item.optJSONObject("thumbnail")
-            ?.optJSONObject("musicThumbnailRenderer")
-            ?.optJSONObject("thumbnail")
-            ?.optJSONArray("thumbnails")
-            ?: return null
-        if (thumbs.length() == 0) return null
-        val url = thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
-        if (url.isBlank()) return null
-        return url.replace(Regex("""=w\d+-h\d+"""), "=w544-h544")
+        val candidates = listOfNotNull(
+            item.optJSONObject("thumbnailRenderer")
+                ?.optJSONObject("musicThumbnailRenderer")
+                ?.optJSONObject("thumbnail")
+                ?.optJSONArray("thumbnails"),
+            item.optJSONObject("thumbnail")
+                ?.optJSONObject("musicThumbnailRenderer")
+                ?.optJSONObject("thumbnail")
+                ?.optJSONArray("thumbnails"),
+            item.optJSONObject("thumbnailRenderer")
+                ?.optJSONObject("croppedSquareThumbnailRenderer")
+                ?.optJSONObject("thumbnail")
+                ?.optJSONArray("thumbnails"),
+            item.optJSONObject("thumbnail")
+                ?.optJSONObject("croppedSquareThumbnailRenderer")
+                ?.optJSONObject("thumbnail")
+                ?.optJSONArray("thumbnails"),
+            item.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+        )
+        val thumbs = candidates.firstOrNull { it.length() > 0 } ?: return null
+        val rawUrl = thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty().trim()
+        if (rawUrl.isBlank()) return null
+        val normalized = if (rawUrl.startsWith("//")) "https:$rawUrl" else rawUrl
+        return normalized.replace(Regex("""=w\d+-h\d+"""), "=w544-h544")
     }
 
     private fun extractRunsText(obj: JSONObject?): String {

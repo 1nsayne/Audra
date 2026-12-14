@@ -216,7 +216,7 @@ class LocalMusicRepository(private val context: Context) {
                         subtitle = "${hiRes.size} FLAC / WAV / ALAC tracks",
                         type = CollectionType.MIX,
                         source = AudioSource.LOCAL,
-                        artwork = hiRes.first().artwork,
+                        artwork = hiRes.firstOrNull { !it.artwork.imageUri.isNullOrBlank() }?.artwork ?: hiRes.first().artwork,
                         trackIds = hiRes.map { it.id },
                         description = "Bit-perfect eligible lossless audio discovered on your device."
                     )
@@ -231,7 +231,7 @@ class LocalMusicRepository(private val context: Context) {
                         subtitle = "${favs.size} favorite tracks",
                         type = CollectionType.PLAYLIST,
                         source = AudioSource.LOCAL,
-                        artwork = favs.first().artwork,
+                        artwork = favs.firstOrNull { !it.artwork.imageUri.isNullOrBlank() }?.artwork ?: favs.first().artwork,
                         trackIds = favs.map { it.id },
                         description = "Your starred tracks in Audra."
                     )

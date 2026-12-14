@@ -727,17 +727,24 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             if (fetched.isNotEmpty()) {
                 cachedYtPlaylistTracksMap[browseId] = fetched
                 val ids = fetched.map { it.id }
+                val fallbackArt = fetched.firstOrNull { !it.artwork.imageUri.isNullOrBlank() }?.artwork?.imageUri
+                fun MusicCollection.withLoadedTracks(): MusicCollection = copy(
+                    trackIds = ids,
+                    artwork = if (artwork.imageUri.isNullOrBlank() && fallbackArt != null) {
+                        artwork.copy(imageUri = fallbackArt)
+                    } else artwork
+                )
                 _uiState.update { state ->
                     state.copy(
                         exploreNewReleases = state.exploreNewReleases.map {
-                            if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                            if (it.ytBrowseId == browseId) it.withLoadedTracks() else it
                         },
                         exploreCharts = state.exploreCharts.map {
-                            if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                            if (it.ytBrowseId == browseId) it.withLoadedTracks() else it
                         },
                         moodCategoryShelves = state.moodCategoryShelves.map { shelf ->
                             shelf.copy(collections = shelf.collections.map {
-                                if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                                if (it.ytBrowseId == browseId) it.withLoadedTracks() else it
                             })
                         }
                     )
