@@ -7,6 +7,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -142,7 +143,9 @@ class AudraPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        val sessionPlayer = QueueForwardingPlayer(player)
+
+        mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionActivityIntent)
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(
@@ -153,9 +156,15 @@ class AudraPlaybackService : MediaSessionService() {
                     if (controller.packageName == packageName) {
                         return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
                     }
-                    // External controllers (SystemUI, Bluetooth, WearOS, third-party) get safe transport controls only
+                    // External controllers (SystemUI lockscreen, notification, Bluetooth, WearOS) get full transport controls
                     val restrictedPlayerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
                         .buildUpon()
+                        .addAll(
+                            Player.COMMAND_SEEK_TO_NEXT,
+                            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                            Player.COMMAND_SEEK_TO_PREVIOUS,
+                            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                        )
                         .remove(Player.COMMAND_SET_MEDIA_ITEM)
                         .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
                         .remove(Player.COMMAND_SET_PLAYLIST_METADATA)
@@ -166,6 +175,74 @@ class AudraPlaybackService : MediaSessionService() {
                 }
             })
             .build()
+    }
+
+    /**
+     * Exposes Next & Previous transport commands to Android Lockscreen, Notification Shade,
+     * and Bluetooth media controls even while ExoPlayer plays one resolved stream at a time,
+     * forwarding skip requests directly to Audra's 2-tier Queue & Radio engine.
+     */
+    private class QueueForwardingPlayer(inner: ExoPlayer) : ForwardingPlayer(inner) {
+        private val listenerMap = mutableMapOf<Player.Listener, Player.Listener>()
+
+        private fun augmentCommands(base: Player.Commands): Player.Commands {
+            return base.buildUpon()
+                .addAll(
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                )
+                .build()
+        }
+
+        override fun getAvailableCommands(): Player.Commands =
+            augmentCommands(super.getAvailableCommands())
+
+        override fun isCommandAvailable(command: Int): Boolean {
+            return when (command) {
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
+                else -> super.isCommandAvailable(command)
+            }
+        }
+
+        override fun hasNextMediaItem(): Boolean = true
+
+        override fun hasPreviousMediaItem(): Boolean = true
+
+        override fun seekToNext() {
+            AudraEngineBridge.requestSkipNext()
+        }
+
+        override fun seekToNextMediaItem() {
+            AudraEngineBridge.requestSkipNext()
+        }
+
+        override fun seekToPrevious() {
+            AudraEngineBridge.requestSkipPrevious()
+        }
+
+        override fun seekToPreviousMediaItem() {
+            AudraEngineBridge.requestSkipPrevious()
+        }
+
+        override fun addListener(listener: Player.Listener) {
+            val wrapped = object : Player.Listener by listener {
+                override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                    listener.onAvailableCommandsChanged(augmentCommands(availableCommands))
+                }
+            }
+            listenerMap[listener] = wrapped
+            super.addListener(wrapped)
+        }
+
+        override fun removeListener(listener: Player.Listener) {
+            val wrapped = listenerMap.remove(listener) ?: listener
+            super.removeListener(wrapped)
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {

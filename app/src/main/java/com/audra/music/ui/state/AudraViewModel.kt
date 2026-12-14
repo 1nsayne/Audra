@@ -272,6 +272,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         observeListeningHistory()
         observeIntegrations()
         startPositionTicker()
+        AudraEngineBridge.onSkipNextRequest = { viewModelScope.launch { skipNext() } }
+        AudraEngineBridge.onSkipPreviousRequest = { viewModelScope.launch { skipPrevious() } }
     }
 
     private fun detectUserCountry(): Pair<String, String> {
@@ -3136,6 +3138,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         moodCategoryJob?.cancel()
         homeMoodJob?.cancel()
         queuePrefetchJob?.cancel()
+        AudraEngineBridge.onSkipNextRequest = null
+        AudraEngineBridge.onSkipPreviousRequest = null
         listenTogetherClient.leaveRoom()
         discordRemoteAuth.cancel()
         discordRpc.disconnect()

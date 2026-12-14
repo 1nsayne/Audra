@@ -23,6 +23,20 @@ object AudraEngineBridge {
     private val _liveCodecDetail = MutableStateFlow<String?>(null)
     val liveCodecDetail: StateFlow<String?> = _liveCodecDetail.asStateFlow()
 
+    @Volatile
+    var onSkipNextRequest: (() -> Unit)? = null
+
+    @Volatile
+    var onSkipPreviousRequest: (() -> Unit)? = null
+
+    fun requestSkipNext() {
+        onSkipNextRequest?.invoke()
+    }
+
+    fun requestSkipPrevious() {
+        onSkipPreviousRequest?.invoke()
+    }
+
     fun updateDspConfig(config: DspConfig) {
         _dspConfig.value = config
     }
