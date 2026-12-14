@@ -188,8 +188,8 @@ fun AudraApp(
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
             showSettings -> showSettings = false
-            showSearch -> showSearch = false
             activeCollection != null -> activeCollection = null
+            showSearch -> showSearch = false
             uiState.activeMoodCategory != null -> viewModel.closeMoodGenreCategory()
             showMoodsAndGenres -> showMoodsAndGenres = false
             activeTab == AudraTab.HOME && uiState.selectedHomeMood != null -> viewModel.selectHomeMood(null)
@@ -338,34 +338,15 @@ fun AudraApp(
                     )
                 }
 
-                showSearch -> {
-                    SearchScreen(
-                        uiState = uiState,
-                        bottomContentPadding = bottomListInset,
-                        onQueryChange = viewModel::setSearchQuery,
-                        onSourceFilterChange = viewModel::setSearchFilterSource,
-                        onClearRecent = viewModel::clearRecentSearches,
-                        onPlayTrack = { track, _ ->
-                            // Like YouTube Music & Spotify: tapping a searched song starts a smart genre/band Radio queue!
-                            viewModel.playTrack(track, newQueue = null, startRadio = true)
-                        },
-                        onOpenCollection = { col ->
-                            showSearch = false
-                            openCollectionAction(col)
-                        },
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onToggleDownload = viewModel::toggleDownload,
-                        onAddToQueueNext = { actionSheetTrack = it },
-                        onBack = { showSearch = false }
-                    )
-                }
-
                 activeCollection != null -> {
                     val col = uiState.collections.find { it.id == activeCollection!!.id }
                         ?: uiState.exploreNewReleases.find { it.id == activeCollection!!.id }
                         ?: uiState.exploreCharts.find { it.id == activeCollection!!.id }
                         ?: uiState.moodCategoryShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
                         ?: uiState.homeMoodShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
+                        ?: uiState.searchResults.albums.find { it.id == activeCollection!!.id }
+                        ?: uiState.searchResults.playlists.find { it.id == activeCollection!!.id }
+                        ?: viewModel.resolveCachedArtistCollection(activeCollection!!.id)
                         ?: activeCollection!!
                     CollectionDetailScreen(
                         collection = col,
@@ -383,7 +364,7 @@ fun AudraApp(
                         onStartTrackRadio = viewModel::startTrackRadio,
                         onOpenAlbumOrArtistSearch = { query ->
                             activeCollection = null
-                            viewModel.setSearchQuery(query)
+                            viewModel.submitSearch(query)
                             showSearch = true
                         },
                         onPlayCollectionNext = viewModel::addCollectionToQueueNext,
@@ -394,6 +375,37 @@ fun AudraApp(
                         onDeletePlaylist = { playlistToDelete = it },
                         onMoveTrack = viewModel::moveTrackInCustomPlaylist,
                         onRemoveTrack = viewModel::removeTrackFromCustomPlaylist
+                    )
+                }
+
+                showSearch -> {
+                    SearchScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onQueryChange = { viewModel.setSearchQuery(it) },
+                        onSubmitSearch = viewModel::submitSearch,
+                        onCategoryTabChange = viewModel::setSearchCategoryTab,
+                        onRemoveRecent = viewModel::removeRecentSearch,
+                        onClearRecent = viewModel::clearRecentSearches,
+                        onPlayTrack = { track, _ ->
+                            // Like YouTube Music & Spotify: tapping a searched song starts a smart genre/band Radio queue!
+                            viewModel.playTrack(track, newQueue = null, startRadio = true)
+                        },
+                        onOpenCollection = { col ->
+                            openCollectionAction(col)
+                        },
+                        onOpenArtist = { artist ->
+                            val col = viewModel.buildArtistCollection(artist)
+                            openCollectionAction(col)
+                        },
+                        onOpenMoodCategory = { item ->
+                            showSearch = false
+                            viewModel.openMoodGenreCategory(item)
+                        },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onToggleDownload = viewModel::toggleDownload,
+                        onAddToQueueNext = { actionSheetTrack = it },
+                        onBack = { showSearch = false }
                     )
                 }
 
@@ -445,7 +457,7 @@ fun AudraApp(
                             onOpenSettings = { showSettings = true },
                             onOpenSearch = { showSearch = true },
                             onSelectMood = { mood ->
-                                viewModel.setSearchQuery(mood)
+                                viewModel.submitSearch(mood)
                                 showSearch = true
                             },
                             onSelectHomeMood = viewModel::selectHomeMood
@@ -469,7 +481,7 @@ fun AudraApp(
                             onRefreshExplore = viewModel::refreshExploreTracks,
                             onSignInYouTube = { showYouTubeLogin = true },
                             onMoodClick = { mood ->
-                                viewModel.setSearchQuery(mood)
+                                viewModel.submitSearch(mood)
                                 showSearch = true
                             },
                             onOpenMoodsAndGenres = { showMoodsAndGenres = true },

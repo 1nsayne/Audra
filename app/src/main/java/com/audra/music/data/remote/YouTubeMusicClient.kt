@@ -11,6 +11,7 @@ import com.audra.music.data.model.MoodCategoryShelf
 import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.QualityTier
+import com.audra.music.data.model.SearchArtistResult
 import com.audra.music.data.model.Track
 import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.remote.YouTubeAuthHelper.applyYouTubeMusicAuth
@@ -78,20 +79,17 @@ class YouTubeMusicClient(
         }
     }
 
-    suspend fun searchSongs(query: String, limit: Int = 18): List<Track> = withContext(Dispatchers.IO) {
-        val trimmed = query.trim()
+    suspend fun fetchSearchSuggestions(input: String): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = input.trim()
         if (trimmed.isEmpty()) return@withContext emptyList()
-
         runCatching {
             val payload = JSONObject().apply {
                 put("context", webRemixContext())
-                put("query", trimmed)
-                put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D")
+                put("input", trimmed)
             }
-
             val req = Request.Builder()
-                .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .url("https://music.youtube.com/youtubei/v1/music/get_search_suggestions?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
                 .header("Origin", "https://music.youtube.com")
                 .header("Referer", "https://music.youtube.com/")
                 .header("X-YouTube-Client-Name", "67")
@@ -104,12 +102,246 @@ class YouTubeMusicClient(
                 if (!resp.isSuccessful) return@use emptyList()
                 val body = resp.body?.string().orEmpty()
                 if (body.isBlank()) return@use emptyList()
-                parseSearchSongsResponse(JSONObject(body), limit)
+                val renderers = mutableListOf<JSONObject>()
+                collectRenderers(JSONObject(body), "searchSuggestionRenderer", renderers)
+                val out = mutableListOf<String>()
+                for (r in renderers) {
+                    val text = extractRunsText(r.optJSONObject("suggestion"))
+                    if (text.isNotBlank() && out.none { it.equals(text, ignoreCase = true) }) {
+                        out.add(text)
+                    }
+                    if (out.size >= 8) break
+                }
+                out
             }
-        }.getOrElse { e ->
-            Log.w(TAG, "Search failed for '$query'", e)
-            emptyList()
+        }.getOrElse { emptyList() }
+    }
+
+    suspend fun searchSongs(query: String, limit: Int = 20): List<Track> =
+        searchTracksWithParams(query, "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D", limit)
+
+    suspend fun searchVideos(query: String, limit: Int = 20): List<Track> =
+        searchTracksWithParams(query, "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D", limit)
+
+    private suspend fun searchTracksWithParams(query: String, params: String, limit: Int): List<Track> =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@withContext emptyList()
+
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("context", webRemixContext())
+                    put("query", trimmed)
+                    put("params", params)
+                }
+
+                val req = Request.Builder()
+                    .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                    .header("Origin", "https://music.youtube.com")
+                    .header("Referer", "https://music.youtube.com/")
+                    .header("X-YouTube-Client-Name", "67")
+                    .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                    .applyYouTubeMusicAuth(authCookie)
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use emptyList()
+                    parseSearchSongsResponse(JSONObject(body), limit)
+                }
+            }.getOrElse { e ->
+                Log.w(TAG, "Search failed for '$query'", e)
+                emptyList()
+            }
         }
+
+    suspend fun searchAlbums(query: String, limit: Int = 16): List<MusicCollection> = withContext(Dispatchers.IO) {
+        searchCollectionsWithParams(
+            query = query,
+            params = "EgWKAQIYAWoKEAkQBRAKEAMQBA%3D%3D",
+            idPrefix = "yt_salb_",
+            defaultType = CollectionType.ALBUM,
+            limit = limit
+        )
+    }
+
+    suspend fun searchCommunityPlaylists(query: String, limit: Int = 16): List<MusicCollection> = withContext(Dispatchers.IO) {
+        val community = searchCollectionsWithParams(
+            query = query,
+            params = "EgeKAQQoAEABagwQDhAKEAMQBRAJEAQ%3D",
+            idPrefix = "yt_spl_",
+            defaultType = CollectionType.PLAYLIST,
+            limit = limit
+        )
+        if (community.isNotEmpty()) community
+        else searchCollectionsWithParams(
+            query = query,
+            params = "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D",
+            idPrefix = "yt_spl_",
+            defaultType = CollectionType.PLAYLIST,
+            limit = limit
+        )
+    }
+
+    suspend fun searchArtists(query: String, limit: Int = 10): List<SearchArtistResult> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("query", trimmed)
+                put("params", "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D")
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(authCookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+                val renderers = mutableListOf<JSONObject>()
+                collectRenderers(JSONObject(body), "musicResponsiveListItemRenderer", renderers)
+
+                val out = mutableListOf<SearchArtistResult>()
+                val seen = mutableSetOf<String>()
+                for (item in renderers) {
+                    if (out.size >= limit) break
+                    val browseId = item.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")
+                        ?.optString("browseId")
+                        ?.takeIf { it.isNotBlank() } ?: continue
+                    if (!seen.add(browseId)) continue
+
+                    val cols = item.optJSONArray("flexColumns") ?: continue
+                    val name = extractRunsText(
+                        cols.optJSONObject(0)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                    ).ifBlank { continue }
+                    val subtitle = extractRunsText(
+                        cols.optJSONObject(1)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                    ).ifBlank { "Artist" }
+                    val thumb = extractBestThumbnail(item)
+                    val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+                    out.add(
+                        SearchArtistResult(
+                            id = "yt_art_$browseId",
+                            name = name,
+                            subtitle = subtitle,
+                            browseId = browseId,
+                            artwork = ArtworkSpec(
+                                primaryColor = seed.first,
+                                secondaryColor = seed.second,
+                                accentColor = seed.third,
+                                style = ArtworkStyle.ORBITAL_RINGS,
+                                monogram = name.take(2).uppercase(),
+                                imageUri = thumb
+                            )
+                        )
+                    )
+                }
+                out
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    private fun searchCollectionsWithParams(
+        query: String,
+        params: String,
+        idPrefix: String,
+        defaultType: CollectionType,
+        limit: Int
+    ): List<MusicCollection> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("query", trimmed)
+                put("params", params)
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(authCookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+
+                val renderers = mutableListOf<JSONObject>()
+                collectRenderers(JSONObject(body), "musicResponsiveListItemRenderer", renderers)
+
+                val out = mutableListOf<MusicCollection>()
+                val seen = mutableSetOf<String>()
+                for (item in renderers) {
+                    if (out.size >= limit) break
+                    val browseId = item.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")
+                        ?.optString("browseId")
+                        ?.takeIf { it.isNotBlank() } ?: continue
+                    if (!seen.add(browseId)) continue
+
+                    val cols = item.optJSONArray("flexColumns") ?: continue
+                    val title = extractRunsText(
+                        cols.optJSONObject(0)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                    ).ifBlank { continue }
+                    val subtitle = extractRunsText(
+                        cols.optJSONObject(1)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                    ).ifBlank { if (defaultType == CollectionType.ALBUM) "Album" else "Playlist" }
+
+                    val thumb = extractBestThumbnail(item)
+                    val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+                    val style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size]
+
+                    out.add(
+                        MusicCollection(
+                            id = "$idPrefix$browseId",
+                            title = title,
+                            subtitle = subtitle,
+                            type = if (browseId.startsWith("MPREb")) CollectionType.ALBUM else defaultType,
+                            source = AudioSource.YOUTUBE_MUSIC,
+                            artwork = ArtworkSpec(
+                                primaryColor = seed.first,
+                                secondaryColor = seed.second,
+                                accentColor = seed.third,
+                                style = style,
+                                monogram = title.take(2).uppercase(),
+                                imageUri = thumb
+                            ),
+                            trackIds = emptyList(),
+                            description = subtitle,
+                            ytBrowseId = browseId
+                        )
+                    )
+                }
+                out
+            }
+        }.getOrElse { emptyList() }
     }
 
     /**
@@ -877,7 +1109,18 @@ class YouTubeMusicClient(
             "VL$browseId"
         } else browseId
         val root = browseAuthenticated(resolvedId, cookie) ?: return@withContext emptyList()
-        parseSearchSongsResponse(root, limit)
+        val headerThumb = extractHeaderThumbnail(root)
+        val parsed = parseSearchSongsResponse(root, limit, fallbackCoverUri = headerThumb)
+        // For Artist channels (UC...), supplement their top 5 shelf with additional top tracks if needed
+        parsed
+    }
+
+    private fun extractHeaderThumbnail(root: JSONObject): String? {
+        val headers = mutableListOf<JSONObject>()
+        collectRenderers(root, "musicResponsiveHeaderRenderer", headers)
+        if (headers.isEmpty()) collectRenderers(root, "musicDetailHeaderRenderer", headers)
+        if (headers.isEmpty()) collectRenderers(root, "musicImmersiveHeaderRenderer", headers)
+        return headers.firstOrNull()?.let { extractBestThumbnail(it) }
     }
 
     private fun browseAuthenticated(browseId: String, cookie: String?): JSONObject? {
@@ -1044,14 +1287,18 @@ class YouTubeMusicClient(
         }.getOrDefault(false)
     }
 
-    private fun parseSearchSongsResponse(root: JSONObject, limit: Int): List<Track> {
+    private fun parseSearchSongsResponse(
+        root: JSONObject,
+        limit: Int,
+        fallbackCoverUri: String? = null
+    ): List<Track> {
         val results = mutableListOf<Track>()
         val renderers = mutableListOf<JSONObject>()
         collectRenderers(root, "musicResponsiveListItemRenderer", renderers)
 
         for (item in renderers) {
             if (results.size >= limit) break
-            val track = parseMusicListItem(item) ?: continue
+            val track = parseMusicListItem(item, fallbackCoverUri) ?: continue
             if (results.none { it.youtubeVideoId == track.youtubeVideoId }) {
                 results.add(track)
             }
@@ -1059,7 +1306,7 @@ class YouTubeMusicClient(
         return results
     }
 
-    private fun parseMusicListItem(item: JSONObject): Track? {
+    private fun parseMusicListItem(item: JSONObject, fallbackCoverUri: String? = null): Track? {
         val videoId = extractVideoId(item) ?: return null
         val flexColumns = item.optJSONArray("flexColumns") ?: return null
 
@@ -1091,6 +1338,7 @@ class YouTubeMusicClient(
         val album = cleanParts.getOrNull(1) ?: "YouTube Music"
 
         val thumbUrl = extractBestThumbnail(item)
+            ?: fallbackCoverUri
             ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
         val seed = paletteSeeds[abs(videoId.hashCode()) % paletteSeeds.size]

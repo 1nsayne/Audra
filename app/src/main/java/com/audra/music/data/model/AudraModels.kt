@@ -280,3 +280,34 @@ data class MoodCategoryShelf(
     val title: String,
     val collections: List<MusicCollection>
 )
+
+enum class SearchCategoryTab(val label: String) {
+    ALL("All"),
+    SONGS("Songs"),
+    VIDEOS("Videos"),
+    ALBUMS("Albums"),
+    PLAYLISTS("Playlists"),
+    ARTISTS("Artists"),
+    LIBRARY("Library")
+}
+
+@Immutable
+data class SearchArtistResult(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val browseId: String,
+    val artwork: ArtworkSpec
+)
+
+@Immutable
+data class SearchResultsBundle(
+    val songs: List<Track> = emptyList(),
+    val videos: List<Track> = emptyList(),
+    val albums: List<MusicCollection> = emptyList(),
+    val playlists: List<MusicCollection> = emptyList(),
+    val artists: List<SearchArtistResult> = emptyList()
+) {
+    val isEmpty: Boolean
+        get() = songs.isEmpty() && videos.isEmpty() && albums.isEmpty() && playlists.isEmpty() && artists.isEmpty()
+}

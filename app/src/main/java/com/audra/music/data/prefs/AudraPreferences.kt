@@ -51,7 +51,8 @@ data class PersistedAudraState(
     val spotifyRefreshToken: String? = null,
     val spotifyClientId: String? = null,
     val spotifyUserName: String? = null,
-    val spotifyAvatarUrl: String? = null
+    val spotifyAvatarUrl: String? = null,
+    val recentSearches: List<String> = emptyList()
 )
 
 class AudraPreferences(private val context: Context) {
@@ -95,6 +96,7 @@ class AudraPreferences(private val context: Context) {
         val SPOTIFY_CLIENT_ID = stringPreferencesKey("spotify_client_id")
         val SPOTIFY_USER_NAME = stringPreferencesKey("spotify_user_name")
         val SPOTIFY_AVATAR_URL = stringPreferencesKey("spotify_avatar_url")
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
     }
 
     val stateFlow: Flow<PersistedAudraState> = context.audraDataStore.data.map { prefs ->
@@ -143,7 +145,12 @@ class AudraPreferences(private val context: Context) {
             spotifyRefreshToken = prefs[Keys.SPOTIFY_REFRESH_TOKEN]?.takeIf { it.isNotBlank() },
             spotifyClientId = prefs[Keys.SPOTIFY_CLIENT_ID]?.takeIf { it.isNotBlank() },
             spotifyUserName = prefs[Keys.SPOTIFY_USER_NAME]?.takeIf { it.isNotBlank() },
-            spotifyAvatarUrl = prefs[Keys.SPOTIFY_AVATAR_URL]?.takeIf { it.isNotBlank() }
+            spotifyAvatarUrl = prefs[Keys.SPOTIFY_AVATAR_URL]?.takeIf { it.isNotBlank() },
+            recentSearches = prefs[Keys.RECENT_SEARCHES]
+                ?.split("\n")
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
         )
     }
 
@@ -153,6 +160,18 @@ class AudraPreferences(private val context: Context) {
 
     suspend fun savePinnedCollections(ids: Set<String>) {
         context.audraDataStore.edit { it[Keys.PINNED_COLLECTION_IDS] = ids }
+    }
+
+    suspend fun saveRecentSearches(queries: List<String>) {
+        context.audraDataStore.edit {
+            val serialized = queries.map { it.replace("\n", " ").trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(10)
+                .joinToString("\n")
+            if (serialized.isNotBlank()) it[Keys.RECENT_SEARCHES] = serialized
+            else it.remove(Keys.RECENT_SEARCHES)
+        }
     }
 
     suspend fun saveAppearance(localOnly: Boolean, amoled: Boolean, dynamicTheme: Boolean, showBadges: Boolean) {

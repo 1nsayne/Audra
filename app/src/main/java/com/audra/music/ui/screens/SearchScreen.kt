@@ -22,13 +22,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -36,222 +40,373 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.audra.music.data.model.AudioSource
-import com.audra.music.data.model.LibrarySourceFilter
+import androidx.compose.ui.unit.sp
+import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
+import com.audra.music.data.model.SearchArtistResult
+import com.audra.music.data.model.SearchCategoryTab
 import com.audra.music.data.model.Track
 import com.audra.music.data.repository.SampleCatalog
+import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
-import com.audra.music.ui.components.AudraFilterChip
+import com.audra.music.ui.components.AudraShelfSkeletonRow
 import com.audra.music.ui.components.AudraTrackRowSkeleton
-import com.audra.music.ui.components.QualityBadge
 import com.audra.music.ui.components.TrackRow
+import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
-import com.audra.music.ui.theme.AudraGlassBorder
-import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
-import com.audra.music.ui.theme.LocalAudraPalette
+
+private val SearchPillBg = Color(0xFF1C1D21)
+private val SearchSubtleGray = Color(0xFF9A9AA2)
 
 @Composable
 fun SearchScreen(
     uiState: AudraUiState,
     bottomContentPadding: Dp,
     onQueryChange: (String) -> Unit,
-    onSourceFilterChange: (LibrarySourceFilter) -> Unit,
+    onSubmitSearch: (String) -> Unit,
+    onCategoryTabChange: (SearchCategoryTab) -> Unit,
+    onRemoveRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
     onPlayTrack: (Track, List<Track>?) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
+    onOpenArtist: (SearchArtistResult) -> Unit,
+    onOpenMoodCategory: (MoodGenreItem) -> Unit = {},
     onToggleFavorite: (String) -> Unit,
     onToggleDownload: (Track) -> Unit,
     onAddToQueueNext: (Track) -> Unit,
     onBack: () -> Unit = {}
 ) {
-    val accent = LocalAudraPalette.current.primaryGlow
-    val q = uiState.searchQuery.trim()
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var showSuggestions by remember { mutableStateOf(false) }
 
-    val matchedTracks = uiState.tracks.filter { track ->
-        val sourceOk = when (uiState.searchFilterSource) {
-            LibrarySourceFilter.ALL -> true
-            LibrarySourceFilter.LOCAL -> track.source == AudioSource.LOCAL
-            LibrarySourceFilter.YOUTUBE_MUSIC -> track.source == AudioSource.YOUTUBE_MUSIC
-            LibrarySourceFilter.DOWNLOADED -> track.isDownloaded
+    LaunchedEffect(Unit) {
+        if (uiState.searchQuery.isBlank()) {
+            runCatching { focusRequester.requestFocus() }
         }
-        sourceOk && (q.isEmpty() ||
-            track.title.contains(q, ignoreCase = true) ||
-            track.artist.contains(q, ignoreCase = true) ||
-            track.album.contains(q, ignoreCase = true) ||
-            track.format.codec.contains(q, ignoreCase = true))
     }
 
-    val matchedCollections = uiState.collections.filter { col ->
-        q.isNotEmpty() && (col.title.contains(q, ignoreCase = true) || col.subtitle.contains(q, ignoreCase = true))
+    val q = uiState.searchQuery.trim()
+    val tab = uiState.searchCategoryTab
+    val res = uiState.searchResults
+
+    val matchedLibraryTracks = remember(uiState.tracks, q) {
+        if (q.isEmpty()) emptyList()
+        else uiState.tracks.filter { track ->
+            track.title.contains(q, ignoreCase = true) ||
+                track.artist.contains(q, ignoreCase = true) ||
+                track.album.contains(q, ignoreCase = true) ||
+                track.format.codec.contains(q, ignoreCase = true)
+        }.take(20)
+    }
+
+    val matchedLibraryCollections = remember(uiState.collections, q) {
+        if (q.isEmpty()) emptyList()
+        else uiState.collections.filter { col ->
+            col.title.contains(q, ignoreCase = true) || col.subtitle.contains(q, ignoreCase = true)
+        }.take(10)
+    }
+
+    fun triggerSubmit(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        showSuggestions = false
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        onSubmitSearch(clean)
     }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 16.dp, bottom = bottomContentPadding),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // 1. Compact Inline Back + Search Pill Bar
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 16.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF161618))
-                        .border(0.8.dp, AudraGlassBorder, CircleShape)
-                        .clickable(onClick = onBack)
+                        .background(SearchPillBg)
+                        .clickable {
+                            keyboardController?.hide()
+                            onBack()
+                        }
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = AudraTextPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(24.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = "Search",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = AudraTextPrimary
-                )
-            }
-        }
 
-        // Glass Pill Search Bar
-        item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .padding(horizontal = 20.dp)
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AudraSurfaceElevated)
-                    .border(0.85.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 14.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    tint = AudraTextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
                 Spacer(modifier = Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (uiState.searchQuery.isEmpty()) {
-                        Text(
-                            text = "Songs, artists, FLAC, YouTube Music...",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = AudraTextTertiary
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(23.dp))
+                        .background(SearchPillBg)
+                        .border(0.75.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(23.dp))
+                        .padding(horizontal = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = SearchSubtleGray,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(9.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (uiState.searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search songs, artists, albums, videos...",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                                color = AudraTextTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = { next ->
+                                showSuggestions = next.isNotBlank()
+                                onQueryChange(next)
+                            },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = Color.White,
+                                fontSize = 15.sp
+                            ),
+                            cursorBrush = SolidColor(Color.White),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { triggerSubmit(uiState.searchQuery) }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
                         )
                     }
-                    BasicTextField(
-                        value = uiState.searchQuery,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = AudraTextPrimary),
-                        cursorBrush = SolidColor(accent),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (uiState.searchQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onQueryChange("") },
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            tint = AudraTextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                showSuggestions = false
+                                onQueryChange("")
+                                runCatching { focusRequester.requestFocus() }
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = SearchSubtleGray,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Source Filter Scope
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(LibrarySourceFilter.entries) { filter ->
-                    AudraFilterChip(
-                        label = filter.label,
-                        selected = uiState.searchFilterSource == filter,
-                        accentColor = accent,
-                        onClick = { onSourceFilterChange(filter) }
-                    )
+        // 2. Search Category Pills (All | Songs | Videos | Albums | Playlists | Artists | Library)
+        if (q.isNotEmpty()) {
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(SearchCategoryTab.entries) { cat ->
+                        val selected = tab == cat
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .height(33.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) Color.White else SearchPillBg)
+                                .border(
+                                    width = if (selected) 0.dp else 0.6.dp,
+                                    color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.08f),
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    showSuggestions = false
+                                    keyboardController?.hide()
+                                    onCategoryTabChange(cat)
+                                }
+                                .padding(horizontal = 14.dp)
+                        ) {
+                            Text(
+                                text = cat.label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 13.sp
+                                ),
+                                color = if (selected) Color.Black else Color.White
+                            )
+                        }
+                    }
                 }
             }
         }
 
+        // 3. Live Autocomplete Suggestions Dropdown (while actively typing)
+        if (showSuggestions && uiState.searchSuggestions.isNotEmpty() && q.isNotEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF15161A))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                ) {
+                    uiState.searchSuggestions.take(6).forEach { suggestion ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { triggerSubmit(suggestion) }
+                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = SearchSubtleGray,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    onQueryChange(suggestion)
+                                    showSuggestions = true
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NorthWest,
+                                    contentDescription = "Fill query",
+                                    tint = SearchSubtleGray,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Empty Query State: Recent Searches + Trending Quick Chips + Browse All
         if (q.isEmpty()) {
-            // Recent Searches
             if (uiState.recentSearches.isNotEmpty()) {
                 item {
-                    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Recent Searches",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = AudraTextPrimary
+                                text = "Recent searches",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp
+                                ),
+                                color = Color.White
                             )
                             Text(
-                                text = "Clear",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = accent,
+                                text = "Clear all",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = SearchSubtleGray,
                                 modifier = Modifier.clickable(onClick = onClearRecent)
                             )
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(uiState.recentSearches) { recent ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
+                        Spacer(modifier = Modifier.height(8.dp))
+                        uiState.recentSearches.forEach { recent ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { triggerSubmit(recent) }
+                                    .padding(vertical = 8.dp, horizontal = 2.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
+                                        .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.07f))
-                                        .border(0.75.dp, AudraGlassBorder, CircleShape)
-                                        .clickable { onQueryChange(recent) }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                        .background(SearchPillBg)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.History,
                                         contentDescription = null,
-                                        tint = AudraTextSecondary,
-                                        modifier = Modifier.size(14.dp)
+                                        tint = SearchSubtleGray,
+                                        modifier = Modifier.size(17.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = recent,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = AudraTextPrimary
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = recent,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { onRemoveRecent(recent) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Remove",
+                                        tint = SearchSubtleGray,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -260,10 +415,63 @@ fun SearchScreen(
                 }
             }
 
-            // Browse Categories
+            if (uiState.exploreTracks.isNotEmpty()) {
+                item {
+                    val quickTerms = remember(uiState.exploreTracks) {
+                        uiState.exploreTracks.take(8).map { it.artist.substringBefore(",").trim() }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .take(6)
+                    }
+                    if (quickTerms.isNotEmpty()) {
+                        Column {
+                            Text(
+                                text = "Popular in ${uiState.countryName.ifBlank { uiState.countryCode }}",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp
+                                ),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 18.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(quickTerms) { term ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(SearchPillBg)
+                                            .border(0.6.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                                            .clickable { triggerSubmit(term) }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = term,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Browse All Categories
             item {
-                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    SectionHeader(title = "Browse Categories")
+                Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    Text(
+                        text = "Browse all",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        ),
+                        color = Color.White
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SampleCatalog.moodsAndGenres.chunked(2).forEach { pair ->
@@ -274,7 +482,32 @@ fun SearchScreen(
                                 pair.forEach { mood ->
                                     MoodTile(
                                         mood = mood,
-                                        onClick = { onQueryChange(mood.title.substringBefore(" ")) },
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            if (mood.id == "g_8") {
+                                                val chart = uiState.exploreCharts.firstOrNull()
+                                                if (chart != null) onOpenCollection(chart)
+                                                else triggerSubmit("top 20 hits")
+                                            } else {
+                                                val key = when (mood.id) {
+                                                    "g_1" -> "opm"
+                                                    "g_2" -> "pop"
+                                                    "g_3" -> "rock"
+                                                    "g_4" -> "hip-hop"
+                                                    "g_5" -> "r&b"
+                                                    "g_6" -> "focus"
+                                                    "g_7" -> "dance"
+                                                    else -> mood.title.lowercase()
+                                                }
+                                                val liveMatch = uiState.exploreMoodsAndGenres.firstOrNull {
+                                                    it.title.equals(key, ignoreCase = true)
+                                                } ?: uiState.exploreMoodsAndGenres.firstOrNull {
+                                                    it.title.contains(key, ignoreCase = true)
+                                                }
+                                                if (liveMatch != null) onOpenMoodCategory(liveMatch)
+                                                else triggerSubmit(mood.title)
+                                            }
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -284,176 +517,555 @@ fun SearchScreen(
                 }
             }
         } else {
-            // Matching Collections
-            if (matchedCollections.isNotEmpty()) {
-                item {
-                    Column {
-                        SectionHeader(
-                            title = "Albums & Playlists",
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(matchedCollections, key = { it.id }) { col ->
-                                CollectionSquareCard(collection = col, onClick = { onOpenCollection(col) })
-                            }
-                        }
-                    }
+            // 5. Loading Shimmer Skeletons
+            if (uiState.isSearchingYt && res.isEmpty && tab != SearchCategoryTab.LIBRARY) {
+                items(6) {
+                    AudraTrackRowSkeleton(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+                        artSize = 50.dp
+                    )
                 }
-            }
-
-            // Live YouTube Music Search Results
-            if (uiState.searchFilterSource == LibrarySourceFilter.ALL || uiState.searchFilterSource == LibrarySourceFilter.YOUTUBE_MUSIC) {
-                item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                    ) {
-                        SectionHeader(
-                            title = "YouTube Music (${uiState.ytSearchResults.size})",
-                            subtitle = "Live streaming & offline download"
-                        )
-                        if (uiState.isSearchingYt) {
-                            CircularProgressIndicator(
-                                color = AudraAccentCyan,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (uiState.isSearchingYt && uiState.ytSearchResults.isEmpty()) {
-                    items(5) {
-                        AudraTrackRowSkeleton(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                            artSize = 48.dp
-                        )
-                    }
-                }
-
-                items(uiState.ytSearchResults, key = { "ytsearch_${it.id}" }) { track ->
-                    val dlProgress = uiState.downloadProgress[track.id]
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(AudraSurfaceElevated.copy(alpha = 0.72f))
-                            .clickable { onPlayTrack(track, uiState.ytSearchResults) }
-                            .padding(10.dp)
-                    ) {
-                        AudraArtwork(
-                            spec = track.artwork,
-                            modifier = Modifier.size(48.dp),
-                            cornerRadius = 10.dp
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = AudraTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AudraTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                QualityBadge(format = track.format, compact = true)
-                            }
-                        }
-                        if (dlProgress != null) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(38.dp)) {
-                                CircularProgressIndicator(
-                                    progress = { dlProgress },
-                                    color = AudraAccentCyan,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        } else {
-                            IconButton(
-                                onClick = { onToggleDownload(track) },
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                    contentDescription = "Download offline",
-                                    tint = if (track.isDownloaded) AudraAccentCyan else AudraTextSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { onAddToQueueNext(track) },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Track options",
-                                tint = AudraTextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Matching Library / Local Tracks
-            item {
-                SectionHeader(
-                    title = "In Your Library (${matchedTracks.size})",
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-            }
-
-            if (matchedTracks.isEmpty() && uiState.ytSearchResults.isEmpty() && !uiState.isSearchingYt) {
-                item {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp)
-                    ) {
-                        Text(
-                            text = "No matches for \"$q\" in ${uiState.searchFilterSource.label}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AudraTextSecondary
-                        )
-                    }
+                if (tab == SearchCategoryTab.ALL) {
+                    item { AudraShelfSkeletonRow(cardSize = 148.dp, count = 3) }
                 }
             } else {
-                items(matchedTracks, key = { "lib_${it.id}" }) { track ->
-                    TrackRow(
-                        track = track,
-                        isActive = uiState.currentTrack.id == track.id,
-                        isPlaying = uiState.isPlaying,
-                        showQualityBadge = uiState.settings.showBitrateBadges,
-                        onClick = { onPlayTrack(track, matchedTracks) },
-                        onFavoriteClick = { onToggleFavorite(track.id) },
-                        onMoreClick = { onAddToQueueNext(track) },
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                // SONGS (on ALL or SONGS tab)
+                val showSongs = (tab == SearchCategoryTab.ALL || tab == SearchCategoryTab.SONGS) && res.songs.isNotEmpty()
+                if (showSongs) {
+                    val displayedSongs = if (tab == SearchCategoryTab.ALL) res.songs.take(6) else res.songs
+                    item {
+                        SearchSectionHeader(
+                            title = "Songs",
+                            actionLabel = if (tab == SearchCategoryTab.ALL && res.songs.size > 6) "See all" else null,
+                            onAction = { onCategoryTabChange(SearchCategoryTab.SONGS) }
+                        )
+                    }
+                    items(displayedSongs, key = { "sr_song_${it.id}" }) { track ->
+                        SearchPlayableRow(
+                            track = track,
+                            isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
+                            isPlaying = uiState.isPlaying,
+                            dlProgress = uiState.downloadProgress[track.id],
+                            badge = null,
+                            onClick = {
+                                showSuggestions = false
+                                keyboardController?.hide()
+                                onPlayTrack(track, res.songs)
+                            },
+                            onDownload = { onToggleDownload(track) },
+                            onMore = { onAddToQueueNext(track) }
+                        )
+                    }
+                }
+
+                // VIDEOS (on VIDEOS tab, or automatically on ALL if songs were sparse)
+                val showVideos = (tab == SearchCategoryTab.VIDEOS || (tab == SearchCategoryTab.ALL && res.videos.isNotEmpty())) && res.videos.isNotEmpty()
+                if (showVideos) {
+                    item {
+                        SearchSectionHeader(
+                            title = "Videos & Live",
+                            actionLabel = if (tab == SearchCategoryTab.ALL) "See all" else null,
+                            onAction = { onCategoryTabChange(SearchCategoryTab.VIDEOS) }
+                        )
+                    }
+                    items(res.videos, key = { "sr_vid_${it.id}" }) { track ->
+                        SearchPlayableRow(
+                            track = track,
+                            isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
+                            isPlaying = uiState.isPlaying,
+                            dlProgress = uiState.downloadProgress[track.id],
+                            badge = "VIDEO",
+                            onClick = {
+                                showSuggestions = false
+                                keyboardController?.hide()
+                                onPlayTrack(track, res.videos)
+                            },
+                            onDownload = { onToggleDownload(track) },
+                            onMore = { onAddToQueueNext(track) }
+                        )
+                    }
+                }
+
+                // ARTISTS (carousel on ALL, full list on ARTISTS)
+                if ((tab == SearchCategoryTab.ALL || tab == SearchCategoryTab.ARTISTS) && res.artists.isNotEmpty()) {
+                    item {
+                        SearchSectionHeader(
+                            title = "Artists",
+                            actionLabel = if (tab == SearchCategoryTab.ALL && res.artists.size > 4) "See all" else null,
+                            onAction = { onCategoryTabChange(SearchCategoryTab.ARTISTS) }
+                        )
+                    }
+                    if (tab == SearchCategoryTab.ALL) {
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                items(res.artists, key = { it.id }) { artist ->
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .width(104.dp)
+                                            .clickable {
+                                                keyboardController?.hide()
+                                                onOpenArtist(artist)
+                                            }
+                                    ) {
+                                        AudraArtwork(
+                                            spec = artist.artwork,
+                                            modifier = Modifier.size(92.dp),
+                                            shape = CircleShape,
+                                            showGlassRim = false
+                                        )
+                                        Spacer(modifier = Modifier.height(7.dp))
+                                        Text(
+                                            text = artist.name,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.5.sp
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = artist.subtitle.removePrefix("Artist • ").removePrefix("Artist · "),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                            color = SearchSubtleGray,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(res.artists, key = { "artlist_${it.id}" }) { artist ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        keyboardController?.hide()
+                                        onOpenArtist(artist)
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                            ) {
+                                AudraArtwork(
+                                    spec = artist.artwork,
+                                    modifier = Modifier.size(54.dp),
+                                    shape = CircleShape,
+                                    showGlassRim = false
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = artist.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = artist.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SearchSubtleGray,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = SearchSubtleGray,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ALBUMS (carousel on ALL, full list on ALBUMS)
+                if ((tab == SearchCategoryTab.ALL || tab == SearchCategoryTab.ALBUMS) && res.albums.isNotEmpty()) {
+                    item {
+                        SearchSectionHeader(
+                            title = "Albums",
+                            actionLabel = if (tab == SearchCategoryTab.ALL && res.albums.size > 4) "See all" else null,
+                            onAction = { onCategoryTabChange(SearchCategoryTab.ALBUMS) }
+                        )
+                    }
+                    if (tab == SearchCategoryTab.ALL) {
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(res.albums, key = { it.id }) { col ->
+                                    CollectionSquareCard(
+                                        collection = col,
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            onOpenCollection(col)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(res.albums, key = { "alblist_${it.id}" }) { col ->
+                            SearchCollectionRow(
+                                collection = col,
+                                onClick = {
+                                    keyboardController?.hide()
+                                    onOpenCollection(col)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // PLAYLISTS (carousel on ALL, full list on PLAYLISTS)
+                if ((tab == SearchCategoryTab.ALL || tab == SearchCategoryTab.PLAYLISTS) && res.playlists.isNotEmpty()) {
+                    item {
+                        SearchSectionHeader(
+                            title = "Playlists",
+                            actionLabel = if (tab == SearchCategoryTab.ALL && res.playlists.size > 4) "See all" else null,
+                            onAction = { onCategoryTabChange(SearchCategoryTab.PLAYLISTS) }
+                        )
+                    }
+                    if (tab == SearchCategoryTab.ALL) {
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(res.playlists, key = { it.id }) { col ->
+                                    CollectionSquareCard(
+                                        collection = col,
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            onOpenCollection(col)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(res.playlists, key = { "pllist_${it.id}" }) { col ->
+                            SearchCollectionRow(
+                                collection = col,
+                                onClick = {
+                                    keyboardController?.hide()
+                                    onOpenCollection(col)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // IN YOUR LIBRARY (shown on ALL when matching, or exclusively on LIBRARY tab)
+                val showLibrary = tab == SearchCategoryTab.LIBRARY ||
+                    (tab == SearchCategoryTab.ALL && (matchedLibraryTracks.isNotEmpty() || matchedLibraryCollections.isNotEmpty()))
+                if (showLibrary) {
+                    if (matchedLibraryCollections.isNotEmpty()) {
+                        item {
+                            SearchSectionHeader(title = "Your playlists & albums")
+                        }
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(matchedLibraryCollections, key = { "libcol_${it.id}" }) { col ->
+                                    CollectionSquareCard(
+                                        collection = col,
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            onOpenCollection(col)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (matchedLibraryTracks.isNotEmpty()) {
+                        item {
+                            SearchSectionHeader(title = "In your library (${matchedLibraryTracks.size})")
+                        }
+                        items(matchedLibraryTracks, key = { "lib_${it.id}" }) { track ->
+                            TrackRow(
+                                track = track,
+                                isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
+                                isPlaying = uiState.isPlaying,
+                                showQualityBadge = uiState.settings.showBitrateBadges,
+                                onClick = {
+                                    keyboardController?.hide()
+                                    onPlayTrack(track, matchedLibraryTracks)
+                                },
+                                onFavoriteClick = { onToggleFavorite(track.id) },
+                                onMoreClick = { onAddToQueueNext(track) },
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Clean Empty State (with quick jump to Videos tab!)
+                val noResults = when (tab) {
+                    SearchCategoryTab.ALL -> res.isEmpty && matchedLibraryTracks.isEmpty() && matchedLibraryCollections.isEmpty()
+                    SearchCategoryTab.SONGS -> res.songs.isEmpty()
+                    SearchCategoryTab.VIDEOS -> res.videos.isEmpty()
+                    SearchCategoryTab.ALBUMS -> res.albums.isEmpty()
+                    SearchCategoryTab.PLAYLISTS -> res.playlists.isEmpty()
+                    SearchCategoryTab.ARTISTS -> res.artists.isEmpty()
+                    SearchCategoryTab.LIBRARY -> matchedLibraryTracks.isEmpty() && matchedLibraryCollections.isEmpty()
+                }
+                if (noResults && !uiState.isSearchingYt) {
+                    item {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 28.dp, vertical = 38.dp)
+                        ) {
+                            Text(
+                                text = "No ${tab.label.lowercase()} found for \"$q\"",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White
+                            )
+                            if (tab != SearchCategoryTab.VIDEOS && !uiState.settings.localOnlyMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .clickable { onCategoryTabChange(SearchCategoryTab.VIDEOS) }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "Try searching Videos & Live",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.Black
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchSectionHeader(
+    title: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            ),
+            color = Color.White
+        )
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 11.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchPlayableRow(
+    track: Track,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    dlProgress: Float?,
+    badge: String?,
+    onClick: () -> Unit,
+    onDownload: () -> Unit,
+    onMore: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(start = 18.dp, end = 8.dp, top = 5.dp, bottom = 5.dp)
+    ) {
+        Box(modifier = Modifier.size(50.dp)) {
+            AudraArtwork(
+                spec = track.artwork,
+                modifier = Modifier.size(50.dp),
+                cornerRadius = 8.dp,
+                showGlassRim = false
+            )
+            if (isActive) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    AnimatedEqualizerBars(
+                        isPlaying = isPlaying,
+                        color = Color(0xFF1DB954),
+                        maxHeight = 14.dp
                     )
                 }
             }
         }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = if (isActive) Color(0xFF1DB954) else AudraTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!badge.isNullOrBlank()) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = AudraTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+        }
+        if (track.durationSec > 0) {
+            Text(
+                text = formatDuration(track.durationSec),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                color = SearchSubtleGray,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+        if (dlProgress != null) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp)) {
+                CircularProgressIndicator(
+                    progress = { dlProgress },
+                    color = AudraAccentCyan,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        } else {
+            IconButton(
+                onClick = onDownload,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                    contentDescription = "Download offline",
+                    tint = if (track.isDownloaded) AudraAccentCyan else SearchSubtleGray,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        IconButton(
+            onClick = onMore,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "More",
+                tint = SearchSubtleGray,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchCollectionRow(
+    collection: MusicCollection,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 6.dp)
+    ) {
+        AudraArtwork(
+            spec = collection.artwork,
+            modifier = Modifier.size(56.dp),
+            cornerRadius = 8.dp,
+            showGlassRim = false
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = collection.title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = collection.subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = SearchSubtleGray,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = SearchSubtleGray,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

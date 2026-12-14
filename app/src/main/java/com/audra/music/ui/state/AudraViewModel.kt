@@ -44,6 +44,9 @@ import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.RepeatMode
+import com.audra.music.data.model.SearchArtistResult
+import com.audra.music.data.model.SearchCategoryTab
+import com.audra.music.data.model.SearchResultsBundle
 import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.SpotifyAccountInfo
 import com.audra.music.data.model.Track
@@ -100,6 +103,9 @@ data class AudraUiState(
     val countryName: String = "",
     val isLoadingExplore: Boolean = false,
     val ytSearchResults: List<Track> = emptyList(),
+    val searchResults: SearchResultsBundle = SearchResultsBundle(),
+    val searchSuggestions: List<String> = emptyList(),
+    val searchCategoryTab: SearchCategoryTab = SearchCategoryTab.ALL,
     val isSearchingYt: Boolean = false,
     val downloadProgress: Map<String, Float> = emptyMap(),
     val isResolvingStream: Boolean = false,
@@ -188,6 +194,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var controller: MediaController? = null
     private var sleepTimerJob: Job? = null
     private var ytSearchJob: Job? = null
+    private var ytSuggestJob: Job? = null
+    private val searchResultsCache: MutableMap<String, SearchResultsBundle> = java.util.concurrent.ConcurrentHashMap()
+    private val artistCollectionsCache: MutableMap<String, MusicCollection> = java.util.concurrent.ConcurrentHashMap()
     private var lyricsJob: Job? = null
     private var streamResolveJob: Job? = null
     private var autoplayJob: Job? = null
@@ -326,6 +335,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { state ->
                 state.copy(
                     pinnedCollectionIds = saved.pinnedCollectionIds,
+                    recentSearches = saved.recentSearches,
                     settings = state.settings.copy(
                         localOnlyMode = saved.localOnlyMode,
                         amoledPureBlack = saved.amoledPureBlack,
@@ -725,7 +735,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         shelf.copy(collections = shelf.collections.map {
                             if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
                         })
-                    }
+                    },
+                    searchResults = state.searchResults.copy(
+                        albums = state.searchResults.albums.map {
+                            if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                        },
+                        playlists = state.searchResults.playlists.map {
+                            if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                        }
+                    )
                 )
             }
             return
@@ -733,7 +751,20 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingCollection = true) }
-            val fetched = ytMusicClient.fetchPlaylistTracks(browseId, ytMusicClient.authCookie)
+            val fetched = if (browseId.startsWith("UC")) {
+                coroutineScope {
+                    val topDef = async { ytMusicClient.fetchPlaylistTracks(browseId, ytMusicClient.authCookie) }
+                    val moreDef = async { ytMusicClient.searchSongs(collection.title, limit = 18) }
+                    val top = topDef.await()
+                    val more = moreDef.await().filter { t ->
+                        t.artist.contains(collection.title, ignoreCase = true) ||
+                            collection.title.contains(t.artist, ignoreCase = true)
+                    }.ifEmpty { moreDef.await().take(10) }
+                    (top + more).distinctBy { it.youtubeVideoId ?: it.id }
+                }
+            } else {
+                ytMusicClient.fetchPlaylistTracks(browseId, ytMusicClient.authCookie)
+            }
             if (fetched.isNotEmpty()) {
                 cachedYtPlaylistTracksMap[browseId] = fetched
                 val ids = fetched.map { it.id }
@@ -744,6 +775,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         artwork.copy(imageUri = fallbackArt)
                     } else artwork
                 )
+                artistCollectionsCache[collection.id]?.let { existing ->
+                    artistCollectionsCache[collection.id] = existing.withLoadedTracks()
+                }
                 _uiState.update { state ->
                     state.copy(
                         exploreNewReleases = state.exploreNewReleases.map {
@@ -761,7 +795,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             shelf.copy(collections = shelf.collections.map {
                                 if (it.ytBrowseId == browseId) it.withLoadedTracks() else it
                             })
-                        }
+                        },
+                        searchResults = state.searchResults.copy(
+                            albums = state.searchResults.albums.map {
+                                if (it.ytBrowseId == browseId) it.withLoadedTracks() else it
+                            },
+                            playlists = state.searchResults.playlists.map {
+                                if (it.ytBrowseId == browseId) it.withLoadedTracks() else it
+                            }
+                        )
                     )
                 }
                 rebuildMergedLibrary()
@@ -2539,33 +2581,143 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(libraryCategoryTab = tab) }
     }
 
-    fun setSearchQuery(query: String) {
+    fun setSearchQuery(query: String, immediate: Boolean = false) {
         _uiState.update { it.copy(searchQuery = query) }
         ytSearchJob?.cancel()
+        ytSuggestJob?.cancel()
+
         val trimmed = query.trim()
-        if (trimmed.length < 2) {
-            _uiState.update { it.copy(ytSearchResults = emptyList(), isSearchingYt = false) }
+        if (trimmed.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    ytSearchResults = emptyList(),
+                    searchResults = SearchResultsBundle(),
+                    searchSuggestions = emptyList(),
+                    isSearchingYt = false
+                )
+            }
+            return
+        }
+
+        // Ultra-fast live autocomplete suggestions while typing
+        if (!immediate && !_uiState.value.settings.localOnlyMode) {
+            ytSuggestJob = viewModelScope.launch {
+                delay(120L)
+                val suggestions = ytMusicClient.fetchSearchSuggestions(trimmed)
+                _uiState.update { state ->
+                    if (state.searchQuery.trim() == trimmed) state.copy(searchSuggestions = suggestions)
+                    else state
+                }
+            }
+        } else {
+            _uiState.update { it.copy(searchSuggestions = emptyList()) }
+        }
+
+        if (trimmed.length < 2 && !immediate) return
+
+        val tab = _uiState.value.searchCategoryTab
+        if (tab == SearchCategoryTab.LIBRARY || _uiState.value.settings.localOnlyMode) {
+            _uiState.update { it.copy(isSearchingYt = false) }
+            if (immediate) recordRecentSearch(trimmed)
+            return
+        }
+
+        val cacheKey = "${tab.name}:${trimmed.lowercase()}"
+        val cached = searchResultsCache[cacheKey]
+        if (cached != null) {
+            _uiState.update {
+                it.copy(
+                    searchResults = cached,
+                    ytSearchResults = cached.songs.ifEmpty { cached.videos },
+                    isSearchingYt = false
+                )
+            }
+            if (immediate) recordRecentSearch(trimmed)
             return
         }
 
         ytSearchJob = viewModelScope.launch {
-            delay(450L)
-            _uiState.update { it.copy(isSearchingYt = true) }
-            val results = ytMusicClient.searchSongs(trimmed, limit = 16)
-            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
-            val enriched = results.map { t ->
-                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
-            }
-            _uiState.update { state ->
-                val updatedRecents = if (trimmed.length >= 3 && enriched.isNotEmpty()) {
-                    (listOf(trimmed) + state.recentSearches).distinct().take(6)
-                } else state.recentSearches
-                state.copy(
-                    ytSearchResults = enriched,
-                    isSearchingYt = false,
-                    recentSearches = updatedRecents
+            if (!immediate) delay(260L)
+            _uiState.update {
+                it.copy(
+                    isSearchingYt = true,
+                    searchResults = if (immediate) SearchResultsBundle() else it.searchResults
                 )
             }
+
+            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+            fun List<Track>.enrich(): List<Track> = map { t ->
+                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+            }
+
+            val bundle = coroutineScope {
+                when (tab) {
+                    SearchCategoryTab.ALL -> {
+                        val songsDef = async { ytMusicClient.searchSongs(trimmed, limit = 15) }
+                        val artistsDef = async { ytMusicClient.searchArtists(trimmed, limit = 6) }
+                        val albumsDef = async { ytMusicClient.searchAlbums(trimmed, limit = 10) }
+                        val playlistsDef = async { ytMusicClient.searchCommunityPlaylists(trimmed, limit = 10) }
+                        val songs = songsDef.await().enrich()
+                        val videos = if (songs.size < 4) ytMusicClient.searchVideos(trimmed, limit = 12).enrich() else emptyList()
+                        SearchResultsBundle(
+                            songs = songs,
+                            videos = videos,
+                            albums = albumsDef.await(),
+                            playlists = playlistsDef.await(),
+                            artists = artistsDef.await()
+                        )
+                    }
+                    SearchCategoryTab.SONGS -> {
+                        val songs = ytMusicClient.searchSongs(trimmed, limit = 25).enrich()
+                        SearchResultsBundle(songs = songs)
+                    }
+                    SearchCategoryTab.VIDEOS -> {
+                        val videos = ytMusicClient.searchVideos(trimmed, limit = 25).enrich()
+                        SearchResultsBundle(videos = videos)
+                    }
+                    SearchCategoryTab.ALBUMS -> {
+                        SearchResultsBundle(albums = ytMusicClient.searchAlbums(trimmed, limit = 20))
+                    }
+                    SearchCategoryTab.PLAYLISTS -> {
+                        SearchResultsBundle(playlists = ytMusicClient.searchCommunityPlaylists(trimmed, limit = 20))
+                    }
+                    SearchCategoryTab.ARTISTS -> {
+                        SearchResultsBundle(artists = ytMusicClient.searchArtists(trimmed, limit = 14))
+                    }
+                    SearchCategoryTab.LIBRARY -> SearchResultsBundle()
+                }
+            }
+
+            if (!bundle.isEmpty) {
+                searchResultsCache[cacheKey] = bundle
+                if (immediate || trimmed.length >= 3) {
+                    recordRecentSearch(trimmed)
+                }
+            }
+
+            _uiState.update { state ->
+                if (state.searchQuery.trim() != trimmed || state.searchCategoryTab != tab) state
+                else state.copy(
+                    searchResults = bundle,
+                    ytSearchResults = bundle.songs.ifEmpty { bundle.videos },
+                    isSearchingYt = false
+                )
+            }
+        }
+    }
+
+    fun submitSearch(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        setSearchQuery(clean, immediate = true)
+    }
+
+    fun setSearchCategoryTab(tab: SearchCategoryTab) {
+        if (_uiState.value.searchCategoryTab == tab) return
+        _uiState.update { it.copy(searchCategoryTab = tab) }
+        val q = _uiState.value.searchQuery.trim()
+        if (q.isNotEmpty()) {
+            setSearchQuery(q, immediate = true)
         }
     }
 
@@ -2573,9 +2725,42 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(searchFilterSource = filter) }
     }
 
+    private fun recordRecentSearch(query: String) {
+        val clean = query.trim()
+        if (clean.length < 2) return
+        val updated = (listOf(clean) + _uiState.value.recentSearches.filterNot {
+            it.equals(clean, ignoreCase = true)
+        }).take(10)
+        _uiState.update { it.copy(recentSearches = updated) }
+        viewModelScope.launch { preferences.saveRecentSearches(updated) }
+    }
+
+    fun removeRecentSearch(query: String) {
+        val updated = _uiState.value.recentSearches.filterNot { it.equals(query, ignoreCase = true) }
+        _uiState.update { it.copy(recentSearches = updated) }
+        viewModelScope.launch { preferences.saveRecentSearches(updated) }
+    }
+
     fun clearRecentSearches() {
         _uiState.update { it.copy(recentSearches = emptyList()) }
+        viewModelScope.launch { preferences.saveRecentSearches(emptyList()) }
     }
+
+    fun buildArtistCollection(artist: SearchArtistResult): MusicCollection {
+        return artistCollectionsCache[artist.id] ?: MusicCollection(
+            id = artist.id,
+            title = artist.name,
+            subtitle = artist.subtitle,
+            type = CollectionType.PLAYLIST,
+            source = AudioSource.YOUTUBE_MUSIC,
+            artwork = artist.artwork,
+            trackIds = cachedYtPlaylistTracksMap[artist.browseId]?.map { it.id }.orEmpty(),
+            description = "Top songs by ${artist.name}",
+            ytBrowseId = artist.browseId
+        ).also { artistCollectionsCache[artist.id] = it }
+    }
+
+    fun resolveCachedArtistCollection(collectionId: String): MusicCollection? = artistCollectionsCache[collectionId]
 
     // Real Audiophile DSP & EQ Controls
     fun toggleBitPerfect(enabled: Boolean) {
@@ -2784,6 +2969,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         sleepTimerJob?.cancel()
         ytSearchJob?.cancel()
+        ytSuggestJob?.cancel()
         lyricsJob?.cancel()
         streamResolveJob?.cancel()
         autoplayJob?.cancel()
