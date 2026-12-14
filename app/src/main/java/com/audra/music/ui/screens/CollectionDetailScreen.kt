@@ -142,6 +142,7 @@ fun CollectionDetailScreen(
         ?: uiState.exploreNewReleases.find { it.id == collection.id }
         ?: uiState.exploreCharts.find { it.id == collection.id }
         ?: uiState.moodCategoryShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == collection.id }
+        ?: uiState.homeMoodShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == collection.id }
         ?: collection
     val baseTracks = liveCollection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
     val primary = liveCollection.artwork.primaryColor

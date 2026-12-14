@@ -176,7 +176,8 @@ fun AudraApp(
         enabled = showDiscordLogin || showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
             showListenTogether || showAccountIntegrations || showSettings || showSearch ||
-            activeCollection != null || uiState.activeMoodCategory != null || showMoodsAndGenres
+            activeCollection != null || uiState.activeMoodCategory != null || showMoodsAndGenres ||
+            (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
     ) {
         when {
             showDiscordLogin -> showDiscordLogin = false
@@ -191,6 +192,7 @@ fun AudraApp(
             activeCollection != null -> activeCollection = null
             uiState.activeMoodCategory != null -> viewModel.closeMoodGenreCategory()
             showMoodsAndGenres -> showMoodsAndGenres = false
+            activeTab == AudraTab.HOME && uiState.selectedHomeMood != null -> viewModel.selectHomeMood(null)
         }
     }
 
@@ -363,6 +365,7 @@ fun AudraApp(
                         ?: uiState.exploreNewReleases.find { it.id == activeCollection!!.id }
                         ?: uiState.exploreCharts.find { it.id == activeCollection!!.id }
                         ?: uiState.moodCategoryShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
+                        ?: uiState.homeMoodShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
                         ?: activeCollection!!
                     CollectionDetailScreen(
                         collection = col,
@@ -437,13 +440,15 @@ fun AudraApp(
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToQueueNext = { actionSheetTrack = it },
                             onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
+                            onRescanLocal = viewModel::rescanLocalLibrary,
                             onSignInYouTube = { showYouTubeLogin = true },
                             onOpenSettings = { showSettings = true },
                             onOpenSearch = { showSearch = true },
                             onSelectMood = { mood ->
                                 viewModel.setSearchQuery(mood)
                                 showSearch = true
-                            }
+                            },
+                            onSelectHomeMood = viewModel::selectHomeMood
                         )
 
                         AudraTab.EXPLORE -> ExploreScreen(
