@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +67,7 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.ConnectionStatusBanner
 import com.audra.music.ui.components.FloatingMiniPlayer
+import com.audra.music.ui.screens.AboutScreen
 import com.audra.music.ui.screens.AccountIntegrationsScreen
 import com.audra.music.ui.screens.AudioEngineBottomSheet
 import com.audra.music.ui.screens.CollectionDetailScreen
@@ -122,6 +124,7 @@ fun AudraApp(
     var showMoodsAndGenres by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     var showAccountIntegrations by remember { mutableStateOf(false) }
     var showDiscordSettings by remember { mutableStateOf(false) }
     var showSpotifySettings by remember { mutableStateOf(false) }
@@ -179,7 +182,7 @@ fun AudraApp(
     BackHandler(
         enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
-            showListenTogether || showAccountIntegrations || showSettings || showSearch ||
+            showListenTogether || showAccountIntegrations || showAbout || showSettings || showSearch ||
             showHistory || activeCollection != null || uiState.activeMoodCategory != null ||
             showMoodsAndGenres || (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
     ) {
@@ -190,6 +193,7 @@ fun AudraApp(
             showSpotifySettings -> showSpotifySettings = false
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
+            showAbout -> showAbout = false
             showSettings -> showSettings = false
             activeCollection != null -> activeCollection = null
             showSearch -> showSearch = false
@@ -334,6 +338,14 @@ fun AudraApp(
                     )
                 }
 
+                showAbout -> {
+                    AboutScreen(
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showAbout = false },
+                        onShowMessage = viewModel::showToast
+                    )
+                }
+
                 showSettings -> {
                     SettingsScreen(
                         uiState = uiState,
@@ -349,7 +361,8 @@ fun AudraApp(
                             if (uiState.hasAudioPermission) viewModel.rescanLocalLibrary()
                             else permissionLauncher.launch(requiredPermissions)
                         },
-                        onUpdateSettings = viewModel::updateSettings
+                        onUpdateSettings = viewModel::updateSettings,
+                        onOpenAbout = { showAbout = true }
                     )
                 }
 
@@ -600,6 +613,7 @@ fun AudraApp(
                         showSpotifySettings = false
                         showListenTogether = false
                         showAccountIntegrations = false
+                        showAbout = false
                         showSettings = false
                     },
                     modifier = dockWidthMod
@@ -859,46 +873,56 @@ private fun AudraGlassBottomNav(
 ) {
     val layout = LocalAudraLayout.current
     Row(
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = if (layout.isCompactWidth) 12.dp else 16.dp)
             .height(if (layout.isShortHeight) 58.dp else 64.dp)
-            .shadow(18.dp, RoundedCornerShape(24.dp))
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF131622).copy(alpha = 0.94f))
-            .border(0.8.dp, AudraGlassBorder, RoundedCornerShape(24.dp))
-            .padding(horizontal = 8.dp)
+            .shadow(20.dp, RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(32.dp))
+            .background(Color(0xF212141E))
+            .border(0.85.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(32.dp))
+            .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
         AudraTab.entries.forEach { tab ->
             val selected = tab == activeTab
             val interactionSource = remember { MutableInteractionSource() }
+            val activePillBg = Color.White.copy(alpha = 0.15f)
+            val activePillBorder = Color.White.copy(alpha = 0.18f)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (selected) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .height(if (layout.isShortHeight) 48.dp else 54.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(if (selected) activePillBg else Color.Transparent)
+                    .then(
+                        if (selected) {
+                            Modifier.border(0.75.dp, activePillBorder, RoundedCornerShape(26.dp))
+                        } else Modifier
+                    )
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,
                         onClick = { onSelectTab(tab) }
                     )
-                    .padding(vertical = 8.dp)
             ) {
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.label,
-                    tint = if (selected) accentColor else AudraTextSecondary,
+                    tint = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = tab.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) Color.White else AudraTextSecondary
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
+                    maxLines = 1
                 )
             }
         }

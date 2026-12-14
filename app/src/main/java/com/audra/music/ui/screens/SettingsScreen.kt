@@ -68,7 +68,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.audra.music.BuildConfig
 import com.audra.music.R
+import com.audra.music.data.AudraAppInfo
 import com.audra.music.data.model.SettingsState
 import com.audra.music.ui.state.AudraUiState
 
@@ -94,7 +96,8 @@ fun SettingsScreen(
     onToggleGapless: (Boolean) -> Unit,
     onToggleLoudness: (Boolean) -> Unit,
     onRescanLibrary: () -> Unit,
-    onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit
+    onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit,
+    onOpenAbout: () -> Unit = {}
 ) {
     val settings = uiState.settings
     val engine = uiState.audioEngine
@@ -457,37 +460,47 @@ fun SettingsScreen(
             }
         }
 
-        // ABOUT Card
-        if (matches("about", "audra", "version")) {
+        // ABOUT Card (clickable -> opens dedicated AboutScreen)
+        if (matches("about", "audra", "version", "eljan", "1nsayne", "developer", "github", "coffee", "kape", "donate", "support", "email")) {
             item {
                 SettingsCardContainer(sectionLabel = "ABOUT") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable(onClick = onOpenAbout)
                             .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.audra_logo),
-                            contentDescription = "Audra",
+                            contentDescription = AudraAppInfo.APP_NAME,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Audra",
+                                text = "About ${AudraAppInfo.APP_NAME}",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color.White
                             )
                             Text(
-                                text = "Version 0.4.0 • Local Hi-Res & YouTube Music",
+                                text = "Version ${BuildConfig.VERSION_NAME} • ${AudraAppInfo.DEVELOPER_NAME}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SettingsLabelGray
+                                color = SettingsLabelGray,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Open About",
+                            tint = SettingsLabelGray,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

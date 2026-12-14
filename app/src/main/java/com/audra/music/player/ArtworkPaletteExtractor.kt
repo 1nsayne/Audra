@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
+import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,12 +82,22 @@ class ArtworkPaletteExtractor(private val context: Context) {
                     ?: vibrant
 
                 ExtractedPalette(
-                    primary = Color(vibrant),
+                    primary = ensureReadableOnDark(vibrant, minLightness = 0.54f),
                     secondary = Color(dark),
-                    accent = Color(light)
+                    accent = ensureReadableOnDark(light, minLightness = 0.66f)
                 ).also { cache[imageUri] = it }
             }.getOrNull()
         }
+    }
+
+    /** Prevents dark/monochrome album art from producing near-black accents on dark UI surfaces. */
+    private fun ensureReadableOnDark(argb: Int, minLightness: Float): Color {
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(argb, hsl)
+        if (hsl[2] < minLightness) {
+            hsl[2] = minLightness
+        }
+        return Color(ColorUtils.HSLToColor(hsl))
     }
 
     private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray? {

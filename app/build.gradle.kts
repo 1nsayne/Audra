@@ -1,11 +1,74 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     `maven-publish`
 }
 
+val versionPropsFile = rootProject.file("version.properties")
+val versionProps = Properties().apply {
+    if (versionPropsFile.exists()) {
+        versionPropsFile.inputStream().use { load(it) }
+    }
+}
+var vMajor = versionProps.getProperty("VERSION_MAJOR")?.toIntOrNull() ?: 1
+var vMinor = versionProps.getProperty("VERSION_MINOR")?.toIntOrNull() ?: 1
+var vPatch = versionProps.getProperty("VERSION_PATCH")?.toIntOrNull() ?: 0
+var vCode = versionProps.getProperty("VERSION_CODE")?.toIntOrNull() ?: 6
+
+val requestedTasks = gradle.startParameter.taskNames
+val isDebugTestBuild = requestedTasks.any {
+    it.contains("assembleDebug", ignoreCase = true) || it.contains("installDebug", ignoreCase = true)
+}
+val isReleaseBuild = requestedTasks.any {
+    it.contains("Release", ignoreCase = true) || it.contains("publish", ignoreCase = true)
+}
+val skipAutoBump = project.hasProperty("noBump") ||
+    !System.getenv("RELEASE_VERSION").isNullOrBlank() ||
+    System.getenv("CI").equals("true", ignoreCase = true)
+
+if (isDebugTestBuild && !isReleaseBuild && !skipAutoBump) {
+    vPatch += 1
+    vCode += 1
+    versionProps.setProperty("VERSION_MAJOR", vMajor.toString())
+    versionProps.setProperty("VERSION_MINOR", vMinor.toString())
+    versionProps.setProperty("VERSION_PATCH", vPatch.toString())
+    versionProps.setProperty("VERSION_CODE", vCode.toString())
+    versionPropsFile.outputStream().use {
+        versionProps.store(it, "Audra version - patch auto-increments on local debug test builds; release uses exact version")
+    }
+    println(">>> Audra test build bumped version to $vMajor.$vMinor.$vPatch (versionCode=$vCode)")
+}
+
 val releaseVersionName: String =
-    System.getenv("RELEASE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    System.getenv("RELEASE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() }
+        ?: "$vMajor.$vMinor.$vPatch"
+val resolvedVersionCode: Int = vCode
+
+tasks.register("printVersion") {
+    doLast {
+        println("Audra version: v$releaseVersionName (versionCode=$resolvedVersionCode)")
+    }
+}
+
+tasks.register("bumpMinor") {
+    doLast {
+        val props = Properties().apply {
+            if (versionPropsFile.exists()) versionPropsFile.inputStream().use { load(it) }
+        }
+        val nextMinor = (props.getProperty("VERSION_MINOR")?.toIntOrNull() ?: 1) + 1
+        val nextCode = (props.getProperty("VERSION_CODE")?.toIntOrNull() ?: 6) + 1
+        props.setProperty("VERSION_MAJOR", (props.getProperty("VERSION_MAJOR") ?: "1"))
+        props.setProperty("VERSION_MINOR", nextMinor.toString())
+        props.setProperty("VERSION_PATCH", "0")
+        props.setProperty("VERSION_CODE", nextCode.toString())
+        versionPropsFile.outputStream().use {
+            props.store(it, "Audra version - patch auto-increments on local debug test builds; release uses exact version")
+        }
+        println(">>> Bumped minor version to ${props.getProperty("VERSION_MAJOR")}.$nextMinor.0 (versionCode=$nextCode)")
+    }
+}
 
 android {
     namespace = "com.audra.music"
@@ -19,7 +82,7 @@ android {
         applicationId = "com.audra.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
+        versionCode = resolvedVersionCode
         versionName = releaseVersionName
 
         vectorDrawables {
@@ -59,6 +122,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
