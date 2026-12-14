@@ -7,6 +7,8 @@ import com.audra.music.data.model.ArtworkStyle
 import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
+import com.audra.music.data.model.MoodCategoryShelf
+import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.Track
@@ -415,6 +417,191 @@ class YouTubeMusicClient(
             defaultType = CollectionType.PLAYLIST,
             limit = 8
         )
+    }
+
+    /**
+     * Fetches live country-localized Moods & moments and Genres from YouTube Music's
+     * `FEmusic_moods_and_genres` endpoint (including local genres like OPM in PH).
+     */
+    suspend fun fetchMoodsAndGenres(): List<MoodGenreItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = browseWithParams("FEmusic_moods_and_genres", null) ?: return@runCatching emptyList()
+            val grids = mutableListOf<JSONObject>()
+            collectRenderers(root, "gridRenderer", grids)
+
+            val out = mutableListOf<MoodGenreItem>()
+            val seen = mutableSetOf<String>()
+            for (grid in grids) {
+                val sectionTitle = extractRunsText(
+                    grid.optJSONObject("header")
+                        ?.optJSONObject("gridHeaderRenderer")
+                        ?.optJSONObject("title")
+                ).ifBlank { "Moods & genres" }
+
+                val items = grid.optJSONArray("items") ?: continue
+                for (i in 0 until items.length()) {
+                    val btn = items.optJSONObject(i)
+                        ?.optJSONObject("musicNavigationButtonRenderer") ?: continue
+                    val label = extractRunsText(btn.optJSONObject("buttonText")).ifBlank { continue }
+                    val ep = btn.optJSONObject("clickCommand")?.optJSONObject("browseEndpoint") ?: continue
+                    val browseId = ep.optString("browseId").takeIf { it.isNotBlank() } ?: continue
+                    val params = ep.optString("params").takeIf { it.isNotBlank() } ?: continue
+                    if (!seen.add(params)) continue
+
+                    val rawColor = btn.optJSONObject("solid")?.optLong("leftStripeColor", 0L) ?: 0L
+                    val color = if (rawColor != 0L) {
+                        Color(rawColor.toInt())
+                    } else {
+                        paletteSeeds[abs(label.hashCode()) % paletteSeeds.size].first
+                    }
+
+                    out.add(
+                        MoodGenreItem(
+                            id = "mg_$params",
+                            title = label,
+                            section = sectionTitle,
+                            stripeColor = color,
+                            browseId = browseId,
+                            params = params
+                        )
+                    )
+                }
+            }
+            Log.d(TAG, "fetchMoodsAndGenres(gl=$countryCode) -> ${out.size}")
+            out
+        }.getOrElse { e ->
+            Log.w(TAG, "fetchMoodsAndGenres failed", e)
+            emptyList()
+        }
+    }
+
+    /**
+     * Fetches curated playlist shelves (Spotlight, Featured playlists, Community playlists)
+     * for a specific YouTube Music Mood or Genre category.
+     */
+    suspend fun fetchMoodGenreCategory(
+        browseId: String,
+        params: String
+    ): List<MoodCategoryShelf> = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = browseWithParams(browseId, params) ?: return@runCatching emptyList()
+            val shelves = mutableListOf<MoodCategoryShelf>()
+
+            val grids = mutableListOf<JSONObject>()
+            collectRenderers(root, "gridRenderer", grids)
+            for (grid in grids) {
+                val title = extractRunsText(
+                    grid.optJSONObject("header")
+                        ?.optJSONObject("gridHeaderRenderer")
+                        ?.optJSONObject("title")
+                ).ifBlank { "Spotlight" }
+                val items = parseTwoRowCollectionsFromArray(
+                    grid.optJSONArray("items"),
+                    idPrefix = "yt_mg_",
+                    limit = 12
+                )
+                if (items.isNotEmpty()) {
+                    shelves.add(MoodCategoryShelf(title = title, collections = items))
+                }
+            }
+
+            val carousels = mutableListOf<JSONObject>()
+            collectRenderers(root, "musicCarouselShelfRenderer", carousels)
+            for (carousel in carousels) {
+                val title = extractRunsText(
+                    carousel.optJSONObject("header")
+                        ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
+                        ?.optJSONObject("title")
+                ).ifBlank { "Featured playlists" }
+                val items = parseTwoRowCollectionsFromArray(
+                    carousel.optJSONArray("contents"),
+                    idPrefix = "yt_mg_",
+                    limit = 16
+                )
+                if (items.isNotEmpty()) {
+                    shelves.add(MoodCategoryShelf(title = title, collections = items))
+                }
+            }
+
+            Log.d(TAG, "fetchMoodGenreCategory($params) -> ${shelves.size} shelves")
+            shelves
+        }.getOrElse { e ->
+            Log.w(TAG, "fetchMoodGenreCategory failed", e)
+            emptyList()
+        }
+    }
+
+    private fun browseWithParams(browseId: String, params: String?): JSONObject? {
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("browseId", browseId)
+                if (!params.isNullOrBlank()) put("params", params)
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(authCookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) null else JSONObject(body)
+            }
+        }.getOrNull()
+    }
+
+    private fun parseTwoRowCollectionsFromArray(
+        arr: JSONArray?,
+        idPrefix: String,
+        limit: Int
+    ): List<MusicCollection> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<MusicCollection>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            if (out.size >= limit) break
+            val item = arr.optJSONObject(i)?.optJSONObject("musicTwoRowItemRenderer") ?: continue
+            val colBrowseId = item.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optString("browseId")
+                ?.takeIf { it.isNotBlank() } ?: continue
+            if (!seen.add(colBrowseId)) continue
+
+            val title = extractRunsText(item.optJSONObject("title")).ifBlank { continue }
+            val subtitle = extractRunsText(item.optJSONObject("subtitle")).ifBlank { "YouTube Music" }
+            val thumb = extractBestThumbnail(item)
+            val seed = paletteSeeds[abs(colBrowseId.hashCode()) % paletteSeeds.size]
+            val style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size]
+
+            out.add(
+                MusicCollection(
+                    id = "$idPrefix$colBrowseId",
+                    title = title,
+                    subtitle = subtitle,
+                    type = if (colBrowseId.startsWith("MPREb")) CollectionType.ALBUM else CollectionType.PLAYLIST,
+                    source = AudioSource.YOUTUBE_MUSIC,
+                    artwork = ArtworkSpec(
+                        primaryColor = seed.first,
+                        secondaryColor = seed.second,
+                        accentColor = seed.third,
+                        style = style,
+                        monogram = title.take(2).uppercase(),
+                        imageUri = thumb
+                    ),
+                    trackIds = emptyList(),
+                    description = subtitle,
+                    ytBrowseId = colBrowseId
+                )
+            )
+        }
+        return out
     }
 
     private fun fetchBrowseTwoRowCollections(

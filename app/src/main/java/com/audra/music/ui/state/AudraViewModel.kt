@@ -39,6 +39,8 @@ import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
 import com.audra.music.data.model.ListenTogetherState
+import com.audra.music.data.model.MoodCategoryShelf
+import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.RepeatMode
@@ -72,6 +74,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 data class AudraUiState(
     val tracks: List<Track> = emptyList(),
@@ -83,6 +87,11 @@ data class AudraUiState(
     val exploreTracks: List<Track> = emptyList(),
     val exploreNewReleases: List<MusicCollection> = emptyList(),
     val exploreCharts: List<MusicCollection> = emptyList(),
+    val exploreMoodsAndGenres: List<MoodGenreItem> = emptyList(),
+    val activeMoodCategory: MoodGenreItem? = null,
+    val moodCategoryShelves: List<MoodCategoryShelf> = emptyList(),
+    val moodCategoryTracks: List<Track> = emptyList(),
+    val isLoadingMoodCategory: Boolean = false,
     val countryCode: String = "PH",
     val countryName: String = "",
     val isLoadingExplore: Boolean = false,
@@ -185,7 +194,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var cachedLocalCollections: List<MusicCollection> = emptyList()
     private var cachedYtLikedTracks: List<Track> = emptyList()
     private var cachedYtPlaylists: List<MusicCollection> = emptyList()
-    private var cachedYtPlaylistTracksMap: MutableMap<String, List<Track>> = mutableMapOf()
+    private var cachedYtPlaylistTracksMap: MutableMap<String, List<Track>> = java.util.concurrent.ConcurrentHashMap()
+    private var cachedMoodCategoryMap: MutableMap<String, Pair<List<MoodCategoryShelf>, List<Track>>> = java.util.concurrent.ConcurrentHashMap()
+    private var moodCategoryJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         AudraUiState(hasAudioPermission = checkAudioPermission())
@@ -689,7 +700,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val browseId = collection.ytBrowseId ?: return
-        if (cachedYtPlaylistTracksMap.containsKey(browseId)) return
+        val existingCached = cachedYtPlaylistTracksMap[browseId]
+        if (!existingCached.isNullOrEmpty()) {
+            val ids = existingCached.map { it.id }
+            _uiState.update { state ->
+                state.copy(
+                    exploreNewReleases = state.exploreNewReleases.map {
+                        if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                    },
+                    exploreCharts = state.exploreCharts.map {
+                        if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                    },
+                    moodCategoryShelves = state.moodCategoryShelves.map { shelf ->
+                        shelf.copy(collections = shelf.collections.map {
+                            if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                        })
+                    }
+                )
+            }
+            return
+        }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingCollection = true) }
@@ -704,6 +734,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         },
                         exploreCharts = state.exploreCharts.map {
                             if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                        },
+                        moodCategoryShelves = state.moodCategoryShelves.map { shelf ->
+                            shelf.copy(collections = shelf.collections.map {
+                                if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
+                            })
                         }
                     )
                 }
@@ -1069,18 +1104,20 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val code = _uiState.value.countryCode.ifBlank { "US" }
         val countryName = _uiState.value.countryName.ifBlank { code }
 
-        val (countryTop20, globalTop20, ytTop100Pair, curatedPlaylists, newReleases) = coroutineScope {
+        val (countryTop20, globalTop20, ytTop100Pair, curatedPlaylists, newReleases, moodsAndGenres) = coroutineScope {
             val countryTop20Def = async { spotifyClient.fetchCountryTopChart(code, countryName, limit = 20) }
             val globalTop20Def = async { spotifyClient.fetchGlobalTopChart(limit = 20) }
             val ytTop100Def = async { ytMusicClient.fetchCountryTopSongsCatalog(countryName, limit = 50) }
             val curatedDef = async { ytMusicClient.fetchCuratedCountryPlaylists(countryName, limit = 3) }
             val releasesDef = async { ytMusicClient.fetchCountryNewReleases() }
+            val moodsDef = async { ytMusicClient.fetchMoodsAndGenres() }
             ExploreFetchBundle(
                 countryTop20 = countryTop20Def.await(),
                 globalTop20 = globalTop20Def.await(),
                 ytTop100 = ytTop100Def.await(),
                 curated = curatedDef.await(),
-                releases = releasesDef.await()
+                releases = releasesDef.await(),
+                moodsAndGenres = moodsDef.await()
             )
         }
 
@@ -1135,7 +1172,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 exploreTracks = initialTop20Tracks.ifEmpty { it.exploreTracks },
                 exploreNewReleases = newReleases.ifEmpty { it.exploreNewReleases },
-                exploreCharts = chartsList.ifEmpty { it.exploreCharts }
+                exploreCharts = chartsList.ifEmpty { it.exploreCharts },
+                exploreMoodsAndGenres = moodsAndGenres.ifEmpty { it.exploreMoodsAndGenres }
             )
         }
         rebuildMergedLibrary()
@@ -1179,6 +1217,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         val catalogByNormTitle = cleanCatalog.associateBy { normalizeChartKey(it.title) }
 
+        val sem = Semaphore(permits = 4)
         tracks.map { track ->
             async {
                 if (!track.youtubeVideoId.isNullOrBlank()) return@async track
@@ -1186,7 +1225,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val primaryArtist = track.artist.substringBefore(",").substringBefore("&").trim()
 
                 val ytMatch = catalogByNormTitle[normTitle]
-                    ?: ytMusicClient.searchSongs("${track.title} $primaryArtist", limit = 1).firstOrNull()
+                    ?: sem.withPermit {
+                        ytMusicClient.searchSongs("${track.title} $primaryArtist", limit = 1).firstOrNull()
+                    }
 
                 if (ytMatch?.youtubeVideoId != null) {
                     track.spotifyUri?.let { uri -> spotifyToYtVideoCache[uri] = ytMatch.youtubeVideoId }
@@ -1212,12 +1253,71 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             .trim()
     }
 
+    fun openMoodGenreCategory(item: MoodGenreItem) {
+        moodCategoryJob?.cancel()
+        val cached = cachedMoodCategoryMap[item.params]
+        if (cached != null) {
+            _uiState.update {
+                it.copy(
+                    activeMoodCategory = item,
+                    moodCategoryShelves = cached.first,
+                    moodCategoryTracks = cached.second,
+                    isLoadingMoodCategory = false
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                activeMoodCategory = item,
+                moodCategoryShelves = emptyList(),
+                moodCategoryTracks = emptyList(),
+                isLoadingMoodCategory = true
+            )
+        }
+
+        moodCategoryJob = viewModelScope.launch {
+            val (shelves, rawTracks) = coroutineScope {
+                val shelvesDef = async { ytMusicClient.fetchMoodGenreCategory(item.browseId, item.params) }
+                val tracksDef = async { ytMusicClient.searchSongs("${item.title} popular hits", limit = 12) }
+                shelvesDef.await() to tracksDef.await()
+            }
+            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+            val enrichedTracks = rawTracks.map { t ->
+                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+            }
+            if (shelves.isNotEmpty() || enrichedTracks.isNotEmpty()) {
+                cachedMoodCategoryMap[item.params] = shelves to enrichedTracks
+            }
+            _uiState.update { state ->
+                if (state.activeMoodCategory?.params != item.params) state
+                else state.copy(
+                    moodCategoryShelves = shelves,
+                    moodCategoryTracks = enrichedTracks,
+                    isLoadingMoodCategory = false
+                )
+            }
+        }
+    }
+
+    fun closeMoodGenreCategory() {
+        moodCategoryJob?.cancel()
+        _uiState.update {
+            it.copy(
+                activeMoodCategory = null,
+                isLoadingMoodCategory = false
+            )
+        }
+    }
+
     private data class ExploreFetchBundle(
         val countryTop20: com.audra.music.data.remote.SpotifyImportedPlaylist?,
         val globalTop20: com.audra.music.data.remote.SpotifyImportedPlaylist?,
         val ytTop100: Pair<MusicCollection?, List<Track>>,
         val curated: List<MusicCollection>,
-        val releases: List<MusicCollection>
+        val releases: List<MusicCollection>,
+        val moodsAndGenres: List<MoodGenreItem>
     )
 
     private fun connectMediaController() {
@@ -2575,6 +2675,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         lyricsJob?.cancel()
         streamResolveJob?.cancel()
         autoplayJob?.cancel()
+        moodCategoryJob?.cancel()
         listenTogetherClient.leaveRoom()
         discordRemoteAuth.cancel()
         discordRpc.disconnect()

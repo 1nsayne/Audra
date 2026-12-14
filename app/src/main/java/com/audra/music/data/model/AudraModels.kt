@@ -264,3 +264,19 @@ data class SettingsState(
     val discordShowTimestamps: Boolean = true,
     val sleepTimerMinutes: Int? = null
 )
+
+@Immutable
+data class MoodGenreItem(
+    val id: String,
+    val title: String,
+    val section: String,
+    val stripeColor: Color,
+    val browseId: String,
+    val params: String
+)
+
+@Immutable
+data class MoodCategoryShelf(
+    val title: String,
+    val collections: List<MusicCollection>
+)
