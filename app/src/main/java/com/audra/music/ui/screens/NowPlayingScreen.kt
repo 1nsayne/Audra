@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
@@ -269,9 +270,11 @@ fun NowPlayingScreen(
                     }
                 }
             )
-            .pointerInput(Unit) {
+            .pointerInput(uiState.showLyricsInPlayer) {
                 detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount > 36f) onCollapse()
+                    if (dragAmount > 36f) {
+                        if (uiState.showLyricsInPlayer) onToggleLyrics() else onCollapse()
+                    }
                 }
             }
     ) {
@@ -310,10 +313,18 @@ fun NowPlayingScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = if (isTightVertical) 4.dp else 8.dp)
             ) {
-                IconButton(onClick = onCollapse) {
+                IconButton(
+                    onClick = {
+                        if (uiState.showLyricsInPlayer) onToggleLyrics() else onCollapse()
+                    }
+                ) {
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Collapse",
+                        imageVector = if (uiState.showLyricsInPlayer) {
+                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft
+                        } else {
+                            Icons.Rounded.KeyboardArrowDown
+                        },
+                        contentDescription = if (uiState.showLyricsInPlayer) "Back to player" else "Collapse",
                         tint = npOnBg,
                         modifier = Modifier.size(30.dp)
                     )
@@ -433,6 +444,7 @@ fun NowPlayingScreen(
                             onPrevious = onPrevious,
                             onSeekSeconds = onSeekSeconds,
                             onRetryLyrics = onRetryLyrics,
+                            onBackFromLyrics = onToggleLyrics,
                             onOpenArtist = onOpenArtist
                         )
                     }
@@ -488,6 +500,7 @@ fun NowPlayingScreen(
                         onPrevious = onPrevious,
                         onSeekSeconds = onSeekSeconds,
                         onRetryLyrics = onRetryLyrics,
+                        onBackFromLyrics = onToggleLyrics,
                         onOpenArtist = onOpenArtist
                     )
                 }
@@ -528,6 +541,7 @@ private fun NowPlayingCenterStage(
     onPrevious: () -> Unit,
     onSeekSeconds: (Int) -> Unit,
     onRetryLyrics: () -> Unit,
+    onBackFromLyrics: () -> Unit = {},
     onOpenArtist: (String) -> Unit = {}
 ) {
     val track = uiState.currentTrack
@@ -543,6 +557,7 @@ private fun NowPlayingCenterStage(
                 isLoading = uiState.isLoadingLyrics,
                 onSeekToSeconds = onSeekSeconds,
                 onRetryLyrics = onRetryLyrics,
+                onBackToPlayer = onBackFromLyrics,
                 onOpenArtist = onOpenArtist
             )
         } else {

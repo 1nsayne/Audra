@@ -135,6 +135,11 @@ object AudraPatchNotes {
                     // Fixes
                     PatchChangeItem(
                         type = PatchChangeType.BUGFIX,
+                        title = "Back from Lyrics returns to Music Player",
+                        details = "Pressing Back or tapping the top-left Back arrow while reading Synced Lyrics now returns smoothly to Now Playing instead of closing back to Home."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
                         title = "Saved queue on app restart & working Next button",
                         details = "Closing and reopening Audra while playing now restores your Up Next queue, Shuffle, and Repeat state so Next and Previous always work right away."
                     ),

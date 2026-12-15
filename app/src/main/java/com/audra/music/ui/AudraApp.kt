@@ -240,6 +240,7 @@ fun AudraApp(
     ) {
         when {
             showYouTubeLogin -> showYouTubeLogin = false
+            uiState.isNowPlayingExpanded && uiState.showLyricsInPlayer -> viewModel.toggleLyricsView()
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
             showDiscordSettings -> showDiscordSettings = false
             showSpotifySettings -> showSpotifySettings = false

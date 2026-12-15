@@ -6,6 +6,16 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.2.01 — *Lyrics Back Navigation Fix*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Fixed pressing Back or tapping the top-left button while viewing **Synced Lyrics** so it returns cleanly to the **Music Player** instead of collapsing all the way to Home.
+
+### Bugfixes (`BUGFIX`)
+- **Return from Lyrics to Music Player:** Pressing the Android Back button/gesture, tapping the top-left Back arrow, swiping down, or tapping the compact cover thumbnail in Lyrics now returns directly to the **Now Playing** screen instead of exiting straight to Home.
+
+---
+
 ## Patch 1.1.26 — *Live Current Lyric in Now Playing*
 **Date:** December 15, 2026
 

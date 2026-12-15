@@ -38,12 +38,12 @@ if (isDebugTestBuild && !isReleaseBuild && !skipAutoBump) {
     versionPropsFile.outputStream().use {
         versionProps.store(it, "Audra version - patch auto-increments on local debug test builds; release uses exact version")
     }
-    println(">>> Audra test build bumped version to $vMajor.$vMinor.$vPatch (versionCode=$vCode)")
+    println(">>> Audra test build bumped version to $vMajor.$vMinor.${vPatch.toString().padStart(2, '0')} (versionCode=$vCode)")
 }
 
 val releaseVersionName: String =
     System.getenv("RELEASE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() }
-        ?: "$vMajor.$vMinor.$vPatch"
+        ?: "$vMajor.$vMinor.${vPatch.toString().padStart(2, '0')}"
 val resolvedVersionCode: Int = vCode
 
 tasks.register("printVersion") {

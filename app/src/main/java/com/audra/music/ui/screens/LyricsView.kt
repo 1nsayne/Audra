@@ -61,6 +61,7 @@ fun SyncedLyricsPane(
     isLoading: Boolean,
     onSeekToSeconds: (Int) -> Unit,
     onRetryLyrics: () -> Unit,
+    onBackToPlayer: () -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -88,7 +89,10 @@ fun SyncedLyricsPane(
         ) {
             AudraArtwork(
                 spec = track.artwork,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onBackToPlayer),
                 cornerRadius = 10.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
