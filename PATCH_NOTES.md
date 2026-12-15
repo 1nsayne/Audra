@@ -6,14 +6,14 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
-## Patch 1.1.8 — *User-Friendly Sound & EQ*
+## Patch 1.1.9 — *Minimal Equalizer & Advanced DSP*
 **Date:** December 15, 2026
 
-> **Patch Highlights:** Completely redesigned the **DSP / EQ** sheet into a clean, user-friendly **Sound & Equalizer** experience with a live sound curve preview, 8 plain-English sound profile cards, simple **Bass / Vocals / Treble** sliders, and a dedicated **Advanced** button to reveal pro DSP controls on demand.
+> **Patch Highlights:** Redesigned the **DSP / EQ** sheet into a calm, native monochrome **Equalizer** with 1-tap preset pills, thin **Bass / Vocals / Treble** sliders, everyday playback switches, and a simple **Advanced** toggle for pro DSP controls.
 
 ### UI / UX Fixes (`UI / UX`)
-- **Redesigned Sound & Equalizer Sheet:** Replaced the technical default DSP wall with a visual **Live Sound Curve** preview, 1-tap **Sound Profiles** (*Flat*, *Audiophile*, *Deep Sub*, *Vocal Air*, *Rock & Band*, *Pop & Club*, *Late Night*, *Studio Ref*), simple **Quick Tone** sliders (**Bass**, **Vocals**, **Treble** + 1-tap Reset), and everyday **Listening Comfort** controls (**Volume Leveling**, **Gapless Playback**, **Crossfade**).
-- **One-Tap `Advanced` Toggle Button:** Moved the **10-Band Float32 Equalizer** (now with center `0 dB` markers & tactile thumb dots), **Preamp Gain**, **Peak Limiter**, **Smart Automix**, **Bit-Perfect USB DAC**, and **Live Signal Pipeline** behind a smooth expandable **Advanced** button so casual listeners stay clutter-free while audiophiles keep full pro control.
+- **Minimal Native Equalizer Sheet:** Replaced cluttered technical cards with borderless matte surfaces, solid-white preset pills (*Flat*, *Audiophile*, *Deep Sub*, *Vocal Air*, *Rock & Band*, *Pop & Club*, *Late Night*, *Studio Ref*), custom thin center-zero sliders for **Bass**, **Vocals**, and **Treble**, and clean `AudraIosSwitch` toggles for **Normalize volume**, **Gapless playback**, and **Crossfade**.
+- **Expandable `Advanced` Section:** Tucked the **10-Band Equalizer** (with center-outward vertical faders), **Preamp**, **Peak limiter**, **Automix**, **Bit-perfect USB output**, and a compact **Signal Info** readout behind a single **Advanced** row.
 
 ---
 

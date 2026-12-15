@@ -41,21 +41,21 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
-            version = "1.1.8",
-            codename = "User-Friendly Sound & EQ",
+            version = "1.1.9",
+            codename = "Minimal Equalizer & Advanced DSP",
             date = "December 15, 2026",
             isLatest = true,
-            highlights = "Redesigned the DSP / EQ sheet into a friendly Sound & Equalizer view with a live curve preview, 8 plain-English sound profiles, simple Bass / Vocals / Treble tone sliders, and a one-tap Advanced button for pro DSP controls.",
+            highlights = "Redesigned the DSP / EQ sheet into a minimal, native monochrome Equalizer with 1-tap preset pills, thin Bass / Vocals / Treble sliders, everyday playback switches, and a simple Advanced toggle for pro DSP controls.",
             changes = listOf(
                 PatchChangeItem(
                     type = PatchChangeType.UI_FIX,
-                    title = "User-Friendly Sound & Equalizer Redesign",
-                    details = "Added a live smooth EQ curve preview, 8 plain-English sound profile cards (including new Rock & Band and Pop & Club presets), simple Bass / Vocals / Treble Quick Tone sliders with 1-tap Reset, and Listening Comfort toggles (Volume Leveling, Gapless, Crossfade)."
+                    title = "Minimal Native Equalizer Redesign",
+                    details = "Cleaned up DSP / EQ into borderless matte cards with solid-white preset pills (including Rock & Band and Pop & Club), thin center-zero Bass / Vocals / Treble sliders, and everyday Normalize volume, Gapless playback, and Crossfade controls."
                 ),
                 PatchChangeItem(
                     type = PatchChangeType.UI_FIX,
-                    title = "Expandable Advanced DSP Mode",
-                    details = "Added a dedicated Advanced button that smoothly expands or hides the 10-band graphic EQ (with 0 dB center notches & tactile thumbs), Preamp Gain, Peak Limiter, Smart Automix, Bit-Perfect USB DAC, and Live Signal Pipeline."
+                    title = "Clean Expandable Advanced Section",
+                    details = "Added a simple Advanced toggle revealing the 10-band center-zero fader rack, Preamp, Peak limiter, Automix, Bit-perfect USB output, and a concise Signal Info readout."
                 )
             )
         ),
