@@ -350,7 +350,11 @@ fun NowPlayingScreen(
                         uiState = uiState,
                         bgPrimary = bgPrimary,
                         artworkScale = artworkScale,
-                        horizontalArtPadding = if (layout.isCompactWidth) 20.dp else 28.dp,
+                        horizontalArtPadding = when {
+                            uiState.settings.playerVisualStyle == PlayerVisualStyle.CD_DISC -> 10.dp
+                            layout.isCompactWidth -> 20.dp
+                            else -> 28.dp
+                        },
                         onNext = onNext,
                         onPrevious = onPrevious,
                         onSeekSeconds = onSeekSeconds,
@@ -456,8 +460,8 @@ private fun NowPlayingCenterStage(
                     }
 
                     PlayerVisualStyle.CD_DISC -> {
-                        val wideW = maxWidth.coerceAtMost(420.dp)
-                        val wideH = (wideW / 1.36f).coerceIn(136.dp, maxHeight)
+                        val wideW = maxWidth.coerceAtMost(460.dp)
+                        val wideH = (wideW / 1.18f).coerceIn(160.dp, maxHeight)
                         val cdMod = Modifier
                             .size(width = wideW, height = wideH)
                             .pointerInput(track.id) {

@@ -272,7 +272,9 @@ fun AppearanceScreen(
                                 trackArtist = previewArtist,
                                 progress = previewProgress,
                                 tonearmMotionEnabled = settings.vinylTonearmMotion,
-                                modifier = Modifier.size(width = 258.dp, height = 190.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(228.dp)
                             )
                         }
 

@@ -523,9 +523,9 @@ fun SpinningCdDiscPlayer(
     val spinDeg = rememberInertiaSpinAngle(isPlaying = isPlaying, targetDegPerSec = 42f)
 
     val targetArmAngle = when {
-        !tonearmMotionEnabled -> 15.5f
-        !isPlaying -> 0f
-        else -> 11f + (progress.coerceIn(0f, 1f) * 11f)
+        !tonearmMotionEnabled -> 12.5f
+        !isPlaying -> -6f
+        else -> 8f + (progress.coerceIn(0f, 1f) * 9f)
     }
     val armAngle by animateFloatAsState(
         targetValue = targetArmAngle,
@@ -558,12 +558,12 @@ fun SpinningCdDiscPlayer(
         contentAlignment = Alignment.Center,
         modifier = modifier
     ) {
-        val aspect = 1.36f
+        val aspect = 1.18f
         val stageH = minOf(maxHeight, maxWidth / aspect)
         val stageW = stageH * aspect
-        val sleeveSize = stageH * 0.82f
-        val sleeveLeft = stageW * 0.02f
-        val sleeveTop = stageH * 0.12f
+        val sleeveSize = stageH * 0.90f
+        val sleeveLeft = stageW * 0.005f
+        val sleeveTop = stageH * 0.07f
 
         Box(
             modifier = Modifier.size(width = stageW, height = stageH)
@@ -610,12 +610,12 @@ fun SpinningCdDiscPlayer(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
-                val sleevePx = h * 0.82f
-                val sleeveLeftPx = w * 0.02f
-                val sleeveTopPx = h * 0.12f
+                val sleevePx = h * 0.90f
+                val sleeveLeftPx = w * 0.005f
+                val sleeveTopPx = h * 0.07f
 
-                val discR = sleevePx * 0.475f
-                val cx = sleeveLeftPx + sleevePx * 0.89f
+                val discR = sleevePx * 0.485f
+                val cx = sleeveLeftPx + sleevePx * 0.78f
                 val cy = sleeveTopPx + sleevePx * 0.50f
                 val discCenter = Offset(cx, cy)
 
@@ -802,9 +802,9 @@ fun SpinningCdDiscPlayer(
                 )
 
                 // Layer 3: Minimal Matte-Black & Brushed Warm-Gold Straight Tonearm (top-right)
-                val pivot = Offset(cx + discR * 0.96f, h * 0.175f)
-                val armLen = discR * 1.32f
-                val pivotBaseR = discR * 0.155f
+                val pivot = Offset(cx + discR * 0.86f, h * 0.135f)
+                val armLen = discR * 1.24f
+                val pivotBaseR = discR * 0.138f
                 val goldLight = Color(0xFFF3D27E)
                 val goldMid = Color(0xFFD6A33E)
                 val goldDark = Color(0xFF966B1F)
@@ -828,7 +828,7 @@ fun SpinningCdDiscPlayer(
 
                 rotate(degrees = armAngle, pivot = pivot) {
                     val armEnd = Offset(pivot.x, pivot.y + armLen)
-                    val tailEnd = Offset(pivot.x, pivot.y - discR * 0.30f)
+                    val tailEnd = Offset(pivot.x, pivot.y - discR * 0.24f)
 
                     // Soft drop shadow cast by gold tonearm & black cartridge onto the frosted disc
                     drawLine(
