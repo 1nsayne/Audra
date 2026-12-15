@@ -200,6 +200,15 @@ data class AudraUiState(
             val idx = lyrics.indexOfLast { it.timeSec <= positionSec }
             return if (idx >= 0) idx else 0
         }
+
+    val currentLyricText: String?
+        get() {
+            val idx = activeLyricIndex
+            if (idx !in currentTrack.lyrics.indices) return null
+            val line = currentTrack.lyrics[idx]
+            if (line.isInstrumental) return null
+            return line.text.trim().takeIf { it.isNotBlank() }
+        }
 }
 
 class AudraViewModel(application: Application) : AndroidViewModel(application) {
@@ -474,6 +483,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         progressBarStyle = runCatching { ProgressBarStyle.valueOf(saved.progressBarStyle) }.getOrDefault(ProgressBarStyle.SMOOTH),
                         nowPlayingBgStyle = runCatching { NowPlayingBgStyle.valueOf(saved.nowPlayingBgStyle) }.getOrDefault(NowPlayingBgStyle.AMBIENT_WASH),
                         showSourcePillInPlayer = saved.showSourcePillInPlayer,
+                        showInlineLyricsInPlayer = saved.showInlineLyricsInPlayer,
                         appThemeSurface = AppThemeSurface.fromSaved(saved.appThemeSurface),
                         appFontStyle = AppFontStyle.fromSaved(saved.appFontStyle),
                         keepScreenOnMode = KeepScreenOnMode.fromSaved(saved.keepScreenOnMode),
@@ -560,6 +570,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 AudraEngineBridge.updatePlaybackModes(savedSession.shuffleEnabled, savedSession.repeatMode)
                 if (restoredCurrent != null) {
                     refreshDynamicPaletteForCurrentTrack()
+                    maybeFetchLyricsForCurrentTrack()
                 }
                 if (restoredCurrent != null && restoredUserQueue.isEmpty() && restoredContextQueue.isEmpty() && !saved.localOnlyMode) {
                     populateSmartRadio(
@@ -4125,6 +4136,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSettings(transform: (SettingsState) -> SettingsState) {
         val prevLocalOnly = _uiState.value.settings.localOnlyMode
+        val prevInlineLyrics = _uiState.value.settings.showInlineLyricsInPlayer
         _uiState.update { it.copy(settings = transform(it.settings)) }
         val s = _uiState.value.settings
         if (s.localOnlyMode != prevLocalOnly) {
@@ -4135,6 +4147,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     snackbarMessage = if (s.localOnlyMode) "App mode: Local files only" else "App mode: Online & Local"
                 )
             }
+        }
+        if (s.showInlineLyricsInPlayer && !prevInlineLyrics && _uiState.value.hasActiveTrack && _uiState.value.currentTrack.lyrics.isEmpty()) {
+            maybeFetchLyricsForCurrentTrack()
         }
         viewModelScope.launch {
             preferences.saveAppearance(
@@ -4149,6 +4164,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 progressBarStyle = s.progressBarStyle.name,
                 nowPlayingBgStyle = s.nowPlayingBgStyle.name,
                 showSourcePillInPlayer = s.showSourcePillInPlayer,
+                showInlineLyricsInPlayer = s.showInlineLyricsInPlayer,
                 appThemeSurface = s.appThemeSurface.name,
                 appFontStyle = s.appFontStyle.name,
                 keepScreenOnMode = s.keepScreenOnMode.name,

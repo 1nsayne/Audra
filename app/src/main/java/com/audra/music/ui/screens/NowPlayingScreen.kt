@@ -1,13 +1,18 @@
 package com.audra.music.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -74,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -726,61 +732,28 @@ private fun NowPlayingControlsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title,
-                            style = (if (layout.isCompactWidth || isTightVertical) {
-                                MaterialTheme.typography.headlineSmall
-                            } else {
-                                MaterialTheme.typography.headlineMedium
-                            }).copy(
-                                fontSize = if (layout.isCompactWidth || isTightVertical) 23.sp else 27.sp,
-                                lineHeight = if (layout.isCompactWidth || isTightVertical) 28.sp else 33.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = npOnBg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.basicMarquee(
+                    Text(
+                        text = track.title,
+                        style = (if (layout.isCompactWidth || isTightVertical) {
+                            MaterialTheme.typography.headlineSmall
+                        } else {
+                            MaterialTheme.typography.headlineMedium
+                        }).copy(
+                            fontSize = if (layout.isCompactWidth || isTightVertical) 23.sp else 27.sp,
+                            lineHeight = if (layout.isCompactWidth || isTightVertical) 28.sp else 33.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        color = npOnBg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .basicMarquee(
                                 iterations = Int.MAX_VALUE,
                                 repeatDelayMillis = 2500
                             )
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val hasAlbumSubtitle = track.album.isNotBlank() &&
-                            !track.album.equals("YouTube Music", ignoreCase = true) &&
-                            !track.album.equals("Radio Mix", ignoreCase = true)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = track.artist,
-                                style = (if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge).copy(
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = npOnBg.copy(alpha = if (isLight) 0.78f else 0.88f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onOpenArtist(track.artist) }
-                                    .padding(vertical = 1.dp)
-                            )
-                            if (hasAlbumSubtitle) {
-                                Text(
-                                    text = "  •  ${track.album}",
-                                    style = if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                                    color = npSubtle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-                        }
-                    }
+                    )
 
                     Spacer(modifier = Modifier.width(8.dp))
 
@@ -830,6 +803,96 @@ private fun NowPlayingControlsSection(
                             imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = "Favorite",
                             tint = if (track.isFavorite) AudraAccentRose else npOnBg.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+
+                // Live Current Synced Lyric Line directly above the artist name (toggleable in Appearance)
+                val inlineLyricText = if (uiState.settings.showInlineLyricsInPlayer && !uiState.showLyricsInPlayer) {
+                    uiState.currentLyricText
+                } else null
+
+                AnimatedVisibility(
+                    visible = !inlineLyricText.isNullOrBlank(),
+                    enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+                ) {
+                    val activeLine = inlineLyricText.orEmpty()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 3.dp, bottom = 2.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onToggleLyrics)
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = "Open full lyrics",
+                            tint = npOnBg.copy(alpha = if (isLight) 0.56f else 0.62f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        AnimatedContent(
+                            targetState = activeLine,
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 3 }) togetherWith
+                                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 })
+                            },
+                            label = "inlineCurrentLyric",
+                            modifier = Modifier.weight(1f)
+                        ) { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = if (isTightVertical) 13.sp else 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontStyle = FontStyle.Italic
+                                ),
+                                color = npOnBg.copy(alpha = if (isLight) 0.72f else 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    repeatDelayMillis = 1800
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(if (inlineLyricText.isNullOrBlank()) 2.dp else 1.dp))
+
+                val hasAlbumSubtitle = track.album.isNotBlank() &&
+                    !track.album.equals("YouTube Music", ignoreCase = true) &&
+                    !track.album.equals("Radio Mix", ignoreCase = true)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = track.artist,
+                        style = (if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge).copy(
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = npOnBg.copy(alpha = if (isLight) 0.78f else 0.88f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onOpenArtist(track.artist) }
+                            .padding(vertical = 1.dp)
+                    )
+                    if (hasAlbumSubtitle) {
+                        Text(
+                            text = "  •  ${track.album}",
+                            style = if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                            color = npSubtle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                 }

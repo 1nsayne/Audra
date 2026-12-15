@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DiscFull
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonChecked
@@ -56,6 +57,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -540,6 +542,31 @@ fun AppearanceScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (settings.showInlineLyricsInPlayer) {
+                        val previewLyric = uiState.currentLyricText ?: "Live synced lyrics appear right here"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(top = 3.dp, bottom = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lyrics,
+                                contentDescription = null,
+                                tint = previewOnBg.copy(alpha = 0.56f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = previewLyric,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontStyle = FontStyle.Italic,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = previewOnBg.copy(alpha = 0.74f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     Text(
                         text = previewArtist,
                         style = MaterialTheme.typography.bodySmall,
@@ -916,6 +943,20 @@ fun AppearanceScreen(
         item {
             AppearanceSection(label = "BADGES & VISUAL DETAILS") {
                 AppearanceSwitchRow(
+                    icon = Icons.Rounded.Lyrics,
+                    title = "Current Lyrics in Player",
+                    subtitle = "Show the live synced lyric line above the artist name in Now Playing",
+                    checked = settings.showInlineLyricsInPlayer,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(showInlineLyricsInPlayer = v) } }
+                )
+
+                HorizontalDivider(
+                    color = dividerColor,
+                    thickness = 0.7.dp,
+                    modifier = Modifier.padding(start = 52.dp)
+                )
+
+                AppearanceSwitchRow(
                     icon = Icons.Rounded.GraphicEq,
                     title = "Show Hi-Fi · OPUS 160 KBPS Badge",
                     subtitle = "Display or hide audio quality & bitrate pills across the app",
@@ -973,6 +1014,7 @@ fun AppearanceScreen(
                                 progressBarStyle = ProgressBarStyle.SMOOTH,
                                 nowPlayingBgStyle = NowPlayingBgStyle.AMBIENT_WASH,
                                 showSourcePillInPlayer = true,
+                                showInlineLyricsInPlayer = true,
                                 appThemeSurface = AppThemeSurface.AMOLED,
                                 appFontStyle = AppFontStyle.SYSTEM,
                                 keepScreenOnMode = KeepScreenOnMode.OFF,

@@ -46,6 +46,11 @@ object AudraPatchNotes {
                     // New
                     PatchChangeItem(
                         type = PatchChangeType.NEW,
+                        title = "Live current lyric line in Now Playing",
+                        details = "Shows the currently sung synced lyric line right above the artist name in Now Playing (tap it to open full lyrics), with an on/off toggle in Settings → Appearance."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
                         title = "Real-time Audio-Reactive visualizer",
                         details = "Replaced Pulse Ring in Appearance with an Audio Reactive visualizer synced directly to the song's live bass, vocals, and treble with 64 symmetrical bars, floating peak dots, and beat-reactive cover pulse."
                     ),

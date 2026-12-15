@@ -441,6 +441,7 @@ data class SettingsState(
     val progressBarStyle: ProgressBarStyle = ProgressBarStyle.SMOOTH,
     val nowPlayingBgStyle: NowPlayingBgStyle = NowPlayingBgStyle.AMBIENT_WASH,
     val showSourcePillInPlayer: Boolean = true,
+    val showInlineLyricsInPlayer: Boolean = true,
     val appThemeSurface: AppThemeSurface = AppThemeSurface.AMOLED,
     val appFontStyle: AppFontStyle = AppFontStyle.SYSTEM,
     val keepScreenOnMode: KeepScreenOnMode = KeepScreenOnMode.OFF,

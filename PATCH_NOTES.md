@@ -6,6 +6,17 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.26 — *Live Current Lyric in Now Playing*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Added a live synced **Current Lyric** line directly above the artist name inside **Now Playing** (tappable to open full lyrics) with an on/off toggle and live preview in **Settings → Appearance**.
+
+### New Features (`NEW`)
+- **Current Lyrics Above Artist Name:** Displays the actively sung synced lyric line cleanly right on top of the artist name in **Now Playing** with smooth vertical crossfade transitions, automatic marquee for longer lines, and one-tap jump into full Synced Lyrics.
+- **Appearance Toggle & Preview:** Added a **Current Lyrics in Player** switch inside **Settings → Appearance** (with live preview and persistent preference) so you can turn the inline lyric line on or off anytime.
+
+---
+
 ## Patch 1.1.25 — *Real-Time Audio-Reactive Visualizer*
 **Date:** December 15, 2026
 

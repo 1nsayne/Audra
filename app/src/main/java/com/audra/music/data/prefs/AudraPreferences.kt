@@ -27,6 +27,7 @@ data class PersistedAudraState(
     val progressBarStyle: String = "SMOOTH",
     val nowPlayingBgStyle: String = "AMBIENT_WASH",
     val showSourcePillInPlayer: Boolean = true,
+    val showInlineLyricsInPlayer: Boolean = true,
     val appThemeSurface: String = "AMOLED",
     val appFontStyle: String = "SYSTEM",
     val keepScreenOnMode: String = "OFF",
@@ -87,6 +88,7 @@ class AudraPreferences(private val context: Context) {
         val PROGRESS_BAR_STYLE = stringPreferencesKey("progress_bar_style")
         val NOW_PLAYING_BG_STYLE = stringPreferencesKey("now_playing_bg_style")
         val SHOW_SOURCE_PILL = booleanPreferencesKey("show_source_pill")
+        val SHOW_INLINE_LYRICS = booleanPreferencesKey("show_inline_lyrics")
         val APP_THEME_SURFACE = stringPreferencesKey("app_theme_surface")
         val APP_FONT_STYLE = stringPreferencesKey("app_font_style")
         val KEEP_SCREEN_ON_MODE = stringPreferencesKey("keep_screen_on_mode")
@@ -154,6 +156,7 @@ class AudraPreferences(private val context: Context) {
             nowPlayingBgStyle = prefs[Keys.NOW_PLAYING_BG_STYLE]
                 ?: if (prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] == false) "PURE_DARK" else "AMBIENT_WASH",
             showSourcePillInPlayer = prefs[Keys.SHOW_SOURCE_PILL] ?: true,
+            showInlineLyricsInPlayer = prefs[Keys.SHOW_INLINE_LYRICS] ?: true,
             appThemeSurface = prefs[Keys.APP_THEME_SURFACE] ?: if (prefs[Keys.AMOLED_BLACK] == false) "DARK" else "AMOLED",
             appFontStyle = prefs[Keys.APP_FONT_STYLE] ?: "SYSTEM",
             keepScreenOnMode = prefs[Keys.KEEP_SCREEN_ON_MODE] ?: "OFF",
@@ -235,6 +238,7 @@ class AudraPreferences(private val context: Context) {
         progressBarStyle: String,
         nowPlayingBgStyle: String,
         showSourcePillInPlayer: Boolean,
+        showInlineLyricsInPlayer: Boolean,
         appThemeSurface: String,
         appFontStyle: String,
         keepScreenOnMode: String,
@@ -257,6 +261,7 @@ class AudraPreferences(private val context: Context) {
             it[Keys.PROGRESS_BAR_STYLE] = progressBarStyle
             it[Keys.NOW_PLAYING_BG_STYLE] = nowPlayingBgStyle
             it[Keys.SHOW_SOURCE_PILL] = showSourcePillInPlayer
+            it[Keys.SHOW_INLINE_LYRICS] = showInlineLyricsInPlayer
             it[Keys.APP_THEME_SURFACE] = appThemeSurface
             it[Keys.APP_FONT_STYLE] = appFontStyle
             it[Keys.KEEP_SCREEN_ON_MODE] = keepScreenOnMode
