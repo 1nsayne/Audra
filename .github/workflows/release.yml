@@ -121,14 +121,7 @@ jobs:
           echo "=== Compiled Release Notes ==="
           cat dist/RELEASE_NOTES.md
 
-      - name: Publish APK to GitHub Packages
-        env:
-          RELEASE_VERSION: ${{ steps.version.outputs.clean }}
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :app:publishAudraApkPublicationToGitHubPackagesRepository --no-daemon
-
-      - name: Create GitHub Release
+      - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
@@ -141,3 +134,11 @@ jobs:
             dist/Audra-${{ steps.version.outputs.tag }}.apk.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish APK to GitHub Packages
+        continue-on-error: true
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.clean }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :app:publishAudraApkPublicationToGitHubPackagesRepository --no-daemon
