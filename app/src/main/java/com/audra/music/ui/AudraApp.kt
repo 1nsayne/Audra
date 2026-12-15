@@ -22,6 +22,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -57,7 +58,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +80,7 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.NavBarStyle
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AppUpdateDialog
+import com.audra.music.ui.components.AudraLaunchOverlay
 import com.audra.music.ui.components.ConnectionStatusBanner
 import com.audra.music.ui.components.FloatingMiniPlayer
 import com.audra.music.ui.components.MinimizedUpdatePill
@@ -136,6 +141,28 @@ fun AudraApp(
     viewModel: AudraViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
+    val isHomeContentReady = uiState.isInitialPrefsLoaded && (
+        uiState.homeQuickPicks.isNotEmpty() ||
+            uiState.exploreTracks.isNotEmpty() ||
+            uiState.tracks.isNotEmpty() ||
+            uiState.settings.localOnlyMode ||
+            (!uiState.isLoadingExplore && !uiState.isSyncingYtAccount)
+        )
+    val latestHomeContentReady by rememberUpdatedState(isHomeContentReady)
+    LaunchedEffect(showLaunchSplash) {
+        if (!showLaunchSplash) return@LaunchedEffect
+        val minDisplayMs = 950L
+        val maxDisplayMs = 2_400L
+        val startMs = System.currentTimeMillis()
+        delay(minDisplayMs)
+        while (!latestHomeContentReady && (System.currentTimeMillis() - startMs) < maxDisplayMs) {
+            delay(80L)
+        }
+        delay(160L)
+        showLaunchSplash = false
+    }
 
     var activeTab by remember { mutableStateOf(AudraTab.HOME) }
     var showSearch by remember { mutableStateOf(false) }
@@ -834,6 +861,19 @@ fun AudraApp(
                     contentColor = AudraTextPrimary,
                     shape = RoundedCornerShape(14.dp)
                 )
+            }
+
+            // Smooth Animated Audra Logo Launch Loader
+            AnimatedVisibility(
+                visible = showLaunchSplash,
+                exit = fadeOut(tween(360)) + scaleOut(targetScale = 1.05f, animationSpec = tween(360))
+            ) {
+                val launchStatus = when {
+                    !uiState.isInitialPrefsLoaded -> "Opening Audra..."
+                    !isHomeContentReady -> "Loading your music..."
+                    else -> "Ready"
+                }
+                AudraLaunchOverlay(statusText = launchStatus)
             }
         }
 

@@ -165,6 +165,7 @@ data class AudraUiState(
     val settings: SettingsState = SettingsState(),
     val listenTogether: ListenTogetherState = ListenTogetherState(),
     val hasAudioPermission: Boolean = false,
+    val isInitialPrefsLoaded: Boolean = false,
     val isScanningLocal: Boolean = false,
     val isDeviceLibraryLoaded: Boolean = false,
     val localTrackCount: Int = 0,
@@ -458,6 +459,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
             _uiState.update { state ->
                 state.copy(
+                    isInitialPrefsLoaded = true,
                     pinnedCollectionIds = saved.pinnedCollectionIds,
                     recentSearches = saved.recentSearches,
                     settings = state.settings.copy(

@@ -6,6 +6,17 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.24 — *Animated Audra Logo Launch Loader*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Added a smooth **Audra Logo Launch Screen** with native Android 12+ splash handoff, subtle soundwave ripple & animated equalizer bars, and live status feedback so opening Audra feels polished and responsive while your library and recommendations load.
+
+### New Features (`NEW`)
+- **Animated Logo Loading Screen:** Displays the Audra logo with a gentle pulse, soft concentric soundwave ripples, animated 5-bar waveform, and live status text (`Opening Audra...` → `Loading your music...` → `Ready`) adapted cleanly to **Light**, **Dark**, and **AMOLED** themes, transitioning smoothly into Home as soon as your music is ready.
+- **Native Cold-Start Splash Theme:** Configured Android 12+ splash screen styling (`values-v31` & `values-night-v31`) with the Audra emblem so cold starts never flash a blank screen.
+
+---
+
 ## Patch 1.1.23 — *Clean Flat Home & Full Light Mode Player*
 **Date:** December 15, 2026
 

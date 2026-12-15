@@ -46,6 +46,11 @@ object AudraPatchNotes {
                     // New
                     PatchChangeItem(
                         type = PatchChangeType.NEW,
+                        title = "Animated logo loading screen on launch",
+                        details = "Opening Audra now shows a smooth animated Audra logo with soundwave motion while your theme, queue, and music recommendations load seamlessly in the background."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
                         title = "Downloads saved directly to your phone's Music folder",
                         details = "Downloaded songs now save into Music/Audra on your device as real playable audio files so they appear in your phone's Files and Music apps."
                     ),
