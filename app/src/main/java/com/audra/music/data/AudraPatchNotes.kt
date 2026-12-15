@@ -95,13 +95,18 @@ object AudraPatchNotes {
                     // Fixes
                     PatchChangeItem(
                         type = PatchChangeType.BUGFIX,
+                        title = "Saved queue on app restart & working Next button",
+                        details = "Closing and reopening Audra while playing now restores your Up Next queue, Shuffle, and Repeat state so Next and Previous always work right away."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
                         title = "Accurate album covers everywhere",
                         details = "Fixed songs showing mismatched artwork across imported playlists, charts, listening history, and local music folders."
                     ),
                     PatchChangeItem(
                         type = PatchChangeType.BUGFIX,
-                        title = "Reliable pause, lockscreen & MiniPlayer controls",
-                        details = "Fixed playback errors, pause responsiveness, lockscreen & Bluetooth Next/Previous buttons, and added the Previous button to the minimized player bar."
+                        title = "Notification Shuffle, Repeat & reliable controls",
+                        details = "Added Shuffle and Repeat buttons to the notification and lockscreen, clear Shuffle on / Repeat labels in Now Playing, and fixed pause and MiniPlayer Previous controls."
                     ),
                     PatchChangeItem(
                         type = PatchChangeType.BUGFIX,

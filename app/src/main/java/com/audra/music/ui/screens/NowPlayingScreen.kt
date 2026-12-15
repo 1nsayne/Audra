@@ -75,6 +75,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.NowPlayingBgStyle
 import com.audra.music.data.model.PlayerVisualStyle
@@ -778,20 +779,38 @@ private fun NowPlayingControlsSection(
 
         Spacer(modifier = Modifier.height(if (isTightVertical) 4.dp else 10.dp))
 
-        // Transport Controls
+        // Transport Controls (Shuffle + Repeat labels appear ONLY here in Now Playing, not in notification or MiniPlayer)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = (horizontalPadding - 6.dp).coerceAtLeast(8.dp))
+                .padding(horizontal = (horizontalPadding - 8.dp).coerceAtLeast(6.dp))
         ) {
-            IconButton(onClick = onToggleShuffle) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .widthIn(min = 58.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onToggleShuffle)
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Shuffle",
-                    tint = if (uiState.shuffleEnabled) track.artwork.accentColor else Color.White.copy(alpha = 0.62f),
+                    contentDescription = if (uiState.shuffleEnabled) "Shuffle on" else "Shuffle",
+                    tint = if (uiState.shuffleEnabled) Color.White else Color.White.copy(alpha = 0.56f),
                     modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = if (uiState.shuffleEnabled) "Shuffle on" else "Shuffle",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = if (uiState.shuffleEnabled) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = if (uiState.shuffleEnabled) Color.White else Color.White.copy(alpha = 0.50f),
+                    maxLines = 1
                 )
             }
 
@@ -845,12 +864,36 @@ private fun NowPlayingControlsSection(
                 )
             }
 
-            IconButton(onClick = onCycleRepeat) {
+            val repeatActive = uiState.repeatMode != RepeatMode.OFF
+            val repeatLabel = when (uiState.repeatMode) {
+                RepeatMode.OFF -> "Repeat"
+                RepeatMode.ALL -> "Repeat all"
+                RepeatMode.ONE -> "Repeat one"
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .widthIn(min = 58.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onCycleRepeat)
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
                 Icon(
                     imageVector = if (uiState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = "Repeat",
-                    tint = if (uiState.repeatMode != RepeatMode.OFF) track.artwork.accentColor else Color.White.copy(alpha = 0.62f),
+                    contentDescription = repeatLabel,
+                    tint = if (repeatActive) Color.White else Color.White.copy(alpha = 0.56f),
                     modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = repeatLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = if (repeatActive) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = if (repeatActive) Color.White else Color.White.copy(alpha = 0.50f),
+                    maxLines = 1
                 )
             }
         }

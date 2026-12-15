@@ -1,6 +1,7 @@
 package com.audra.music.player
 
 import com.audra.music.data.model.AudioFormatInfo
+import com.audra.music.data.model.RepeatMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,11 +24,23 @@ object AudraEngineBridge {
     private val _liveCodecDetail = MutableStateFlow<String?>(null)
     val liveCodecDetail: StateFlow<String?> = _liveCodecDetail.asStateFlow()
 
+    private val _shuffleEnabled = MutableStateFlow(false)
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    val repeatMode: StateFlow<RepeatMode> = _repeatMode.asStateFlow()
+
     @Volatile
     var onSkipNextRequest: (() -> Unit)? = null
 
     @Volatile
     var onSkipPreviousRequest: (() -> Unit)? = null
+
+    @Volatile
+    var onToggleShuffleRequest: (() -> Unit)? = null
+
+    @Volatile
+    var onCycleRepeatRequest: (() -> Unit)? = null
 
     fun requestSkipNext() {
         onSkipNextRequest?.invoke()
@@ -35,6 +48,27 @@ object AudraEngineBridge {
 
     fun requestSkipPrevious() {
         onSkipPreviousRequest?.invoke()
+    }
+
+    fun requestToggleShuffle(): Boolean {
+        val handler = onToggleShuffleRequest
+        return if (handler != null) {
+            handler.invoke()
+            true
+        } else false
+    }
+
+    fun requestCycleRepeat(): Boolean {
+        val handler = onCycleRepeatRequest
+        return if (handler != null) {
+            handler.invoke()
+            true
+        } else false
+    }
+
+    fun updatePlaybackModes(shuffle: Boolean, repeat: RepeatMode) {
+        _shuffleEnabled.value = shuffle
+        _repeatMode.value = repeat
     }
 
     fun updateDspConfig(config: DspConfig) {

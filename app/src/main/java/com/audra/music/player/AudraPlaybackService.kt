@@ -3,6 +3,7 @@ package com.audra.music.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -21,11 +22,16 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.audra.music.MainActivity
+import com.audra.music.R
 import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.QualityTier
+import com.audra.music.data.model.RepeatMode
 import com.audra.music.data.remote.AudraNewPipeDownloader
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -35,10 +41,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
 class AudraPlaybackService : MediaSessionService() {
+
+    companion object {
+        private const val ACTION_TOGGLE_SHUFFLE = "com.audra.music.ACTION_TOGGLE_SHUFFLE"
+        private const val ACTION_CYCLE_REPEAT = "com.audra.music.ACTION_CYCLE_REPEAT"
+    }
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
@@ -146,19 +158,37 @@ class AudraPlaybackService : MediaSessionService() {
         )
 
         val sessionPlayer = QueueForwardingPlayer(player)
+        val initialButtons = buildNotificationButtons(
+            shuffleEnabled = AudraEngineBridge.shuffleEnabled.value,
+            repeatMode = AudraEngineBridge.repeatMode.value
+        )
 
         mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionActivityIntent)
+            .setMediaButtonPreferences(initialButtons)
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(
                     session: MediaSession,
                     controller: MediaSession.ControllerInfo
                 ): MediaSession.ConnectionResult {
+                    val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                        .buildUpon()
+                        .add(SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                        .add(SessionCommand(ACTION_CYCLE_REPEAT, Bundle.EMPTY))
+                        .build()
+                    val currentButtons = buildNotificationButtons(
+                        shuffleEnabled = AudraEngineBridge.shuffleEnabled.value,
+                        repeatMode = AudraEngineBridge.repeatMode.value
+                    )
+
                     // Full control for Audra's own UI process
                     if (controller.packageName == packageName) {
-                        return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+                        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                            .setAvailableSessionCommands(sessionCommands)
+                            .setMediaButtonPreferences(currentButtons)
+                            .build()
                     }
-                    // External controllers (SystemUI lockscreen, notification, Bluetooth, WearOS) get full transport controls
+                    // External controllers (SystemUI lockscreen, notification, Bluetooth, WearOS) get full transport + Shuffle/Repeat controls
                     val restrictedPlayerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
                         .buildUpon()
                         .addAll(
@@ -172,11 +202,104 @@ class AudraPlaybackService : MediaSessionService() {
                         .remove(Player.COMMAND_SET_PLAYLIST_METADATA)
                         .build()
                     return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(sessionCommands)
                         .setAvailablePlayerCommands(restrictedPlayerCommands)
+                        .setMediaButtonPreferences(currentButtons)
                         .build()
+                }
+
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle
+                ): ListenableFuture<SessionResult> {
+                    when (customCommand.customAction) {
+                        ACTION_TOGGLE_SHUFFLE -> {
+                            val handled = AudraEngineBridge.requestToggleShuffle()
+                            if (!handled) {
+                                AudraEngineBridge.updatePlaybackModes(
+                                    shuffle = !AudraEngineBridge.shuffleEnabled.value,
+                                    repeat = AudraEngineBridge.repeatMode.value
+                                )
+                            }
+                            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                        }
+
+                        ACTION_CYCLE_REPEAT -> {
+                            val handled = AudraEngineBridge.requestCycleRepeat()
+                            if (!handled) {
+                                val nextRepeat = when (AudraEngineBridge.repeatMode.value) {
+                                    RepeatMode.OFF -> RepeatMode.ALL
+                                    RepeatMode.ALL -> RepeatMode.ONE
+                                    RepeatMode.ONE -> RepeatMode.OFF
+                                }
+                                player.repeatMode = if (nextRepeat == RepeatMode.ONE) {
+                                    Player.REPEAT_MODE_ONE
+                                } else {
+                                    Player.REPEAT_MODE_OFF
+                                }
+                                AudraEngineBridge.updatePlaybackModes(
+                                    shuffle = AudraEngineBridge.shuffleEnabled.value,
+                                    repeat = nextRepeat
+                                )
+                            }
+                            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                        }
+                    }
+                    return super.onCustomCommand(session, controller, customCommand, args)
                 }
             })
             .build()
+
+        serviceScope.launch {
+            combine(
+                AudraEngineBridge.shuffleEnabled,
+                AudraEngineBridge.repeatMode
+            ) { shuffle, repeat -> shuffle to repeat }.collectLatest { (shuffle, repeat) ->
+                mediaSession?.setMediaButtonPreferences(
+                    buildNotificationButtons(shuffleEnabled = shuffle, repeatMode = repeat)
+                )
+            }
+        }
+    }
+
+    private fun buildNotificationButtons(
+        shuffleEnabled: Boolean,
+        repeatMode: RepeatMode
+    ): List<CommandButton> {
+        val shuffleIcon = if (shuffleEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+        val shuffleDrawable = if (shuffleEnabled) R.drawable.ic_notif_shuffle_on else R.drawable.ic_notif_shuffle_off
+        val shuffleButton = CommandButton.Builder(shuffleIcon)
+            .setCustomIconResId(shuffleDrawable)
+            .setDisplayName(if (shuffleEnabled) "Shuffle on" else "Shuffle")
+            .setSessionCommand(SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+            .setSlots(CommandButton.SLOT_BACK_SECONDARY)
+            .build()
+
+        val repeatIcon = when (repeatMode) {
+            RepeatMode.OFF -> CommandButton.ICON_REPEAT_OFF
+            RepeatMode.ALL -> CommandButton.ICON_REPEAT_ALL
+            RepeatMode.ONE -> CommandButton.ICON_REPEAT_ONE
+        }
+        val repeatDrawable = when (repeatMode) {
+            RepeatMode.OFF -> R.drawable.ic_notif_repeat_off
+            RepeatMode.ALL -> R.drawable.ic_notif_repeat_all
+            RepeatMode.ONE -> R.drawable.ic_notif_repeat_one
+        }
+        val repeatName = when (repeatMode) {
+            RepeatMode.OFF -> "Repeat off"
+            RepeatMode.ALL -> "Repeat all"
+            RepeatMode.ONE -> "Repeat one"
+        }
+        val repeatButton = CommandButton.Builder(repeatIcon)
+            .setCustomIconResId(repeatDrawable)
+            .setDisplayName(repeatName)
+            .setSessionCommand(SessionCommand(ACTION_CYCLE_REPEAT, Bundle.EMPTY))
+            .setSlots(CommandButton.SLOT_FORWARD_SECONDARY)
+            .build()
+
+        return listOf(shuffleButton, repeatButton)
     }
 
     /**

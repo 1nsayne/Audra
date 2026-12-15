@@ -6,6 +6,20 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.19 — *Saved Queue on Reopen & Notification Shuffle/Repeat*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Fixed losing your Up Next queue and Next button when closing and reopening Audra while playing, added **Shuffle** and **Repeat** buttons directly to the Android media notification & lockscreen, and added clean **Shuffle on** / **Repeat** text labels inside Now Playing.
+
+### Bugfixes (`BUGFIX`)
+- **Preserved Queue & Next Skip After Closing App:** Saved the active track, Up Next queue, Shuffle, and Repeat state on device so reopening Audra restores your exact queue and Next/Previous controls immediately — plus automatic Song Radio recovery if you tap Play or Next on a song without a queue.
+
+### New Features (`NEW`)
+- **Notification & Lockscreen Shuffle and Repeat:** Added **Shuffle** and **Repeat** controls to the Android media notification and lockscreen with live active-state icons synced bidirectionally with Audra.
+- **Shuffle & Repeat Labels in Now Playing:** Added clear **Shuffle / Shuffle on** and **Repeat / Repeat all / Repeat one** text labels exclusively inside the Now Playing screen (kept icon-only in the notification and minimized player).
+
+---
+
 ## Patch 1.1.17 — *Simple What's New & Combined Live Updates*
 **Date:** December 15, 2026
 

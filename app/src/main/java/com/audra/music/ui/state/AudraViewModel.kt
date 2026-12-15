@@ -73,6 +73,8 @@ import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.network.NetworkConnectionState
 import com.audra.music.data.network.NetworkStatus
 import com.audra.music.data.network.NetworkStatusMonitor
+import com.audra.music.data.player.PlaybackQueueStore
+import com.audra.music.data.player.SavedPlaybackSession
 import com.audra.music.data.playlists.CustomPlaylistStore
 import com.audra.music.data.prefs.AudraPreferences
 import com.audra.music.data.remote.AudraDeepLinkBus
@@ -203,6 +205,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val queuePrefetchCache = QueuePrefetchCacheManager(appContext)
     private val customPlaylistStore = CustomPlaylistStore(appContext)
     private val historyStore = ListeningHistoryStore(appContext)
+    private val playbackQueueStore = PlaybackQueueStore(appContext)
+    private var saveQueueJob: Job? = null
     private val scrobbleManager = ScrobbleManager(appContext)
     private val discordRpc = DiscordRpcClient()
     private val discordRemoteAuth = DiscordRemoteAuthClient()
@@ -347,6 +351,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         AudraEngineBridge.onSkipNextRequest = { viewModelScope.launch { skipNext() } }
         AudraEngineBridge.onSkipPreviousRequest = { viewModelScope.launch { skipPrevious() } }
+        AudraEngineBridge.onToggleShuffleRequest = { viewModelScope.launch { toggleShuffle() } }
+        AudraEngineBridge.onCycleRepeatRequest = { viewModelScope.launch { cycleRepeatMode() } }
     }
 
     private fun detectUserCountry(): Pair<String, String> {
@@ -483,6 +489,41 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             discordRpc.configure(saved.discordRpcEnabled, saved.discordToken)
             downloadManager.loadSavedDownloads(currentFavoriteIds)
             customPlaylistStore.load()
+            val savedSession = playbackQueueStore.load()
+            if (savedSession != null) {
+                val dlById = downloadManager.downloadedTracks.value.associateBy { it.id }
+                fun hydrateTrack(t: Track): Track {
+                    val base = dlById[t.id]?.let { mergeBestTrack(it, t) } ?: t
+                    return base.copy(isFavorite = base.id in currentFavoriteIds)
+                }
+                val restoredCurrent = savedSession.currentTrack?.let(::hydrateTrack)
+                val restoredUserQueue = savedSession.userQueue.map(::hydrateTrack)
+                val restoredContextQueue = savedSession.contextQueue.map(::hydrateTrack)
+                if (restoredCurrent != null) {
+                    fullContextList = (listOf(restoredCurrent) + restoredContextQueue).distinctBy { it.id }
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        currentTrack = if (!state.hasActiveTrack && restoredCurrent != null) restoredCurrent else state.currentTrack,
+                        userQueue = if (state.userQueue.isEmpty()) restoredUserQueue else state.userQueue,
+                        contextQueue = if (state.contextQueue.isEmpty()) restoredContextQueue else state.contextQueue,
+                        queueSourceLabel = if (state.contextQueue.isEmpty()) savedSession.queueSourceLabel else state.queueSourceLabel,
+                        shuffleEnabled = savedSession.shuffleEnabled,
+                        repeatMode = savedSession.repeatMode,
+                        positionSec = if (!state.isPlaying && state.positionSec == 0) savedSession.positionSec else state.positionSec
+                    )
+                }
+                AudraEngineBridge.updatePlaybackModes(savedSession.shuffleEnabled, savedSession.repeatMode)
+                if (restoredCurrent != null && restoredUserQueue.isEmpty() && restoredContextQueue.isEmpty() && !saved.localOnlyMode) {
+                    populateSmartRadio(
+                        seedTrack = restoredCurrent,
+                        replaceContext = false,
+                        label = "${restoredCurrent.artist} Radio"
+                    )
+                } else if (restoredCurrent != null && (restoredUserQueue.isNotEmpty() || restoredContextQueue.isNotEmpty())) {
+                    scheduleQueuePrefetch()
+                }
+            }
             historyStore.load()
             scrobbleManager.loadQueue()
             loadSavedSpotifyImports()
@@ -582,14 +623,29 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         historyStore.healTrackMetadata(enriched.associateBy { it.id })
                     }
                 }
+                var justRestoredFromHistory: Track? = null
                 _uiState.update { state ->
                     val restoredCurrent = if (!state.hasActiveTrack && tracks.isNotEmpty()) {
+                        justRestoredFromHistory = tracks.first()
                         tracks.first()
                     } else state.currentTrack
                     state.copy(
                         history = tracks,
                         historyEntries = filteredEntries,
                         currentTrack = restoredCurrent
+                    )
+                }
+                val seedTrack = justRestoredFromHistory
+                val curState = _uiState.value
+                if (seedTrack != null &&
+                    curState.userQueue.isEmpty() &&
+                    curState.contextQueue.isEmpty() &&
+                    !curState.settings.localOnlyMode
+                ) {
+                    populateSmartRadio(
+                        seedTrack = seedTrack,
+                        replaceContext = false,
+                        label = "${seedTrack.artist} Radio"
                     )
                 }
             }
@@ -1935,19 +1991,41 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val mc = MediaController.Builder(appContext, token).buildAsync().await()
                 controller = mc
                 mc.addListener(playerListener)
-                // Always keep ExoPlayer repeat OFF unless RepeatMode.ONE is chosen so
-                // Audra's Spotify/YouTube Music queue engine controls every track transition cleanly.
-                mc.repeatMode = Player.REPEAT_MODE_OFF
+                // Sync repeat mode (keep ExoPlayer repeat OFF unless RepeatMode.ONE is chosen so
+                // Audra's 2-tier queue engine controls every track transition cleanly).
+                mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE) {
+                    Player.REPEAT_MODE_ONE
+                } else {
+                    Player.REPEAT_MODE_OFF
+                }
 
-                val activeId = mc.currentMediaItem?.mediaId
+                val activeItem = mc.currentMediaItem
+                val activeId = activeItem?.mediaId
                 if (activeId != null) {
                     _uiState.update { state ->
-                        val found = state.tracks.find { it.id == activeId }
+                        val found = (if (state.currentTrack.id == activeId) state.currentTrack else null)
+                            ?: state.userQueue.find { it.id == activeId }
+                            ?: state.contextQueue.find { it.id == activeId }
+                            ?: state.history.find { it.id == activeId }
+                            ?: state.tracks.find { it.id == activeId }
                             ?: state.exploreTracks.find { it.id == activeId }
                         state.copy(
                             currentTrack = found ?: state.currentTrack,
                             isPlaying = mc.isPlaying,
                             positionSec = (mc.currentPosition / 1000L).toInt().coerceAtLeast(0)
+                        )
+                    }
+                    val postState = _uiState.value
+                    if (postState.hasActiveTrack &&
+                        postState.userQueue.isEmpty() &&
+                        postState.contextQueue.isEmpty() &&
+                        !postState.settings.localOnlyMode &&
+                        autoplayJob?.isActive != true
+                    ) {
+                        populateSmartRadio(
+                            seedTrack = postState.currentTrack,
+                            replaceContext = false,
+                            label = "${postState.currentTrack.artist} Radio"
                         )
                     }
                 }
@@ -2462,6 +2540,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         startPlaybackForTrack(resolvedTrack)
+        persistPlaybackQueue()
 
         // Populate smart YouTube Music RDAMVM song radio (same band hits + related bands in same genre/era!)
         val shouldSeedRadio = startRadio ||
@@ -2511,8 +2590,29 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         queueSourceLabel = if (replaceContext || cur.contextQueue.isEmpty()) label else cur.queueSourceLabel
                     )
                 }
+                persistPlaybackQueue()
                 scheduleQueuePrefetch()
             }
+        }
+    }
+
+    private fun persistPlaybackQueue() {
+        saveQueueJob?.cancel()
+        saveQueueJob = viewModelScope.launch {
+            delay(120L)
+            val st = _uiState.value
+            if (!st.hasActiveTrack) return@launch
+            playbackQueueStore.save(
+                SavedPlaybackSession(
+                    currentTrack = st.currentTrack,
+                    userQueue = st.userQueue,
+                    contextQueue = st.contextQueue,
+                    queueSourceLabel = st.queueSourceLabel,
+                    shuffleEnabled = st.shuffleEnabled,
+                    repeatMode = st.repeatMode,
+                    positionSec = st.positionSec
+                )
+            )
         }
     }
 
@@ -2714,6 +2814,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
      * with no internet or unstable signal.
      */
     private fun scheduleQueuePrefetch() {
+        persistPlaybackQueue()
         if (_uiState.value.settings.localOnlyMode) return
         queuePrefetchJob?.cancel()
         queuePrefetchJob = viewModelScope.launch {
@@ -2774,6 +2875,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         if (collectionTracks.isNotEmpty()) {
             val ordered = if (shuffle) collectionTracks.shuffled() else collectionTracks
             _uiState.update { it.copy(shuffleEnabled = shuffle) }
+            AudraEngineBridge.updatePlaybackModes(shuffle, _uiState.value.repeatMode)
             playTrack(ordered.first(), ordered, sourceLabel = collection.title)
             return
         }
@@ -2803,6 +2905,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             rebuildMergedLibrary()
             val ordered = if (shuffle) fetched.shuffled() else fetched
             _uiState.update { it.copy(shuffleEnabled = shuffle) }
+            AudraEngineBridge.updatePlaybackModes(shuffle, _uiState.value.repeatMode)
             playTrack(ordered.first(), ordered, sourceLabel = collection.title)
         }
     }
@@ -2826,6 +2929,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         startPlaybackForTrack(chosen)
+        persistPlaybackQueue()
     }
 
     /** Tap a song inside "Next from ..." context queue. */
@@ -2847,6 +2951,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         startPlaybackForTrack(chosen)
+        persistPlaybackQueue()
     }
 
     fun togglePlayPause() {
@@ -2860,6 +2965,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isResolvingStream = false, isPlaying = false) }
             return
         }
+        val startingOrResuming = mc.mediaItemCount == 0 || (!mc.isPlaying && !mc.playWhenReady)
         if (mc.mediaItemCount == 0) {
             startPlaybackForTrack(state.currentTrack)
         } else if (mc.isPlaying || mc.playWhenReady) {
@@ -2867,6 +2973,31 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isPlaying = false) }
         } else {
             mc.play()
+        }
+
+        // If user reopened Audra and pressed Play on a song with no queue yet, immediately build a queue!
+        if (startingOrResuming && state.userQueue.isEmpty() && state.contextQueue.isEmpty()) {
+            if (!state.settings.localOnlyMode) {
+                if (autoplayJob?.isActive != true) {
+                    populateSmartRadio(
+                        seedTrack = state.currentTrack,
+                        replaceContext = false,
+                        label = "${state.currentTrack.artist} Radio"
+                    )
+                }
+            } else {
+                val localNext = state.tracks.filterNot { it.id == state.currentTrack.id }
+                if (localNext.isNotEmpty()) {
+                    fullContextList = listOf(state.currentTrack) + localNext
+                    _uiState.update {
+                        it.copy(
+                            contextQueue = if (it.shuffleEnabled) localNext.shuffled() else localNext,
+                            queueSourceLabel = "Library"
+                        )
+                    }
+                    persistPlaybackQueue()
+                }
+            }
         }
     }
 
@@ -2919,6 +3050,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             startPlaybackForTrack(next)
+            persistPlaybackQueue()
             return
         }
 
@@ -2939,6 +3071,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             startPlaybackForTrack(next)
+            persistPlaybackQueue()
             // Keep endless radio flowing when reaching the final 2 songs of context (when Repeat is OFF)
             if (remainingContext.size <= 2 && state.repeatMode == RepeatMode.OFF && !state.settings.localOnlyMode) {
                 populateSmartRadio(
@@ -2950,20 +3083,92 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // 3. If Repeat ALL is enabled (or user manually pressed Next with a full context), wrap around cleanly
-        if ((state.repeatMode == RepeatMode.ALL || !fromAutoAdvance) && fullContextList.isNotEmpty()) {
+        // 3. If Repeat ALL is enabled (or user manually pressed Next with a multi-track context), wrap around cleanly
+        if ((state.repeatMode == RepeatMode.ALL || !fromAutoAdvance) && fullContextList.size > 1) {
             val wrapped = if (state.shuffleEnabled) fullContextList.shuffled() else fullContextList
-            val next = wrapped.first()
+            val nextIdx = if (wrapped.first().id == state.currentTrack.id && wrapped.size > 1) 1 else 0
+            val next = wrapped[nextIdx]
+            val rest = wrapped.toMutableList().apply { removeAt(nextIdx) }
             val updatedHistory = (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
             _uiState.update {
                 it.copy(
                     currentTrack = next,
-                    contextQueue = wrapped.drop(1),
+                    contextQueue = rest,
                     history = updatedHistory,
                     positionSec = 0
                 )
             }
             startPlaybackForTrack(next)
+            persistPlaybackQueue()
+            return
+        }
+
+        // 4. Safety net: if both queues are empty (e.g. reopened app or finished last song),
+        // fetch live Song Radio right now and jump straight to the next related track!
+        if (!state.settings.localOnlyMode && (!fromAutoAdvance || state.repeatMode == RepeatMode.OFF)) {
+            val seed = state.currentTrack
+            autoplayJob?.cancel()
+            _uiState.update { it.copy(isResolvingStream = true) }
+            autoplayJob = viewModelScope.launch {
+                val seedVideoId = seed.youtubeVideoId
+                    ?: seed.spotifyUri?.let { spotifyToYtVideoCache[it] }
+                    ?: findVerifiedYouTubeSearchMatch(seed.title, seed.artist)?.youtubeVideoId
+                val rawRadio = if (!seedVideoId.isNullOrBlank()) {
+                    ytMusicClient.fetchSongRadio(seedVideoId, limit = 25)
+                } else emptyList()
+                val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+                val candidates = rawRadio
+                    .filterNot { it.id == seed.id || (seedVideoId != null && it.youtubeVideoId == seedVideoId) }
+                    .map { t -> downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds) }
+                    .ifEmpty {
+                        (state.exploreTracks + state.tracks + state.history)
+                            .distinctBy { it.id }
+                            .filterNot { it.id == seed.id }
+                    }
+                if (candidates.isNotEmpty()) {
+                    val ordered = if (_uiState.value.shuffleEnabled) candidates.shuffled() else candidates
+                    val next = ordered.first()
+                    val remaining = ordered.drop(1)
+                    fullContextList = listOf(next) + remaining
+                    val updatedHistory = (listOf(seed) + _uiState.value.history).distinctBy { it.id }.take(30)
+                    _uiState.update {
+                        it.copy(
+                            currentTrack = next,
+                            contextQueue = remaining,
+                            queueSourceLabel = "${seed.artist} Radio",
+                            history = updatedHistory,
+                            positionSec = 0
+                        )
+                    }
+                    startPlaybackForTrack(next)
+                    persistPlaybackQueue()
+                } else {
+                    _uiState.update { it.copy(isResolvingStream = false) }
+                }
+            }
+            return
+        }
+
+        // 5. Offline / local-only fallback: pick another available song from library or history
+        val offlineFallback = (state.tracks + state.history)
+            .distinctBy { it.id }
+            .filterNot { it.id == state.currentTrack.id }
+        if (!fromAutoAdvance && offlineFallback.isNotEmpty()) {
+            val ordered = if (state.shuffleEnabled) offlineFallback.shuffled() else offlineFallback
+            val next = ordered.first()
+            fullContextList = ordered
+            val updatedHistory = (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
+            _uiState.update {
+                it.copy(
+                    currentTrack = next,
+                    contextQueue = ordered.drop(1),
+                    queueSourceLabel = "Library",
+                    history = updatedHistory,
+                    positionSec = 0
+                )
+            }
+            startPlaybackForTrack(next)
+            persistPlaybackQueue()
             return
         }
 
@@ -2994,6 +3199,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             startPlaybackForTrack(prev)
+            persistPlaybackQueue()
         } else {
             seekToSeconds(0)
             mc?.play()
@@ -3010,6 +3216,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(shuffleEnabled = next, contextQueue = updatedContext)
         }
+        AudraEngineBridge.updatePlaybackModes(next, _uiState.value.repeatMode)
+        persistPlaybackQueue()
     }
 
     fun cycleRepeatMode() {
@@ -3020,6 +3228,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         controller?.repeatMode = if (next == RepeatMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         _uiState.update { it.copy(repeatMode = next) }
+        AudraEngineBridge.updatePlaybackModes(_uiState.value.shuffleEnabled, next)
+        persistPlaybackQueue()
     }
 
     fun toggleFavorite(trackId: String) {
@@ -4161,8 +4371,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         updateDownloadJob?.cancel()
         artistLoadJob?.cancel()
         artistAllSongsJob?.cancel()
+        saveQueueJob?.cancel()
         AudraEngineBridge.onSkipNextRequest = null
         AudraEngineBridge.onSkipPreviousRequest = null
+        AudraEngineBridge.onToggleShuffleRequest = null
+        AudraEngineBridge.onCycleRepeatRequest = null
         listenTogetherClient.leaveRoom()
         discordRemoteAuth.cancel()
         discordRpc.disconnect()
