@@ -6,6 +6,18 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.2.02 — *Active Download Pill on Home, Storage Permission & Downloads Manager*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Added a live **Download progress button on Home** that appears only while songs are actively downloading, added a clear **Music & Audio permission check** before saving downloads into `Music/Audra`, and made **Settings → Offline Downloads** clickable to browse, play, and manage all your downloaded music.
+
+### New Features (`NEW`)
+- **Active-Only Download Button on Home:** Shows a compact circular progress pill with live percentage right beside Search on the Home top bar only while downloads are in progress, and hides automatically once finished.
+- **Music & Audio Permission Prompt for Downloads:** Requests Android's Music & Audio permission before saving offline songs to `Music/Audra` (and starts the download automatically the moment permission is allowed).
+- **Downloads Manager in Settings:** Tapping **Settings → Offline Downloads** (or Home's active download pill) now opens a dedicated **Downloads** screen displaying active downloads with live progress bars and every saved offline song with **Play**, **Shuffle**, and **Remove** controls.
+
+---
+
 ## Patch 1.2.01 — *Lyrics Back Navigation Fix*
 **Date:** December 15, 2026
 

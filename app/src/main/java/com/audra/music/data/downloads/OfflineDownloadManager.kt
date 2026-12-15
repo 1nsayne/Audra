@@ -49,6 +49,16 @@ class OfflineDownloadManager(
     private val _downloadedTracks = MutableStateFlow<List<Track>>(emptyList())
     val downloadedTracks: StateFlow<List<Track>> = _downloadedTracks.asStateFlow()
 
+    fun markPreparing(trackId: String) {
+        _activeProgress.update { current ->
+            if (current.containsKey(trackId)) current else current + (trackId to 0.02f)
+        }
+    }
+
+    fun clearProgress(trackId: String) {
+        _activeProgress.update { it - trackId }
+    }
+
     suspend fun loadSavedDownloads(favoriteIds: Set<String>): List<Track> = withContext(Dispatchers.IO) {
         if (!indexFile.exists()) {
             _downloadedTracks.value = emptyList()

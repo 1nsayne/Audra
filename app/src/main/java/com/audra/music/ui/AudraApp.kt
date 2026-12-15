@@ -97,6 +97,8 @@ import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
 import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
 import com.audra.music.ui.screens.DiscordRpcConnectDialog
 import com.audra.music.ui.screens.DiscordSettingsScreen
+import com.audra.music.ui.screens.DownloadPermissionDialog
+import com.audra.music.ui.screens.DownloadsScreen
 import com.audra.music.ui.screens.ExploreScreen
 import com.audra.music.ui.screens.HistoryScreen
 import com.audra.music.ui.screens.HomeScreen
@@ -170,6 +172,7 @@ fun AudraApp(
     var showMoodsAndGenres by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showPatchNotes by remember { mutableStateOf(false) }
@@ -205,6 +208,9 @@ fun AudraApp(
                 add(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                    add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
             }
         }.toTypedArray()
     }
@@ -212,12 +218,15 @@ fun AudraApp(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_AUDIO
+        val audioGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            results[Manifest.permission.READ_MEDIA_AUDIO] == true
+        } else if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            results[Manifest.permission.READ_EXTERNAL_STORAGE] == true &&
+                results[Manifest.permission.WRITE_EXTERNAL_STORAGE] == true
         } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
+            results[Manifest.permission.READ_EXTERNAL_STORAGE] == true
         }
-        viewModel.onAudioPermissionResult(results[audioPerm] == true)
+        viewModel.onAudioPermissionResult(audioGranted)
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -232,7 +241,7 @@ fun AudraApp(
     BackHandler(
         enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
-            showListenTogether || showAccountIntegrations || showAppearance || showPatchNotes ||
+            showListenTogether || showAccountIntegrations || showDownloads || showAppearance || showPatchNotes ||
             showAbout || showSettings || showSearch || showHistory || activeCollection != null ||
             uiState.activeArtistProfile != null ||
             uiState.activeMoodCategory != null || showMoodsAndGenres ||
@@ -246,6 +255,7 @@ fun AudraApp(
             showSpotifySettings -> showSpotifySettings = false
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
+            showDownloads -> showDownloads = false
             showAppearance -> showAppearance = false
             showPatchNotes -> showPatchNotes = false
             showAbout -> showAbout = false
@@ -444,6 +454,26 @@ fun AudraApp(
                     )
                 }
 
+                showDownloads -> {
+                    DownloadsScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showDownloads = false },
+                        onPlayTrack = { track, list, label ->
+                            viewModel.playTrack(track, list, sourceLabel = label)
+                        },
+                        onPlayAll = { list, shuffle ->
+                            if (list.isNotEmpty()) {
+                                val ordered = if (shuffle) list.shuffled() else list
+                                viewModel.playTrack(ordered.first(), ordered, sourceLabel = "Downloads")
+                            }
+                        },
+                        onRemoveDownload = viewModel::toggleDownload,
+                        onTrackMore = { actionSheetTrack = it },
+                        onRequestPermission = { permissionLauncher.launch(requiredPermissions) }
+                    )
+                }
+
                 showAppearance -> {
                     AppearanceScreen(
                         uiState = uiState,
@@ -487,6 +517,7 @@ fun AudraApp(
                             else permissionLauncher.launch(requiredPermissions)
                         },
                         onUpdateSettings = viewModel::updateSettings,
+                        onOpenDownloads = { showDownloads = true },
                         onOpenAppearance = { showAppearance = true },
                         onOpenAbout = { showAbout = true }
                     )
@@ -635,6 +666,7 @@ fun AudraApp(
                             onSignInYouTube = { showYouTubeLogin = true },
                             onOpenSettings = { showSettings = true },
                             onOpenSearch = { showSearch = true },
+                            onOpenDownloads = { showDownloads = true },
                             onSelectMood = { mood ->
                                 viewModel.submitSearch(mood)
                                 showSearch = true
@@ -774,6 +806,7 @@ fun AudraApp(
                         showSpotifySettings = false
                         showListenTogether = false
                         showAccountIntegrations = false
+                        showDownloads = false
                         showAppearance = false
                         showPatchNotes = false
                         showAbout = false
@@ -1014,6 +1047,15 @@ fun AudraApp(
                     if (activeCollection?.id == pl.id) activeCollection = null
                     playlistToDelete = null
                 }
+            )
+        }
+
+        // Music & Audio Storage Permission Explanation Dialog before Downloading
+        uiState.pendingDownloadPermissionTrack?.let { pendingTrack ->
+            DownloadPermissionDialog(
+                track = pendingTrack,
+                onDismiss = viewModel::dismissPendingDownloadPermission,
+                onAllow = { permissionLauncher.launch(requiredPermissions) }
             )
         }
 

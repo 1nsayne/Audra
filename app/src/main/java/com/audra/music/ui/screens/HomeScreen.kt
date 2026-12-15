@@ -1,5 +1,10 @@
 package com.audra.music.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -115,6 +121,7 @@ fun HomeScreen(
     onSignInYouTube: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     onSelectMood: (String) -> Unit = {},
     onSelectHomeMood: (MoodGenreItem?) -> Unit = {},
     onRefreshHome: (Boolean) -> Unit = {}
@@ -237,6 +244,58 @@ fun HomeScreen(
 
                 val signedInAccount = uiState.settings.ytAccount.takeIf { uiState.settings.ytMusicSignedIn }
                 val avatarUrl = signedInAccount?.avatarUrl
+
+                // Active-only Download progress pill (appears ONLY while songs are downloading)
+                val isDownloadingNow = uiState.downloadProgress.isNotEmpty()
+                val avgDownloadProgress = remember(uiState.downloadProgress) {
+                    if (uiState.downloadProgress.isEmpty()) 0f
+                    else uiState.downloadProgress.values.average().toFloat().coerceIn(0f, 1f)
+                }
+                AnimatedVisibility(
+                    visible = isDownloadingNow,
+                    enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.85f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(HomeChipSurface)
+                            .border(0.75.dp, AudraGlassBorder, CircleShape)
+                            .clickable(onClick = onOpenDownloads)
+                            .padding(horizontal = 10.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(18.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                progress = { avgDownloadProgress.coerceAtLeast(0.08f) },
+                                color = AudraTextPrimary,
+                                trackColor = AudraTextPrimary.copy(alpha = 0.18f),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDownward,
+                                contentDescription = "Active downloads",
+                                tint = AudraTextPrimary,
+                                modifier = Modifier.size(10.dp)
+                            )
+                        }
+                        Text(
+                            text = "${(avgDownloadProgress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = AudraTextPrimary
+                        )
+                    }
+                }
 
                 Box(
                     contentAlignment = Alignment.Center,

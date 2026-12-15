@@ -141,6 +141,8 @@ data class AudraUiState(
     val searchCategoryTab: SearchCategoryTab = SearchCategoryTab.ALL,
     val isSearchingYt: Boolean = false,
     val downloadProgress: Map<String, Float> = emptyMap(),
+    val activeDownloadTracks: Map<String, Track> = emptyMap(),
+    val pendingDownloadPermissionTrack: Track? = null,
     val prefetchedVideoIds: Set<String> = emptySet(),
     val isResolvingStream: Boolean = false,
     val isLoadingLyrics: Boolean = false,
@@ -425,12 +427,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun checkAudioPermission(): Boolean {
-        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_AUDIO
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(appContext, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
-        return ContextCompat.checkSelfPermission(appContext, perm) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun loadPersistedStateAndScan() {
@@ -2471,14 +2475,34 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAudioPermissionResult(granted: Boolean) {
-        _uiState.update { it.copy(hasAudioPermission = granted) }
-        if (granted) {
+        val pendingDownload = _uiState.value.pendingDownloadPermissionTrack
+        val effectiveGranted = granted && checkAudioPermission()
+        _uiState.update {
+            it.copy(
+                hasAudioPermission = effectiveGranted,
+                pendingDownloadPermissionTrack = null
+            )
+        }
+        if (effectiveGranted) {
             rescanLocalLibrary()
+            if (pendingDownload != null) {
+                startTrackDownloadInternal(pendingDownload)
+            }
         } else {
             _uiState.update {
-                it.copy(snackbarMessage = "Audio permission denied — YouTube Music streaming still works!")
+                it.copy(
+                    snackbarMessage = if (pendingDownload != null) {
+                        "Allow Music & Audio permission in Settings to save downloads to your phone"
+                    } else {
+                        "Audio permission denied — YouTube Music streaming still works!"
+                    }
+                )
             }
         }
+    }
+
+    fun dismissPendingDownloadPermission() {
+        _uiState.update { it.copy(pendingDownloadPermissionTrack = null) }
     }
 
     fun rescanLocalLibrary() {
@@ -3384,28 +3408,72 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         if (track.source == AudioSource.LOCAL) return
         if (_uiState.value.downloadProgress.containsKey(track.id)) return
 
-        viewModelScope.launch {
-            if (track.isDownloaded) {
+        if (track.isDownloaded) {
+            viewModelScope.launch {
                 downloadManager.removeDownload(track.id)
                 _uiState.update { it.copy(snackbarMessage = "Removed offline download for \"${track.title}\"") }
-            } else {
-                val videoId = track.youtubeVideoId
-                if (videoId.isNullOrBlank()) {
-                    _uiState.update { it.copy(snackbarMessage = "Search a live YouTube Music song to download offline") }
-                    return@launch
-                }
-                _uiState.update { it.copy(snackbarMessage = "Downloading \"${track.title}\" to Music/Audra...") }
+            }
+            return
+        }
+
+        // Require Music & Audio storage access before saving files into Music/Audra
+        val hasPerm = checkAudioPermission()
+        if (!hasPerm) {
+            _uiState.update {
+                it.copy(
+                    hasAudioPermission = false,
+                    pendingDownloadPermissionTrack = track
+                )
+            }
+            return
+        }
+
+        startTrackDownloadInternal(track)
+    }
+
+    private fun startTrackDownloadInternal(track: Track) {
+        if (_uiState.value.downloadProgress.containsKey(track.id)) return
+        val videoId = track.youtubeVideoId
+        if (videoId.isNullOrBlank()) {
+            _uiState.update { it.copy(snackbarMessage = "Search a live YouTube Music song to download offline") }
+            return
+        }
+
+        downloadManager.markPreparing(track.id)
+        _uiState.update {
+            it.copy(
+                activeDownloadTracks = it.activeDownloadTracks + (track.id to track),
+                snackbarMessage = "Downloading \"${track.title}\" to Music/Audra..."
+            )
+        }
+
+        viewModelScope.launch {
+            try {
                 val stream = ytMusicClient.resolveAudioStream(videoId, preferM4a = true)
                 if (stream == null) {
-                    _uiState.update { it.copy(snackbarMessage = "Could not resolve audio stream for \"${track.title}\"") }
+                    downloadManager.clearProgress(track.id)
+                    _uiState.update {
+                        it.copy(
+                            activeDownloadTracks = it.activeDownloadTracks - track.id,
+                            snackbarMessage = "Could not resolve audio stream for \"${track.title}\""
+                        )
+                    }
                     return@launch
                 }
                 val saved = downloadManager.downloadTrack(track, stream)
                 _uiState.update {
                     it.copy(
+                        activeDownloadTracks = it.activeDownloadTracks - track.id,
                         snackbarMessage = if (saved != null) "Saved \"${track.title}\" to Music/Audra (${saved.format.compactSpec})"
                         else "Download failed for \"${track.title}\""
                     )
+                }
+            } finally {
+                downloadManager.clearProgress(track.id)
+                _uiState.update {
+                    if (it.activeDownloadTracks.containsKey(track.id)) {
+                        it.copy(activeDownloadTracks = it.activeDownloadTracks - track.id)
+                    } else it
                 }
             }
         }

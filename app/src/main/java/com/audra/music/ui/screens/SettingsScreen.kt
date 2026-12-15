@@ -114,6 +114,7 @@ fun SettingsScreen(
     onToggleLoudness: (Boolean) -> Unit,
     onRescanLibrary: () -> Unit,
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit,
+    onOpenDownloads: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenAbout: () -> Unit = {}
 ) {
@@ -155,8 +156,6 @@ fun SettingsScreen(
         if (q.isEmpty()) return true
         return keywords.any { it.lowercase().contains(q) }
     }
-
-    val qualityOptions = listOf("Lossless", "High", "Medium", "Low")
 
     LazyColumn(
         modifier = Modifier
@@ -436,16 +435,24 @@ fun SettingsScreen(
                         SettingsRowDivider()
                     }
 
-                    if (matches("download", "offline", "quality")) {
+                    if (matches("download", "offline", "quality", "music", "saved")) {
+                        val downloadedCount = remember(uiState.tracks) {
+                            uiState.tracks.count {
+                                it.source == com.audra.music.data.model.AudioSource.DOWNLOADED || it.isDownloaded
+                            }
+                        }
+                        val activeDlCount = uiState.downloadProgress.size
                         SettingsNavRow(
                             icon = Icons.Rounded.CloudDownload,
                             title = "Offline Downloads",
-                            subtitle = "Saved to Music/Audra on your phone",
-                            trailingValue = settings.offlineDownloadQuality,
-                            onClick = {
-                                val nextIdx = (qualityOptions.indexOf(settings.offlineDownloadQuality) + 1) % qualityOptions.size
-                                onUpdateSettings { it.copy(offlineDownloadQuality = qualityOptions[nextIdx]) }
-                            }
+                            subtitle = when {
+                                activeDlCount > 0 -> "Downloading $activeDlCount ${if (activeDlCount == 1) "song" else "songs"} to Music/Audra..."
+                                downloadedCount > 0 -> "$downloadedCount ${if (downloadedCount == 1) "song" else "songs"} saved in Music/Audra"
+                                else -> "Saved to Music/Audra on your phone"
+                            },
+                            badgeText = if (activeDlCount > 0) "DOWNLOADING" else null,
+                            trailingValue = if (activeDlCount > 0) "$activeDlCount" else "$downloadedCount",
+                            onClick = onOpenDownloads
                         )
                     }
                 }

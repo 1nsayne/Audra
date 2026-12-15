@@ -46,6 +46,11 @@ object AudraPatchNotes {
                     // New
                     PatchChangeItem(
                         type = PatchChangeType.NEW,
+                        title = "Downloads manager & live Home download button",
+                        details = "Home now shows a live progress pill whenever songs are downloading, prompts for Music & Audio access before saving to Music/Audra, and Settings → Offline Downloads opens a full list of your downloaded songs."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
                         title = "Live current lyric line in Now Playing",
                         details = "Shows the currently sung synced lyric line right above the song title in Now Playing (tap it to open full lyrics), with an on/off toggle in Settings → Appearance."
                     ),
