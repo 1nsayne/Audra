@@ -121,6 +121,9 @@ fun NowPlayingScreen(
     val track = uiState.currentTrack
     val layout = LocalAudraLayout.current
     val themePalette = LocalAudraPalette.current
+    val playerDarkBase = if (themePalette.isLight) Color(0xFF0B0B0F) else themePalette.baseBg
+    val playerDarkSurface = if (themePalette.isLight) Color(0xFF15151C) else themePalette.surfaceBg
+    val playerDarkElevated = if (themePalette.isLight) Color(0xFF1D1D26) else themePalette.elevatedBg
     val isTightVertical = layout.isShortHeight || layout.useTwoPanePlayer
 
     val bgPrimary by animateColorAsState(
@@ -149,7 +152,7 @@ fun NowPlayingScreen(
         contentAlignment = Alignment.TopCenter,
         modifier = Modifier
             .fillMaxSize()
-            .background(themePalette.baseBg)
+            .background(playerDarkBase)
             .then(
                 if (uiState.showLyricsInPlayer) {
                     Modifier
@@ -169,9 +172,9 @@ fun NowPlayingScreen(
                         NowPlayingBgStyle.PURE_DARK -> Modifier.background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    themePalette.elevatedBg,
-                                    themePalette.baseBg,
-                                    themePalette.baseBg
+                                    playerDarkElevated,
+                                    playerDarkBase,
+                                    playerDarkBase
                                 )
                             )
                         )
@@ -179,8 +182,8 @@ fun NowPlayingScreen(
                             Brush.verticalGradient(
                                 colors = listOf(
                                     bgSecondary.copy(alpha = 0.42f),
-                                    themePalette.surfaceBg,
-                                    themePalette.baseBg
+                                    playerDarkSurface,
+                                    playerDarkBase
                                 )
                             )
                         )
@@ -198,8 +201,8 @@ fun NowPlayingScreen(
                                 colors = listOf(
                                     bgSecondary.copy(alpha = 0.88f),
                                     bgPrimary.copy(alpha = 0.42f),
-                                    themePalette.surfaceBg,
-                                    themePalette.baseBg
+                                    playerDarkSurface,
+                                    playerDarkBase
                                 )
                             )
                         )

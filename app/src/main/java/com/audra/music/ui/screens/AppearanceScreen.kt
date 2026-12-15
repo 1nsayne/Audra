@@ -1,5 +1,6 @@
 package com.audra.music.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DiscFull
@@ -51,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,9 +62,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.AppAccentStyle
+import com.audra.music.data.model.AppFontStyle
 import com.audra.music.data.model.AppThemeSurface
 import com.audra.music.data.model.ArtworkCornerStyle
 import com.audra.music.data.model.AudioFormatInfo
+import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.MiniPlayerStyle
 import com.audra.music.data.model.NavBarStyle
 import com.audra.music.data.model.NowPlayingBgStyle
@@ -81,10 +85,7 @@ import com.audra.music.ui.components.WaveformPulsePlayer
 import com.audra.music.ui.components.WavyAudioScrubber
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.LocalAudraPalette
-
-private val AppCardBg = Color(0xFF161618)
-private val AppDivider = Color(0xFF26262A)
-private val AppLabelGray = Color(0xFF8E8E93)
+import com.audra.music.ui.theme.audraFontFamilyFor
 
 @Composable
 fun AppearanceScreen(
@@ -95,7 +96,16 @@ fun AppearanceScreen(
 ) {
     val settings = uiState.settings
     val palette = LocalAudraPalette.current
+    val isLight = palette.isLight
     val accent = palette.primaryGlow
+    val textPrimary = palette.textPrimary
+    val textSecondary = palette.textSecondary
+    val cardBg = palette.surfaceBg
+    val innerTileBg = palette.elevatedBg
+    val dividerColor = palette.dividerColor
+    val selectedTileBg = if (isLight) Color(0xFF111114) else Color.White
+    val selectedTileContent = if (isLight) Color.White else Color.Black
+
     var previewPlaying by remember { mutableStateOf(true) }
 
     val previewArtwork = uiState.currentTrack.artwork
@@ -117,7 +127,7 @@ fun AppearanceScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(settings.appThemeSurface.baseColor)
+            .background(palette.baseBg)
             .statusBarsPadding(),
         contentPadding = PaddingValues(top = 8.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -134,14 +144,14 @@ fun AppearanceScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF141416))
-                        .border(0.8.dp, Color(0xFF28282C), CircleShape)
+                        .background(cardBg)
+                        .border(0.8.dp, palette.borderColor, CircleShape)
                         .clickable(onClick = onBack)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = textPrimary,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -155,31 +165,200 @@ fun AppearanceScreen(
                         fontSize = 34.sp,
                         letterSpacing = (-0.6).sp
                     ),
-                    color = Color.White
+                    color = textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Customize player visualizers, themes, seek bar, dock styles & badges",
+                    text = "Theme, fonts, screen behavior, player styles & layout",
                     style = MaterialTheme.typography.bodySmall,
-                    color = AppLabelGray
+                    color = textSecondary
                 )
             }
         }
 
-        // Live Interactive Now Playing Preview Card
+        // 1. THEME (FIRST — System, Light, Dark, AMOLED)
         item {
+            AppearanceSection(label = "THEME") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    AppThemeSurface.entries.chunked(2).forEach { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            pair.forEach { mode ->
+                                val selected = settings.appThemeSurface == mode
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) selectedTileBg else innerTileBg)
+                                        .clickable {
+                                            onUpdateSettings {
+                                                it.copy(
+                                                    appThemeSurface = mode,
+                                                    amoledPureBlack = mode == AppThemeSurface.AMOLED
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                                ) {
+                                    ThemeModeSwatch(
+                                        mode = mode,
+                                        selected = selected,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) selectedTileContent else textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = selectedTileContent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. FONTS (System, YouTube Music, Apple Music, Spotify — each rendered in its own typeface!)
+        item {
+            AppearanceSection(label = "FONT") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    AppFontStyle.entries.chunked(2).forEach { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            pair.forEach { font ->
+                                val selected = settings.appFontStyle == font
+                                val sampleFamily = remember(font) { audraFontFamilyFor(font) }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) selectedTileBg else innerTileBg)
+                                        .clickable {
+                                            onUpdateSettings { it.copy(appFontStyle = font) }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Aa",
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                fontFamily = sampleFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 20.sp
+                                            ),
+                                            color = if (selected) selectedTileContent else textPrimary
+                                        )
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = selectedTileContent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = font.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontFamily = sampleFamily,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = if (selected) selectedTileContent else textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = font.subtitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = sampleFamily,
+                                            fontWeight = FontWeight.Normal,
+                                            letterSpacing = 0.sp
+                                        ),
+                                        color = if (selected) selectedTileContent.copy(alpha = 0.70f) else textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. KEEP SCREEN ON (Off (Default), Now Playing, Always)
+        item {
+            AppearanceSection(label = "KEEP SCREEN ON") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    SegmentedSelectorRow(
+                        items = KeepScreenOnMode.entries,
+                        selectedItem = settings.keepScreenOnMode,
+                        labelOf = { it.label },
+                        onSelect = { mode -> onUpdateSettings { it.copy(keepScreenOnMode = mode) } }
+                    )
+                    Text(
+                        text = if (settings.keepScreenOnMode == KeepScreenOnMode.OFF) {
+                            "Off (Default) · ${settings.keepScreenOnMode.subtitle}"
+                        } else {
+                            "${settings.keepScreenOnMode.label} · ${settings.keepScreenOnMode.subtitle}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = textSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+        }
+
+        // Live Interactive Now Playing Preview Card (always richly dark like the real Now Playing screen)
+        item {
+            val darkBase = Color(0xFF0B0B0F)
+            val darkSurface = Color(0xFF15151C)
             val previewBgMod = when (settings.nowPlayingBgStyle) {
-                NowPlayingBgStyle.PURE_DARK -> Modifier.background(settings.appThemeSurface.surfaceColor)
+                NowPlayingBgStyle.PURE_DARK -> Modifier.background(darkSurface)
                 NowPlayingBgStyle.SUBTLE_TINT -> Modifier.background(
                     Brush.verticalGradient(
                         colors = listOf(
                             palette.secondaryGlow.copy(alpha = 0.30f),
-                            settings.appThemeSurface.surfaceColor
+                            darkSurface
                         )
                     )
                 )
                 NowPlayingBgStyle.SPOTLIGHT -> Modifier
-                    .background(settings.appThemeSurface.baseColor)
+                    .background(darkBase)
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
@@ -194,7 +373,7 @@ fun AppearanceScreen(
                         colors = listOf(
                             palette.secondaryGlow.copy(alpha = 0.58f),
                             accent.copy(alpha = 0.22f),
-                            settings.appThemeSurface.surfaceColor
+                            darkSurface
                         )
                     )
                 )
@@ -206,7 +385,6 @@ fun AppearanceScreen(
                     .padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .then(previewBgMod)
-                    .border(0.85.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
                     .padding(18.dp)
             ) {
                 Column(
@@ -339,7 +517,6 @@ fun AppearanceScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Live Seek Bar Preview
                     when (settings.progressBarStyle) {
                         ProgressBarStyle.WAVY -> WavyAudioScrubber(
                             progress = previewProgress,
@@ -367,7 +544,7 @@ fun AppearanceScreen(
             }
         }
 
-        // 1. Music Player Visualizer Style (6 Styles in 2x3 Grid)
+        // 4. Now Playing Visualizer Style
         item {
             AppearanceSection(label = "NOW PLAYING STYLE") {
                 Column(
@@ -393,15 +570,7 @@ fun AppearanceScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (selected) accent.copy(alpha = 0.16f)
-                                            else Color.White.copy(alpha = 0.04f)
-                                        )
-                                        .border(
-                                            width = if (selected) 1.4.dp else 0.75.dp,
-                                            color = if (selected) accent else Color.White.copy(alpha = 0.10f),
-                                            shape = RoundedCornerShape(14.dp)
-                                        )
+                                        .background(if (selected) selectedTileBg else innerTileBg)
                                         .clickable {
                                             onUpdateSettings { it.copy(playerVisualStyle = style) }
                                         }
@@ -415,39 +584,31 @@ fun AppearanceScreen(
                                         Icon(
                                             imageVector = styleIcon,
                                             contentDescription = null,
-                                            tint = if (selected) accent else Color.White.copy(alpha = 0.78f),
-                                            modifier = Modifier.size(22.dp)
+                                            tint = if (selected) selectedTileContent else textPrimary.copy(alpha = 0.78f),
+                                            modifier = Modifier.size(21.dp)
                                         )
                                         if (selected) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .size(20.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accent)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                    tint = Color.Black,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = selectedTileContent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
                                         text = style.label,
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color.White,
+                                        color = if (selected) selectedTileContent else textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = style.subtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AppLabelGray,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal),
+                                        color = if (selected) selectedTileContent.copy(alpha = 0.70f) else textSecondary,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -459,7 +620,7 @@ fun AppearanceScreen(
             }
         }
 
-        // 1b. Vinyl Turntable Deck Finish (shown whenever Vinyl Turntable is active)
+        // 4b. Vinyl Turntable Deck Finish (shown whenever Vinyl Turntable is active)
         if (settings.playerVisualStyle == PlayerVisualStyle.VINYL) {
             item {
                 AppearanceSection(label = "VINYL DECK FINISH") {
@@ -526,7 +687,7 @@ fun AppearanceScreen(
             }
         }
 
-        // 2. Now Playing Backdrop & Seek Bar Style
+        // 5. Player Backdrop & Seek Bar Style
         item {
             AppearanceSection(label = "PLAYER BACKDROP & SEEK BAR") {
                 Column(
@@ -536,7 +697,7 @@ fun AppearanceScreen(
                     Text(
                         text = "Now Playing Background",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.padding(start = 4.dp)
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -545,12 +706,7 @@ fun AppearanceScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (selected) accent.copy(alpha = 0.22f) else Color(0xFF232327))
-                                    .border(
-                                        width = if (selected) 1.2.dp else 0.75.dp,
-                                        color = if (selected) accent else Color.White.copy(alpha = 0.10f),
-                                        shape = CircleShape
-                                    )
+                                    .background(if (selected) selectedTileBg else innerTileBg)
                                     .clickable {
                                         onUpdateSettings {
                                             it.copy(
@@ -566,18 +722,18 @@ fun AppearanceScreen(
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     ),
-                                    color = if (selected) Color.White else AppLabelGray
+                                    color = if (selected) selectedTileContent else textSecondary
                                 )
                             }
                         }
                     }
 
-                    HorizontalDivider(color = AppDivider, thickness = 0.7.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
 
                     Text(
                         text = "Seek Bar Style",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.padding(start = 4.dp)
                     )
                     SegmentedSelectorRow(
@@ -590,77 +746,7 @@ fun AppearanceScreen(
             }
         }
 
-        // 3. App Theme Surface
-        item {
-            AppearanceSection(label = "APP THEME") {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(12.dp)
-                ) {
-                    AppThemeSurface.entries.chunked(2).forEach { pair ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            pair.forEach { surface ->
-                                val selected = settings.appThemeSurface == surface
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(surface.surfaceColor)
-                                        .border(
-                                            width = if (selected) 1.5.dp else 0.8.dp,
-                                            color = if (selected) accent else Color.White.copy(alpha = 0.14f),
-                                            shape = RoundedCornerShape(14.dp)
-                                        )
-                                        .clickable {
-                                            onUpdateSettings {
-                                                it.copy(
-                                                    appThemeSurface = surface,
-                                                    amoledPureBlack = surface == AppThemeSurface.AMOLED
-                                                )
-                                            }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(surface.baseColor)
-                                            .border(1.2.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                                    ) {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = accent,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = surface.label,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Accent Color Swatches
+        // 6. Accent Color Swatches
         item {
             AppearanceSection(label = "ACCENT COLOR") {
                 LazyRow(
@@ -706,7 +792,7 @@ fun AppearanceScreen(
                                     )
                                     .border(
                                         width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.22f),
+                                        color = if (selected) textPrimary else palette.borderColor,
                                         shape = CircleShape
                                     )
                             ) {
@@ -725,7 +811,7 @@ fun AppearanceScreen(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (selected) Color.White else AppLabelGray
+                                color = if (selected) textPrimary else textSecondary
                             )
                         }
                     }
@@ -733,7 +819,7 @@ fun AppearanceScreen(
             }
         }
 
-        // 5. Navigation Bar & MiniPlayer Styles
+        // 7. Navigation Bar & MiniPlayer Styles
         item {
             AppearanceSection(label = "NAVIGATION BAR & MINIPLAYER") {
                 Column(
@@ -743,7 +829,7 @@ fun AppearanceScreen(
                     Text(
                         text = "Bottom Navigation Style",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.padding(start = 4.dp)
                     )
                     SegmentedSelectorRow(
@@ -753,12 +839,12 @@ fun AppearanceScreen(
                         onSelect = { style -> onUpdateSettings { it.copy(navBarStyle = style) } }
                     )
 
-                    HorizontalDivider(color = AppDivider, thickness = 0.7.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
 
                     Text(
                         text = "MiniPlayer Bar Style",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.padding(start = 4.dp)
                     )
                     SegmentedSelectorRow(
@@ -768,12 +854,12 @@ fun AppearanceScreen(
                         onSelect = { style -> onUpdateSettings { it.copy(miniPlayerStyle = style) } }
                     )
 
-                    HorizontalDivider(color = AppDivider, thickness = 0.7.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
 
                     Text(
                         text = "Classic Artwork Corners",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.padding(start = 4.dp)
                     )
                     SegmentedSelectorRow(
@@ -786,19 +872,19 @@ fun AppearanceScreen(
             }
         }
 
-        // 6. Audio Badges & Motion Toggles
+        // 8. Audio Badges & Motion Toggles
         item {
             AppearanceSection(label = "BADGES & VISUAL DETAILS") {
                 AppearanceSwitchRow(
                     icon = Icons.Rounded.GraphicEq,
                     title = "Show Hi-Fi · OPUS 160 KBPS Badge",
-                    subtitle = "Display or hide audio quality & bitrate pills in Now Playing, MiniPlayer & lists",
+                    subtitle = "Display or hide audio quality & bitrate pills across the app",
                     checked = settings.showBitrateBadges,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(showBitrateBadges = v) } }
                 )
 
                 HorizontalDivider(
-                    color = AppDivider,
+                    color = dividerColor,
                     thickness = 0.7.dp,
                     modifier = Modifier.padding(start = 52.dp)
                 )
@@ -812,7 +898,7 @@ fun AppearanceScreen(
                 )
 
                 HorizontalDivider(
-                    color = AppDivider,
+                    color = dividerColor,
                     thickness = 0.7.dp,
                     modifier = Modifier.padding(start = 52.dp)
                 )
@@ -836,8 +922,7 @@ fun AppearanceScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                    .background(cardBg)
                     .clickable {
                         onUpdateSettings {
                             it.copy(
@@ -849,6 +934,8 @@ fun AppearanceScreen(
                                 nowPlayingBgStyle = NowPlayingBgStyle.AMBIENT_WASH,
                                 showSourcePillInPlayer = true,
                                 appThemeSurface = AppThemeSurface.AMOLED,
+                                appFontStyle = AppFontStyle.SYSTEM,
+                                keepScreenOnMode = KeepScreenOnMode.OFF,
                                 amoledPureBlack = true,
                                 appAccentStyle = AppAccentStyle.DYNAMIC,
                                 dynamicArtworkTheme = true,
@@ -864,17 +951,58 @@ fun AppearanceScreen(
                 Icon(
                     imageVector = Icons.Rounded.RestartAlt,
                     contentDescription = null,
-                    tint = AppLabelGray,
+                    tint = textSecondary,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Reset Appearance to Defaults",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = textPrimary.copy(alpha = 0.88f)
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ThemeModeSwatch(
+    mode: AppThemeSurface,
+    selected: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val ringColor = if (selected) Color(0xFF8E8E93) else Color(0xFF6E6E76)
+    Canvas(modifier = modifier.clip(CircleShape)) {
+        val r = size.minDimension / 2f
+        when (mode) {
+            AppThemeSurface.SYSTEM -> {
+                // Split circle: left Light, right Dark
+                drawArc(
+                    color = Color(0xFFF5F5F7),
+                    startAngle = 90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height)
+                )
+                drawArc(
+                    color = Color(0xFF16161B),
+                    startAngle = -90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height)
+                )
+            }
+            AppThemeSurface.LIGHT -> drawCircle(color = Color(0xFFF8F8FA), radius = r)
+            AppThemeSurface.DARK -> drawCircle(color = Color(0xFF23232A), radius = r)
+            AppThemeSurface.AMOLED -> drawCircle(color = Color(0xFF000000), radius = r)
+        }
+        drawCircle(
+            color = ringColor.copy(alpha = 0.55f),
+            radius = r - 1f,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f)
+        )
     }
 }
 
@@ -885,11 +1013,15 @@ private fun <T> SegmentedSelectorRow(
     labelOf: (T) -> String,
     onSelect: (T) -> Unit
 ) {
+    val palette = LocalAudraPalette.current
+    val activeBg = if (palette.isLight) Color(0xFF111114) else Color.White
+    val activeText = if (palette.isLight) Color.White else Color.Black
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF232327))
+            .background(palette.elevatedBg)
             .padding(3.dp)
     ) {
         items.forEach { item ->
@@ -899,7 +1031,7 @@ private fun <T> SegmentedSelectorRow(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(19.dp))
-                    .background(if (selected) Color(0xFF6B6B72) else Color.Transparent)
+                    .background(if (selected) activeBg else Color.Transparent)
                     .clickable { onSelect(item) }
                     .padding(vertical = 9.dp, horizontal = 4.dp)
             ) {
@@ -908,7 +1040,7 @@ private fun <T> SegmentedSelectorRow(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    color = if (selected) Color.White else AppLabelGray,
+                    color = if (selected) activeText else palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -922,6 +1054,7 @@ private fun AppearanceSection(
     label: String,
     content: @Composable () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -934,14 +1067,14 @@ private fun AppearanceSection(
                 letterSpacing = 0.9.sp,
                 fontSize = 11.5.sp
             ),
-            color = AppLabelGray,
+            color = palette.textSecondary,
             modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(AppCardBg)
+                .background(palette.surfaceBg)
         ) {
             content()
         }
@@ -956,6 +1089,7 @@ private fun AppearanceSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -966,7 +1100,7 @@ private fun AppearanceSwitchRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.88f),
+            tint = palette.textPrimary.copy(alpha = 0.85f),
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -977,13 +1111,13 @@ private fun AppearanceSwitchRow(
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.5.sp
                 ),
-                color = Color.White
+                color = palette.textPrimary
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                color = AppLabelGray
+                color = palette.textSecondary
             )
         }
         Spacer(modifier = Modifier.width(12.dp))

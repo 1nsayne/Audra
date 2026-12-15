@@ -92,7 +92,7 @@ fun SyncedLyricsPane(
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = AudraTextPrimary,
+                    color = Color.White,
                     maxLines = 1
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +110,7 @@ fun SyncedLyricsPane(
                     Text(
                         text = "  •  LRCLIB Synced",
                         style = MaterialTheme.typography.bodySmall,
-                        color = AudraTextSecondary,
+                        color = Color.White.copy(alpha = 0.65f),
                         maxLines = 1
                     )
                 }
@@ -145,7 +145,7 @@ fun SyncedLyricsPane(
                 Text(
                     text = "Fetching synced lyrics from LRCLIB...",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AudraTextSecondary
+                    color = Color.White.copy(alpha = 0.72f)
                 )
             }
         } else if (track.lyrics.isEmpty()) {
@@ -157,7 +157,7 @@ fun SyncedLyricsPane(
                 Text(
                     text = "No synced lyrics found for this track.",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = AudraTextSecondary
+                    color = Color.White.copy(alpha = 0.72f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(

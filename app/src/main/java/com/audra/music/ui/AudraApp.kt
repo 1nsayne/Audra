@@ -1,11 +1,17 @@
 package com.audra.music.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,6 +70,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.audra.music.data.model.AppThemeSurface
+import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.NavBarStyle
 import com.audra.music.data.model.Track
@@ -221,8 +229,14 @@ fun AudraApp(
         }
     }
 
-    // Dynamic Artwork & Custom Appearance Palette
+    // Dynamic Artwork & Custom Appearance Palette (System, Light, Dark, AMOLED)
+    val systemInDark = isSystemInDarkTheme()
     val themeSurface = uiState.settings.appThemeSurface
+    val isLightTheme = themeSurface.isLightTheme(systemInDark)
+    val baseBgColor = themeSurface.baseColor(systemInDark)
+    val surfaceBgColor = themeSurface.surfaceColor(systemInDark)
+    val elevatedBgColor = themeSurface.elevatedColor(systemInDark)
+
     val accentTarget = uiState.settings.appAccentStyle.swatchColor
         ?: if (uiState.settings.dynamicArtworkTheme) uiState.currentTrack.artwork.primaryColor else AudraAccentRose
     val animatedPrimary by animateColorAsState(
@@ -243,16 +257,44 @@ fun AudraApp(
     val palette = AudraDynamicPalette(
         primaryGlow = animatedPrimary,
         secondaryGlow = animatedSecondary,
-        deepTint = animatedSecondary.copy(alpha = 0.28f),
-        amoledPureBlack = themeSurface == com.audra.music.data.model.AppThemeSurface.AMOLED,
-        baseBg = themeSurface.baseColor,
-        surfaceBg = themeSurface.surfaceColor,
-        elevatedBg = themeSurface.elevatedColor
+        deepTint = animatedSecondary.copy(alpha = if (isLightTheme) 0.14f else 0.28f),
+        amoledPureBlack = !isLightTheme && themeSurface == AppThemeSurface.AMOLED,
+        isLight = isLightTheme,
+        baseBg = baseBgColor,
+        surfaceBg = surfaceBgColor,
+        elevatedBg = elevatedBgColor,
+        textPrimary = if (isLightTheme) Color(0xFF111114) else Color(0xFFF6F7FB),
+        textSecondary = if (isLightTheme) Color(0xFF63636A) else Color(0xFF9A9AA2),
+        dividerColor = if (isLightTheme) Color(0xFFE3E3E8) else Color(0xFF26262A),
+        chipBg = if (isLightTheme) Color(0xFFE6E6EC) else Color(0xFF1F1F24),
+        borderColor = if (isLightTheme) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f)
     )
 
-    AudraTheme(dynamicPalette = palette) {
+    // Keep Screen On (Off / Now Playing / Always) + System Bar Light/Dark Contrast
+    val hostView = LocalView.current
+    val shouldKeepScreenOn = when (uiState.settings.keepScreenOnMode) {
+        KeepScreenOnMode.OFF -> false
+        KeepScreenOnMode.NOW_PLAYING -> uiState.isNowPlayingExpanded
+        KeepScreenOnMode.ALWAYS -> true
+    }
+    DisposableEffect(hostView, shouldKeepScreenOn) {
+        hostView.keepScreenOn = shouldKeepScreenOn
+        onDispose { hostView.keepScreenOn = false }
+    }
+    val useLightSystemBars = isLightTheme && !uiState.isNowPlayingExpanded && !showYouTubeLogin
+    SideEffect {
+        val window = (hostView.context as? Activity)?.window ?: return@SideEffect
+        val insets = WindowInsetsControllerCompat(window, hostView)
+        insets.isAppearanceLightStatusBars = useLightSystemBars
+        insets.isAppearanceLightNavigationBars = useLightSystemBars
+    }
+
+    AudraTheme(
+        dynamicPalette = palette,
+        fontStyle = uiState.settings.appFontStyle
+    ) {
         val layout = LocalAudraLayout.current
-        val baseBg = themeSurface.baseColor
+        val baseBg = baseBgColor
         // Space reserved at bottom of scrolling lists for Floating MiniPlayer + Glass Bottom Bar
         val bottomListInset = if (uiState.hasActiveTrack) 186.dp else 112.dp
         val openSingleArtist: (String, String?, String?) -> Unit = { name, browseId, artUrl ->
@@ -1007,6 +1049,8 @@ private fun AudraGlassBottomNav(
     modifier: Modifier = Modifier
 ) {
     val layout = LocalAudraLayout.current
+    val palette = LocalAudraPalette.current
+    val isLight = palette.isLight
     val isDocked = navBarStyle == NavBarStyle.DOCKED_BAR
     val isMinimal = navBarStyle == NavBarStyle.MINIMAL_ICONS
     val outerShape = if (isDocked) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp) else RoundedCornerShape(32.dp)
@@ -1015,6 +1059,15 @@ private fun AudraGlassBottomNav(
         isDocked -> if (layout.isShortHeight) 56.dp else 62.dp
         else -> if (layout.isShortHeight) 58.dp else 64.dp
     }
+    val navBg = when {
+        isLight && isDocked -> Color(0xFAFFFFFF)
+        isLight -> Color(0xF5FFFFFF)
+        isDocked -> Color(0xFA0E1016)
+        else -> Color(0xF212141E)
+    }
+    val navBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = if (isDocked) 0.10f else 0.13f)
+    val activeIconColor = if (isLight) Color(0xFF111114) else Color.White
+    val inactiveIconColor = if (isLight) Color(0xFF111114).copy(alpha = 0.48f) else Color.White.copy(alpha = 0.56f)
 
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1023,12 +1076,12 @@ private fun AudraGlassBottomNav(
             .fillMaxWidth()
             .padding(horizontal = if (isDocked) 0.dp else if (layout.isCompactWidth) 12.dp else 16.dp)
             .height(barHeight)
-            .then(if (isDocked) Modifier else Modifier.shadow(20.dp, outerShape))
+            .then(if (isDocked) Modifier else Modifier.shadow(if (isLight) 12.dp else 20.dp, outerShape))
             .clip(outerShape)
-            .background(if (isDocked) Color(0xFA0E1016) else Color(0xF212141E))
+            .background(navBg)
             .border(
                 width = if (isDocked) 0.6.dp else 0.85.dp,
-                color = Color.White.copy(alpha = if (isDocked) 0.10f else 0.13f),
+                color = navBorder,
                 shape = outerShape
             )
             .padding(horizontal = 6.dp, vertical = 5.dp)
@@ -1036,8 +1089,12 @@ private fun AudraGlassBottomNav(
         AudraTab.entries.forEach { tab ->
             val selected = tab == activeTab
             val interactionSource = remember { MutableInteractionSource() }
-            val activePillBg = if (isDocked) Color.Transparent else Color.White.copy(alpha = 0.15f)
-            val activePillBorder = Color.White.copy(alpha = 0.18f)
+            val activePillBg = when {
+                isDocked -> Color.Transparent
+                isLight -> Color.Black.copy(alpha = 0.08f)
+                else -> Color.White.copy(alpha = 0.15f)
+            }
+            val activePillBorder = if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.18f)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -1060,7 +1117,7 @@ private fun AudraGlassBottomNav(
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.label,
-                    tint = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
+                    tint = if (selected) activeIconColor else inactiveIconColor,
                     modifier = Modifier.size(if (isMinimal) 24.dp else 22.dp)
                 )
                 if (isMinimal) {
@@ -1080,7 +1137,7 @@ private fun AudraGlassBottomNav(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         ),
-                        color = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
+                        color = if (selected) activeIconColor else inactiveIconColor,
                         maxLines = 1
                     )
                 }

@@ -38,6 +38,7 @@ import com.audra.music.data.integrations.ScrobbleCredentials
 import com.audra.music.data.integrations.ScrobbleManager
 import com.audra.music.data.local.LocalMusicRepository
 import com.audra.music.data.model.AppAccentStyle
+import com.audra.music.data.model.AppFontStyle
 import com.audra.music.data.model.AppThemeSurface
 import com.audra.music.data.model.ArtworkCornerStyle
 import com.audra.music.data.model.ArtworkSpec
@@ -49,6 +50,7 @@ import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.DetectedAudioDevice
+import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
 import com.audra.music.data.model.ListenTogetherState
@@ -445,7 +447,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         progressBarStyle = runCatching { ProgressBarStyle.valueOf(saved.progressBarStyle) }.getOrDefault(ProgressBarStyle.SMOOTH),
                         nowPlayingBgStyle = runCatching { NowPlayingBgStyle.valueOf(saved.nowPlayingBgStyle) }.getOrDefault(NowPlayingBgStyle.AMBIENT_WASH),
                         showSourcePillInPlayer = saved.showSourcePillInPlayer,
-                        appThemeSurface = runCatching { AppThemeSurface.valueOf(saved.appThemeSurface) }.getOrDefault(AppThemeSurface.AMOLED),
+                        appThemeSurface = AppThemeSurface.fromSaved(saved.appThemeSurface),
+                        appFontStyle = AppFontStyle.fromSaved(saved.appFontStyle),
+                        keepScreenOnMode = KeepScreenOnMode.fromSaved(saved.keepScreenOnMode),
                         appAccentStyle = runCatching { AppAccentStyle.valueOf(saved.appAccentStyle) }.getOrDefault(AppAccentStyle.DYNAMIC),
                         artworkCornerStyle = runCatching { ArtworkCornerStyle.valueOf(saved.artworkCornerStyle) }.getOrDefault(ArtworkCornerStyle.ROUNDED),
                         nowPlayingAmbientGlow = saved.nowPlayingAmbientGlow,
@@ -721,8 +725,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             mergedById[normalized.id] = if (existing == null) normalized else mergeBestTrack(existing, normalized)
         }
 
+        val downloadedUris = downloads.mapNotNull { it.mediaUri }.toSet()
         if (hasRealLocal) {
-            cachedLocalTracks.forEach { absorb(it) }
+            cachedLocalTracks
+                .filterNot { !it.mediaUri.isNullOrBlank() && it.mediaUri in downloadedUris }
+                .forEach { absorb(it) }
         }
         downloads.forEach { absorb(it) }
         if (customTracks.isNotEmpty()) {
@@ -3340,8 +3347,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(snackbarMessage = "Search a live YouTube Music song to download offline") }
                     return@launch
                 }
-                _uiState.update { it.copy(snackbarMessage = "Downloading \"${track.title}\" for offline playback...") }
-                val stream = ytMusicClient.resolveAudioStream(videoId)
+                _uiState.update { it.copy(snackbarMessage = "Downloading \"${track.title}\" to Music/Audra...") }
+                val stream = ytMusicClient.resolveAudioStream(videoId, preferM4a = true)
                 if (stream == null) {
                     _uiState.update { it.copy(snackbarMessage = "Could not resolve audio stream for \"${track.title}\"") }
                     return@launch
@@ -3349,7 +3356,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val saved = downloadManager.downloadTrack(track, stream)
                 _uiState.update {
                     it.copy(
-                        snackbarMessage = if (saved != null) "Saved \"${track.title}\" offline (${saved.format.compactSpec})"
+                        snackbarMessage = if (saved != null) "Saved \"${track.title}\" to Music/Audra (${saved.format.compactSpec})"
                         else "Download failed for \"${track.title}\""
                     )
                 }
@@ -4107,6 +4114,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 nowPlayingBgStyle = s.nowPlayingBgStyle.name,
                 showSourcePillInPlayer = s.showSourcePillInPlayer,
                 appThemeSurface = s.appThemeSurface.name,
+                appFontStyle = s.appFontStyle.name,
+                keepScreenOnMode = s.keepScreenOnMode.name,
                 appAccentStyle = s.appAccentStyle.name,
                 artworkCornerStyle = s.artworkCornerStyle.name,
                 nowPlayingAmbientGlow = s.nowPlayingAmbientGlow,

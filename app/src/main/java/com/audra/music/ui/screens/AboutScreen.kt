@@ -89,6 +89,7 @@ import com.audra.music.R
 import com.audra.music.data.AudraAppInfo
 import com.audra.music.data.update.AppUpdateState
 import com.audra.music.data.update.AppUpdateStatus
+import com.audra.music.ui.theme.LocalAudraPalette
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,10 +97,16 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-private val AboutBg = Color(0xFF000000)
-private val AboutCardBg = Color(0xFF161618)
-private val AboutDivider = Color(0xFF26262A)
-private val AboutLabelGray = Color(0xFF8E8E93)
+private val AboutBg: Color
+    @Composable get() = LocalAudraPalette.current.baseBg
+private val AboutCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val AboutDivider: Color
+    @Composable get() = LocalAudraPalette.current.dividerColor
+private val AboutTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val AboutLabelGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
 private val KofiCoral = Color(0xFFFF5E5B)
 private val GcashBlue = Color(0xFF007DFE)
 
@@ -232,14 +239,14 @@ fun AboutScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF141416))
-                        .border(0.8.dp, Color(0xFF28282C), CircleShape)
+                        .background(AboutCardBg)
+                        .border(0.8.dp, LocalAudraPalette.current.borderColor, CircleShape)
                         .clickable(onClick = onBack)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = AboutTextPrimary,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -253,7 +260,7 @@ fun AboutScreen(
                         fontSize = 34.sp,
                         letterSpacing = (-0.6).sp
                     ),
-                    color = Color.White
+                    color = AboutTextPrimary
                 )
             }
         }
@@ -281,20 +288,20 @@ fun AboutScreen(
                 Text(
                     text = AudraAppInfo.APP_NAME,
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White
+                    color = AboutTextPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.09f))
+                        .background(LocalAudraPalette.current.elevatedBg)
                         .clickable(onClick = onOpenPatchNotes)
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · What's New",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.90f)
+                        color = AboutTextPrimary.copy(alpha = 0.88f)
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -335,8 +342,8 @@ fun AboutScreen(
             }
             val updateIconTint = when (appUpdate.status) {
                 AppUpdateStatus.READY_TO_INSTALL -> Color(0xFF34C759)
-                AppUpdateStatus.AVAILABLE, AppUpdateStatus.DOWNLOADING -> Color.White
-                else -> Color.White.copy(alpha = 0.85f)
+                AppUpdateStatus.AVAILABLE, AppUpdateStatus.DOWNLOADING -> AboutTextPrimary
+                else -> AboutTextPrimary.copy(alpha = 0.85f)
             }
 
             AboutCardSection(sectionLabel = "LINKS & SUPPORT") {
@@ -352,7 +359,7 @@ fun AboutScreen(
 
                 AboutActionRow(
                     icon = Icons.Rounded.NewReleases,
-                    iconTint = Color.White.copy(alpha = 0.85f),
+                    iconTint = AboutTextPrimary.copy(alpha = 0.85f),
                     title = "What's New",
                     subtitle = "See what changed in v${BuildConfig.VERSION_NAME}",
                     onClick = onOpenPatchNotes
@@ -448,7 +455,7 @@ private fun AboutActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    iconTint: Color = Color.White.copy(alpha = 0.88f),
+    iconTint: Color = AboutTextPrimary.copy(alpha = 0.88f),
     onClick: () -> Unit
 ) {
     Row(
@@ -472,7 +479,7 @@ private fun AboutActionRow(
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.5.sp
                 ),
-                color = Color.White,
+                color = AboutTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

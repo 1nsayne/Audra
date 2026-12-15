@@ -309,16 +309,68 @@ enum class NowPlayingBgStyle(val label: String) {
     PURE_DARK("Pure Dark")
 }
 
-enum class AppThemeSurface(
-    val label: String,
-    val baseColor: Color,
-    val surfaceColor: Color,
-    val elevatedColor: Color
-) {
-    AMOLED("AMOLED Black", Color(0xFF000000), Color(0xFF0E0E12), Color(0xFF17171C)),
-    OBSIDIAN("Obsidian Dark", Color(0xFF090A0F), Color(0xFF131520), Color(0xFF1C2030)),
-    MIDNIGHT("Midnight Navy", Color(0xFF070C18), Color(0xFF0F182A), Color(0xFF17233B)),
-    CHARCOAL("Warm Charcoal", Color(0xFF121112), Color(0xFF1C1A1B), Color(0xFF262325))
+enum class AppThemeSurface(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+    AMOLED("AMOLED");
+
+    fun isLightTheme(systemInDark: Boolean): Boolean = when (this) {
+        SYSTEM -> !systemInDark
+        LIGHT -> true
+        DARK, AMOLED -> false
+    }
+
+    fun baseColor(systemInDark: Boolean): Color = when {
+        isLightTheme(systemInDark) -> Color(0xFFF4F4F6)
+        this == AMOLED -> Color(0xFF000000)
+        else -> Color(0xFF121216)
+    }
+
+    fun surfaceColor(systemInDark: Boolean): Color = when {
+        isLightTheme(systemInDark) -> Color(0xFFFFFFFF)
+        this == AMOLED -> Color(0xFF121215)
+        else -> Color(0xFF1C1C22)
+    }
+
+    fun elevatedColor(systemInDark: Boolean): Color = when {
+        isLightTheme(systemInDark) -> Color(0xFFE8E8ED)
+        this == AMOLED -> Color(0xFF1C1C21)
+        else -> Color(0xFF26262E)
+    }
+
+    companion object {
+        fun fromSaved(raw: String?): AppThemeSurface = when (raw?.uppercase()) {
+            "SYSTEM" -> SYSTEM
+            "LIGHT" -> LIGHT
+            "DARK", "OBSIDIAN", "MIDNIGHT", "CHARCOAL" -> DARK
+            "AMOLED" -> AMOLED
+            else -> AMOLED
+        }
+    }
+}
+
+enum class AppFontStyle(val label: String, val subtitle: String) {
+    SYSTEM("System", "Default device font"),
+    YOUTUBE_MUSIC("YouTube Music", "Bold geometric sans"),
+    APPLE_MUSIC("Apple Music", "Clean neo-grotesque"),
+    SPOTIFY("Spotify", "Rounded circular sans");
+
+    companion object {
+        fun fromSaved(raw: String?): AppFontStyle =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(SYSTEM)
+    }
+}
+
+enum class KeepScreenOnMode(val label: String, val subtitle: String) {
+    OFF("Off", "Use default screen timeout"),
+    NOW_PLAYING("Now Playing", "Stay awake on the player screen"),
+    ALWAYS("Always", "Keep screen awake while Audra is open");
+
+    companion object {
+        fun fromSaved(raw: String?): KeepScreenOnMode =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(OFF)
+    }
 }
 
 enum class AppAccentStyle(val label: String, val swatchColor: Color?) {
@@ -352,6 +404,8 @@ data class SettingsState(
     val nowPlayingBgStyle: NowPlayingBgStyle = NowPlayingBgStyle.AMBIENT_WASH,
     val showSourcePillInPlayer: Boolean = true,
     val appThemeSurface: AppThemeSurface = AppThemeSurface.AMOLED,
+    val appFontStyle: AppFontStyle = AppFontStyle.SYSTEM,
+    val keepScreenOnMode: KeepScreenOnMode = KeepScreenOnMode.OFF,
     val appAccentStyle: AppAccentStyle = AppAccentStyle.DYNAMIC,
     val artworkCornerStyle: ArtworkCornerStyle = ArtworkCornerStyle.ROUNDED,
     val nowPlayingAmbientGlow: Boolean = true,

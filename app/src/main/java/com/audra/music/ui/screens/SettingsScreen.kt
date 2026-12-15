@@ -73,16 +73,29 @@ import com.audra.music.R
 import com.audra.music.data.AudraAppInfo
 import com.audra.music.data.model.SettingsState
 import com.audra.music.ui.state.AudraUiState
+import com.audra.music.ui.theme.LocalAudraPalette
 
-private val SettingsBg = Color(0xFF000000)
-private val SettingsCardBg = Color(0xFF161618)
-private val SettingsDivider = Color(0xFF26262A)
-private val SettingsSearchBg = Color(0xFF18181A)
-private val SettingsPillTrack = Color(0xFF232327)
-private val SettingsPillActive = Color(0xFF6B6B72)
-private val SettingsLabelGray = Color(0xFF8E8E93)
+private val SettingsBg: Color
+    @Composable get() = LocalAudraPalette.current.baseBg
+private val SettingsCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val SettingsDivider: Color
+    @Composable get() = LocalAudraPalette.current.dividerColor
+private val SettingsSearchBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val SettingsPillTrack: Color
+    @Composable get() = LocalAudraPalette.current.elevatedBg
+private val SettingsPillActive: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF111114) else Color.White
+private val SettingsPillActiveText: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color.White else Color.Black
+private val SettingsTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val SettingsLabelGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
 private val SettingsSwitchGreen = Color(0xFF34C759)
-private val SettingsSwitchOff = Color(0xFF39393E)
+private val SettingsSwitchOff: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFFD1D1D6) else Color(0xFF39393E)
 
 @Composable
 fun SettingsScreen(
@@ -128,14 +141,14 @@ fun SettingsScreen(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF141416))
-                        .border(0.75.dp, Color(0xFF28282C), CircleShape)
+                        .background(SettingsCardBg)
+                        .border(0.75.dp, LocalAudraPalette.current.borderColor, CircleShape)
                         .clickable(onClick = onBack)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = SettingsTextPrimary,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -149,7 +162,7 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.7).sp
                     ),
-                    color = Color.White
+                    color = SettingsTextPrimary
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -183,8 +196,8 @@ fun SettingsScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
-                            cursorBrush = SolidColor(Color.White),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = SettingsTextPrimary),
+                            cursorBrush = SolidColor(SettingsTextPrimary),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -218,7 +231,7 @@ fun SettingsScreen(
                         Icon(
                             imageVector = Icons.Rounded.Tune,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = SettingsTextPrimary,
                             modifier = Modifier
                                 .padding(top = 2.dp)
                                 .size(22.dp)
@@ -228,7 +241,7 @@ fun SettingsScreen(
                             Text(
                                 text = "App mode",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = SettingsTextPrimary
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -417,14 +430,14 @@ fun SettingsScreen(
         }
 
         // APPEARANCE & LYRICS Card
-        if (matches("appearance", "amoled", "black", "theme", "dynamic", "vinyl", "turntable", "player", "color", "accent", "badge", "lyrics", "lrclib")) {
+        if (matches("appearance", "amoled", "black", "light", "dark", "system", "theme", "font", "screen", "awake", "dynamic", "vinyl", "turntable", "player", "color", "accent", "badge", "lyrics", "lrclib")) {
             item {
                 SettingsCardContainer(sectionLabel = "APPEARANCE & LYRICS") {
-                    if (matches("appearance", "amoled", "black", "theme", "dynamic", "vinyl", "turntable", "player", "color", "accent", "badge")) {
+                    if (matches("appearance", "amoled", "black", "light", "dark", "system", "theme", "font", "screen", "awake", "dynamic", "vinyl", "turntable", "player", "color", "accent", "badge")) {
                         SettingsNavRow(
                             icon = Icons.Rounded.Palette,
                             title = "Appearance",
-                            subtitle = "${settings.playerVisualStyle.label} • ${settings.appThemeSurface.label}",
+                            subtitle = "${settings.appThemeSurface.label} • ${settings.appFontStyle.label} • ${settings.playerVisualStyle.label}",
                             onClick = onOpenAppearance
                         )
                         if (matches("lyrics", "lrclib", "synced")) {
@@ -468,7 +481,7 @@ fun SettingsScreen(
                             Text(
                                 text = "About ${AudraAppInfo.APP_NAME}",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = SettingsTextPrimary
                             )
                             Text(
                                 text = "Version ${BuildConfig.VERSION_NAME} • ${AudraAppInfo.DEVELOPER_NAME}",
@@ -521,7 +534,7 @@ private fun SegmentedModePill(
             style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = if (selected) Color.White else Color(0xFFD1D1D6)
+            color = if (selected) SettingsPillActiveText else SettingsLabelGray
         )
     }
 }
@@ -587,7 +600,7 @@ private fun SettingsNavRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White,
+            tint = SettingsTextPrimary,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -596,7 +609,7 @@ private fun SettingsNavRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                    color = Color.White,
+                    color = SettingsTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -658,7 +671,7 @@ private fun SettingsSwitchRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (enabled) Color.White else SettingsLabelGray,
+            tint = if (enabled) SettingsTextPrimary else SettingsLabelGray,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -667,7 +680,7 @@ private fun SettingsSwitchRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                    color = if (enabled) Color.White else SettingsLabelGray
+                    color = if (enabled) SettingsTextPrimary else SettingsLabelGray
                 )
                 if (badgeText != null) {
                     Spacer(modifier = Modifier.width(8.dp))
@@ -697,7 +710,7 @@ private fun SettingsInlineBadge(text: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF2C2C30))
+            .background(LocalAudraPalette.current.elevatedBg)
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Text(
@@ -707,7 +720,7 @@ private fun SettingsInlineBadge(text: String) {
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.5.sp
             ),
-            color = Color(0xFFD1D1D6)
+            color = SettingsTextPrimary.copy(alpha = 0.78f)
         )
     }
 }

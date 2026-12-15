@@ -28,6 +28,8 @@ data class PersistedAudraState(
     val nowPlayingBgStyle: String = "AMBIENT_WASH",
     val showSourcePillInPlayer: Boolean = true,
     val appThemeSurface: String = "AMOLED",
+    val appFontStyle: String = "SYSTEM",
+    val keepScreenOnMode: String = "OFF",
     val appAccentStyle: String = "DYNAMIC",
     val artworkCornerStyle: String = "ROUNDED",
     val nowPlayingAmbientGlow: Boolean = true,
@@ -84,6 +86,8 @@ class AudraPreferences(private val context: Context) {
         val NOW_PLAYING_BG_STYLE = stringPreferencesKey("now_playing_bg_style")
         val SHOW_SOURCE_PILL = booleanPreferencesKey("show_source_pill")
         val APP_THEME_SURFACE = stringPreferencesKey("app_theme_surface")
+        val APP_FONT_STYLE = stringPreferencesKey("app_font_style")
+        val KEEP_SCREEN_ON_MODE = stringPreferencesKey("keep_screen_on_mode")
         val APP_ACCENT_STYLE = stringPreferencesKey("app_accent_style")
         val ARTWORK_CORNER_STYLE = stringPreferencesKey("artwork_corner_style")
         val NOW_PLAYING_AMBIENT_GLOW = booleanPreferencesKey("now_playing_ambient_glow")
@@ -146,7 +150,9 @@ class AudraPreferences(private val context: Context) {
             nowPlayingBgStyle = prefs[Keys.NOW_PLAYING_BG_STYLE]
                 ?: if (prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] == false) "PURE_DARK" else "AMBIENT_WASH",
             showSourcePillInPlayer = prefs[Keys.SHOW_SOURCE_PILL] ?: true,
-            appThemeSurface = prefs[Keys.APP_THEME_SURFACE] ?: if (prefs[Keys.AMOLED_BLACK] == false) "OBSIDIAN" else "AMOLED",
+            appThemeSurface = prefs[Keys.APP_THEME_SURFACE] ?: if (prefs[Keys.AMOLED_BLACK] == false) "DARK" else "AMOLED",
+            appFontStyle = prefs[Keys.APP_FONT_STYLE] ?: "SYSTEM",
+            keepScreenOnMode = prefs[Keys.KEEP_SCREEN_ON_MODE] ?: "OFF",
             appAccentStyle = prefs[Keys.APP_ACCENT_STYLE] ?: if (prefs[Keys.DYNAMIC_THEME] == false) "ROSE" else "DYNAMIC",
             artworkCornerStyle = prefs[Keys.ARTWORK_CORNER_STYLE] ?: "ROUNDED",
             nowPlayingAmbientGlow = prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] ?: true,
@@ -224,6 +230,8 @@ class AudraPreferences(private val context: Context) {
         nowPlayingBgStyle: String,
         showSourcePillInPlayer: Boolean,
         appThemeSurface: String,
+        appFontStyle: String,
+        keepScreenOnMode: String,
         appAccentStyle: String,
         artworkCornerStyle: String,
         nowPlayingAmbientGlow: Boolean,
@@ -242,6 +250,8 @@ class AudraPreferences(private val context: Context) {
             it[Keys.NOW_PLAYING_BG_STYLE] = nowPlayingBgStyle
             it[Keys.SHOW_SOURCE_PILL] = showSourcePillInPlayer
             it[Keys.APP_THEME_SURFACE] = appThemeSurface
+            it[Keys.APP_FONT_STYLE] = appFontStyle
+            it[Keys.KEEP_SCREEN_ON_MODE] = keepScreenOnMode
             it[Keys.APP_ACCENT_STYLE] = appAccentStyle
             it[Keys.ARTWORK_CORNER_STYLE] = artworkCornerStyle
             it[Keys.NOW_PLAYING_AMBIENT_GLOW] = nowPlayingAmbientGlow

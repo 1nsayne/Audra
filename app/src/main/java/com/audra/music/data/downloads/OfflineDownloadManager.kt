@@ -1,7 +1,12 @@
 package com.audra.music.data.downloads
 
+import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.audra.music.data.model.ArtworkSpec
@@ -34,7 +39,8 @@ class OfflineDownloadManager(
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
 ) {
-    private val downloadsDir = File(context.filesDir, "offline_audio").apply { mkdirs() }
+    private val appContext = context.applicationContext
+    private val downloadsDir = File(appContext.filesDir, "offline_audio").apply { mkdirs() }
     private val indexFile = File(downloadsDir, "index.json")
 
     private val _activeProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
@@ -54,23 +60,43 @@ class OfflineDownloadManager(
             buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val filePath = obj.optString("filePath")
-                    val audioFile = File(filePath)
-                    if (!audioFile.exists() || audioFile.length() < 1024) continue
+                    val storedMediaUri = obj.optString("mediaUri").takeIf { it.isNotBlank() }
+                    val legacyFilePath = obj.optString("filePath").takeIf { it.isNotBlank() }
+
+                    val resolvedUriStr = when {
+                        storedMediaUri != null && storedMediaUri.startsWith("content://") -> {
+                            val exists = runCatching {
+                                appContext.contentResolver.openAssetFileDescriptor(Uri.parse(storedMediaUri), "r")?.use { afd ->
+                                    afd.length != 0L
+                                } ?: false
+                            }.getOrDefault(false)
+                            if (exists) storedMediaUri else null
+                        }
+                        storedMediaUri != null && storedMediaUri.startsWith("file://") -> {
+                            val p = Uri.parse(storedMediaUri).path
+                            if (p != null && File(p).exists() && File(p).length() > 1024) storedMediaUri else null
+                        }
+                        legacyFilePath != null -> {
+                            val f = File(legacyFilePath)
+                            if (f.exists() && f.length() > 1024) Uri.fromFile(f).toString() else null
+                        }
+                        else -> null
+                    } ?: continue
 
                     val id = obj.optString("id")
                     val videoId = obj.optString("youtubeVideoId").takeIf { it.isNotBlank() }
-                    val codec = obj.optString("codec", "OPUS")
-                    val sampleRate = obj.optInt("sampleRateHz", 48000)
-                    val bitrate = obj.optInt("bitrateKbps", 160)
+                    val codec = obj.optString("codec", "AAC")
+                    val sampleRate = obj.optInt("sampleRateHz", 44100)
+                    val bitrate = obj.optInt("bitrateKbps", 128)
                     val artUri = obj.optString("imageUri").takeIf { it.isNotBlank() }
+                    val folder = obj.optString("folderPath").ifBlank { "/Music/Audra" }
 
                     add(
                         Track(
                             id = id,
                             title = obj.optString("title"),
                             artist = obj.optString("artist"),
-                            album = obj.optString("album", "Offline Downloads"),
+                            album = obj.optString("album", "Audra Downloads"),
                             albumId = obj.optString("albumId", "dl_album"),
                             durationSec = obj.optInt("durationSec", 210),
                             source = AudioSource.DOWNLOADED,
@@ -79,7 +105,7 @@ class OfflineDownloadManager(
                                 bitDepth = null,
                                 sampleRateHz = sampleRate,
                                 bitrateKbps = bitrate,
-                                qualityTier = QualityTier.HIGH_RES_STREAM,
+                                qualityTier = if (codec == "OPUS" || bitrate >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
                                 bitPerfectEligible = false
                             ),
                             artwork = ArtworkSpec(
@@ -90,9 +116,9 @@ class OfflineDownloadManager(
                                 monogram = obj.optString("title").take(2).uppercase(),
                                 imageUri = artUri
                             ),
-                            mediaUri = Uri.fromFile(audioFile).toString(),
+                            mediaUri = resolvedUriStr,
                             youtubeVideoId = videoId,
-                            folderPath = "/Audra/Offline",
+                            folderPath = folder,
                             isDownloaded = true,
                             isFavorite = id in favoriteIds
                         )
@@ -105,20 +131,193 @@ class OfflineDownloadManager(
         loaded
     }
 
+    /**
+     * Downloads the audio stream directly into the phone's public Music library (`Music/Audra/`)
+     * via Android MediaStore (API 29+) or public Music folder + MediaScanner (API 26–28) so
+     * downloaded songs appear as real music files in the phone's Files & Music apps.
+     */
     suspend fun downloadTrack(track: Track, resolved: ResolvedAudioStream): Track? = withContext(Dispatchers.IO) {
-        val key = track.youtubeVideoId ?: track.id
-        val safeName = key.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val destFile = File(downloadsDir, "$safeName.${resolved.fileExtension}")
-        val tempFile = File(downloadsDir, "$safeName.part")
+        val ext = resolved.fileExtension.ifBlank { "m4a" }.lowercase()
+        val mimeType = when (ext) {
+            "m4a", "mp4" -> "audio/mp4"
+            "mp3" -> "audio/mpeg"
+            "ogg", "opus" -> "audio/ogg"
+            "webm" -> "audio/webm"
+            else -> resolved.mimeType.ifBlank { "audio/mp4" }
+        }
+        val cleanArtist = sanitizeFileComponent(track.artist.ifBlank { "Unknown Artist" })
+        val cleanTitle = sanitizeFileComponent(track.title.ifBlank { track.id })
+        val displayFileName = "$cleanArtist - $cleanTitle.$ext"
+        val durationSec = if (resolved.durationSec > 0) resolved.durationSec else track.durationSec
+        val albumName = track.album
+            .takeIf { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) && !it.equals("Radio Mix", ignoreCase = true) }
+            ?: "Audra Downloads"
 
         _activeProgress.update { it + (track.id to 0.02f) }
 
-        val downloadedOk = runCatching {
+        val savedResult: Pair<String, String>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            downloadToPublicMediaStore(
+                trackId = track.id,
+                streamUrl = resolved.streamUrl,
+                displayName = displayFileName,
+                mimeType = mimeType,
+                title = track.title,
+                artist = track.artist,
+                album = albumName,
+                durationMs = (durationSec.coerceAtLeast(0)) * 1000L
+            )
+        } else {
+            downloadToLegacyPublicMusic(
+                trackId = track.id,
+                streamUrl = resolved.streamUrl,
+                displayName = displayFileName,
+                mimeType = mimeType
+            )
+        }
+
+        _activeProgress.update { it - track.id }
+        val (savedUriStr, folderLabel) = savedResult ?: return@withContext null
+
+        val savedTrack = track.copy(
+            source = AudioSource.DOWNLOADED,
+            format = resolved.formatInfo,
+            durationSec = durationSec,
+            mediaUri = savedUriStr,
+            folderPath = folderLabel,
+            isDownloaded = true
+        )
+
+        val updated = (_downloadedTracks.value.filterNot { it.id == savedTrack.id } + savedTrack)
+        _downloadedTracks.value = updated
+        persistIndex(updated)
+        savedTrack
+    }
+
+    private fun downloadToPublicMediaStore(
+        trackId: String,
+        streamUrl: String,
+        displayName: String,
+        mimeType: String,
+        title: String,
+        artist: String,
+        album: String,
+        durationMs: Long
+    ): Pair<String, String>? {
+        val resolver = appContext.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
+            put(MediaStore.Audio.Media.TITLE, title)
+            put(MediaStore.Audio.Media.ARTIST, artist)
+            put(MediaStore.Audio.Media.ALBUM, album)
+            if (durationMs > 0L) put(MediaStore.Audio.Media.DURATION, durationMs)
+            put(MediaStore.Audio.Media.IS_MUSIC, 1)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Audra")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+        }
+
+        val targetUri = runCatching {
+            resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return downloadToPrivateFallback(trackId, streamUrl, displayName)
+
+        var totalWritten = 0L
+        val success = runCatching {
             val req = Request.Builder()
-                .url(resolved.streamUrl)
+                .url(streamUrl)
                 .header("User-Agent", AudraNewPipeDownloader.DEFAULT_USER_AGENT)
                 .build()
 
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val body = resp.body ?: return@use false
+                val totalBytes = body.contentLength()
+                val buffer = ByteArray(16 * 1024)
+
+                resolver.openOutputStream(targetUri)?.use { output ->
+                    body.byteStream().use { input ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            totalWritten += read
+                            if (totalBytes > 0L) {
+                                val pct = (totalWritten.toFloat() / totalBytes.toFloat()).coerceIn(0.05f, 0.99f)
+                                _activeProgress.update { it + (trackId to pct) }
+                            }
+                        }
+                        output.flush()
+                    }
+                } ?: return@use false
+                totalWritten > 1024L
+            }
+        }.getOrDefault(false)
+
+        if (!success) {
+            runCatching { resolver.delete(targetUri, null, null) }
+            return null
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                val publish = ContentValues().apply {
+                    put(MediaStore.Audio.Media.IS_PENDING, 0)
+                }
+                resolver.update(targetUri, publish, null, null)
+            }
+        }
+        return targetUri.toString() to "/Music/Audra"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun downloadToLegacyPublicMusic(
+        trackId: String,
+        streamUrl: String,
+        displayName: String,
+        mimeType: String
+    ): Pair<String, String>? {
+        val publicDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+            "Audra"
+        )
+        val canUsePublic = runCatching { publicDir.mkdirs(); publicDir.exists() && publicDir.canWrite() }.getOrDefault(false)
+        if (!canUsePublic) {
+            return downloadToPrivateFallback(trackId, streamUrl, displayName)
+        }
+        val destFile = File(publicDir, displayName)
+        val partFile = File(publicDir, "$displayName.part")
+        val ok = streamUrlToFile(trackId, streamUrl, partFile, destFile)
+        if (!ok) return null
+        runCatching {
+            MediaScannerConnection.scanFile(appContext, arrayOf(destFile.absolutePath), arrayOf(mimeType), null)
+        }
+        return Uri.fromFile(destFile).toString() to "/Music/Audra"
+    }
+
+    private fun downloadToPrivateFallback(
+        trackId: String,
+        streamUrl: String,
+        displayName: String
+    ): Pair<String, String>? {
+        val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val destFile = File(downloadsDir, safeName)
+        val partFile = File(downloadsDir, "$safeName.part")
+        val ok = streamUrlToFile(trackId, streamUrl, partFile, destFile)
+        return if (ok) Uri.fromFile(destFile).toString() to "/Audra/Offline" else null
+    }
+
+    private fun streamUrlToFile(
+        trackId: String,
+        streamUrl: String,
+        tempFile: File,
+        destFile: File
+    ): Boolean {
+        return runCatching {
+            val req = Request.Builder()
+                .url(streamUrl)
+                .header("User-Agent", AudraNewPipeDownloader.DEFAULT_USER_AGENT)
+                .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use false
                 val body = resp.body ?: return@use false
@@ -133,50 +332,42 @@ class OfflineDownloadManager(
                             if (read == -1) break
                             output.write(buffer, 0, read)
                             copied += read
-                            if (totalBytes > 0) {
+                            if (totalBytes > 0L) {
                                 val pct = (copied.toFloat() / totalBytes.toFloat()).coerceIn(0.05f, 0.99f)
-                                _activeProgress.update { it + (track.id to pct) }
+                                _activeProgress.update { it + (trackId to pct) }
                             }
                         }
+                        output.flush()
                     }
                 }
-                if (tempFile.length() > 1024) {
+                if (tempFile.length() > 1024L) {
                     if (destFile.exists()) destFile.delete()
-                    tempFile.renameTo(destFile)
+                    if (!tempFile.renameTo(destFile)) {
+                        tempFile.copyTo(destFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    true
                 } else {
                     tempFile.delete()
                     false
                 }
             }
         }.getOrElse {
-            tempFile.delete()
+            runCatching { tempFile.delete() }
             false
         }
-
-        _activeProgress.update { it - track.id }
-        if (!downloadedOk) return@withContext null
-
-        val savedTrack = track.copy(
-            source = AudioSource.DOWNLOADED,
-            format = resolved.formatInfo,
-            durationSec = if (resolved.durationSec > 0) resolved.durationSec else track.durationSec,
-            mediaUri = Uri.fromFile(destFile).toString(),
-            folderPath = "/Audra/Offline",
-            isDownloaded = true
-        )
-
-        val updated = (_downloadedTracks.value.filterNot { it.id == savedTrack.id } + savedTrack)
-        _downloadedTracks.value = updated
-        persistIndex(updated)
-        savedTrack
     }
 
     suspend fun removeDownload(trackId: String): Boolean = withContext(Dispatchers.IO) {
         val target = _downloadedTracks.value.find { it.id == trackId } ?: return@withContext false
         target.mediaUri?.let { uriStr ->
             runCatching {
-                val path = Uri.parse(uriStr).path
-                if (path != null) File(path).delete()
+                val parsed = Uri.parse(uriStr)
+                if (parsed.scheme == "content") {
+                    appContext.contentResolver.delete(parsed, null, null)
+                } else {
+                    parsed.path?.let { File(it).delete() }
+                }
             }
         }
         val updated = _downloadedTracks.value.filterNot { it.id == trackId }
@@ -185,11 +376,20 @@ class OfflineDownloadManager(
         true
     }
 
+    private fun sanitizeFileComponent(raw: String): String {
+        return raw.trim()
+            .replace(Regex("""[\\/:*?"<>|]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .take(64)
+            .ifBlank { "Track" }
+    }
+
     private fun persistIndex(tracks: List<Track>) {
         runCatching {
             val arr = JSONArray()
             tracks.forEach { t ->
-                val path = t.mediaUri?.let { Uri.parse(it).path } ?: return@forEach
+                val uriStr = t.mediaUri ?: return@forEach
                 arr.put(
                     JSONObject().apply {
                         put("id", t.id)
@@ -206,7 +406,11 @@ class OfflineDownloadManager(
                         put("primaryColor", t.artwork.primaryColor.toArgb())
                         put("secondaryColor", t.artwork.secondaryColor.toArgb())
                         put("accentColor", t.artwork.accentColor.toArgb())
-                        put("filePath", path)
+                        put("mediaUri", uriStr)
+                        put("folderPath", t.folderPath ?: "/Music/Audra")
+                        if (uriStr.startsWith("file://")) {
+                            Uri.parse(uriStr).path?.let { put("filePath", it) }
+                        }
                     }
                 )
             }

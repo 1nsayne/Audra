@@ -1628,10 +1628,14 @@ class YouTubeMusicClient(
     suspend fun resolveAudioStream(
         videoId: String,
         forceRefresh: Boolean = false,
-        skipFastPath: Boolean = false
+        skipFastPath: Boolean = false,
+        preferM4a: Boolean = false
     ): ResolvedAudioStream? = withContext(Dispatchers.IO) {
         if (!forceRefresh) {
-            getCachedAudioStream(videoId)?.let { return@withContext it }
+            val cached = getCachedAudioStream(videoId)
+            if (cached != null && (!preferM4a || cached.fileExtension.equals("m4a", ignoreCase = true))) {
+                return@withContext cached
+            }
         } else {
             streamCache.remove(videoId)
             cachedVisionOsVisitorData = null
@@ -1639,9 +1643,11 @@ class YouTubeMusicClient(
 
         // Fast path: direct InnerTube VISIONOS player API (~240–300ms, full HTTP 200 stream!)
         if (!skipFastPath) {
-            val fastResolved = resolveDirectVisionOsPlayer(videoId)
+            val fastResolved = resolveDirectVisionOsPlayer(videoId, preferM4a = preferM4a)
             if (fastResolved != null) {
-                streamCache[videoId] = CachedStreamEntry(fastResolved, System.currentTimeMillis())
+                if (!preferM4a) {
+                    streamCache[videoId] = CachedStreamEntry(fastResolved, System.currentTimeMillis())
+                }
                 return@withContext fastResolved
             }
         }
@@ -1658,7 +1664,13 @@ class YouTubeMusicClient(
                 .sortedWith(
                     compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
                         val mime = it.format?.mimeType?.lowercase().orEmpty()
-                        val codecBoost = if (mime.contains("opus") || mime.contains("webm")) 25 else if (mime.contains("mp4") || mime.contains("m4a")) 20 else 0
+                        val isMp4 = mime.contains("mp4") || mime.contains("m4a")
+                        val isOpus = mime.contains("opus") || mime.contains("webm")
+                        val codecBoost = if (preferM4a) {
+                            if (isMp4) 500 else if (isOpus) 10 else 0
+                        } else {
+                            if (isOpus) 25 else if (isMp4) 20 else 0
+                        }
                         it.averageBitrate + codecBoost
                     }
                 )
@@ -1788,7 +1800,10 @@ class YouTubeMusicClient(
         }
     }
 
-    private fun resolveDirectVisionOsPlayer(videoId: String): ResolvedAudioStream? {
+    private fun resolveDirectVisionOsPlayer(
+        videoId: String,
+        preferM4a: Boolean = false
+    ): ResolvedAudioStream? {
         return runCatching {
             val t0 = System.currentTimeMillis()
             val visitorData = getOrFetchVisionOsVisitorData(forceRefresh = false)
@@ -1838,8 +1853,14 @@ class YouTubeMusicClient(
                         if (url.isBlank()) continue
                         val bitrate = fmt.optInt("averageBitrate", fmt.optInt("bitrate", 128000))
                         val isOpus = mime.contains("opus", ignoreCase = true) || mime.contains("webm", ignoreCase = true)
-                        // Prefer Opus 160k / AAC 128k+ highest fidelity audio
-                        val score = bitrate + if (isOpus) 22_000 else 10_000
+                        val isMp4 = mime.contains("mp4", ignoreCase = true) || mime.contains("m4a", ignoreCase = true)
+                        // Prefer M4A (AAC) for device Music folder downloads so every stock music player recognizes it;
+                        // prefer Opus 160k for live streaming.
+                        val score = bitrate + if (preferM4a) {
+                            if (isMp4) 500_000 else if (isOpus) 10_000 else 0
+                        } else {
+                            if (isOpus) 22_000 else 10_000
+                        }
                         if (score > bestScore) {
                             bestScore = score
                             bestUrl = url

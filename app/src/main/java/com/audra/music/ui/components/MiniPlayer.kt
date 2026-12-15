@@ -182,7 +182,7 @@ fun FloatingMiniPlayer(
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = AudraTextPrimary,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -191,7 +191,7 @@ fun FloatingMiniPlayer(
                         Text(
                             text = track.artist,
                             style = MaterialTheme.typography.bodySmall,
-                            color = AudraTextSecondary,
+                            color = Color.White.copy(alpha = 0.72f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)

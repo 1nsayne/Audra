@@ -71,6 +71,8 @@ fun PatchNotesScreen(
             if (items.isEmpty()) null else type to items
         }
     }
+    val selectedPillBg = if (palette.isLight) Color(0xFF111114) else Color.White
+    val selectedPillText = if (palette.isLight) Color.White else Color.Black
 
     LazyColumn(
         modifier = Modifier
@@ -92,13 +94,13 @@ fun PatchNotesScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(NotesCardBg)
+                        .background(palette.surfaceBg)
                         .clickable(onClick = onBack)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = palette.textPrimary,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -112,13 +114,13 @@ fun PatchNotesScreen(
                         fontSize = 32.sp,
                         letterSpacing = (-0.6).sp
                     ),
-                    color = Color.White
+                    color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Version ${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = NotesMutedText
+                    color = palette.textSecondary
                 )
             }
         }
@@ -136,7 +138,7 @@ fun PatchNotesScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (selected) Color.White else NotesPillBg)
+                                .background(if (selected) selectedPillBg else palette.chipBg)
                                 .clickable { selectedVersion = release.version }
                                 .padding(horizontal = 16.dp, vertical = 9.dp)
                         ) {
@@ -145,7 +147,7 @@ fun PatchNotesScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (selected) Color.Black else NotesMutedText
+                                color = if (selected) selectedPillText else palette.textSecondary
                             )
                         }
                     }
@@ -160,7 +162,7 @@ fun PatchNotesScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(NotesCardBg)
+                    .background(palette.surfaceBg)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -178,19 +180,19 @@ fun PatchNotesScreen(
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = Color.White
+                        color = palette.textPrimary
                     )
                     Text(
                         text = activeRelease.date,
                         style = MaterialTheme.typography.bodySmall,
-                        color = NotesMutedText
+                        color = palette.textSecondary
                     )
                 }
 
                 Text(
                     text = activeRelease.summary,
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                    color = NotesBodyText
+                    color = palette.textSecondary
                 )
             }
         }
@@ -212,6 +214,7 @@ private fun NotesSectionCard(
     title: String,
     items: List<PatchChangeItem>
 ) {
+    val palette = LocalAudraPalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -223,7 +226,7 @@ private fun NotesSectionCard(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp
             ),
-            color = NotesMutedText,
+            color = palette.textSecondary,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
         )
 
@@ -231,7 +234,7 @@ private fun NotesSectionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(NotesCardBg)
+                .background(palette.surfaceBg)
         ) {
             items.forEachIndexed { index, item ->
                 Column(
@@ -246,7 +249,7 @@ private fun NotesSectionCard(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
                         ),
-                        color = Color.White
+                        color = palette.textPrimary
                     )
                     Text(
                         text = item.details,
@@ -254,13 +257,13 @@ private fun NotesSectionCard(
                             lineHeight = 19.sp,
                             fontSize = 13.sp
                         ),
-                        color = NotesBodyText
+                        color = palette.textSecondary
                     )
                 }
 
                 if (index < items.lastIndex) {
                     HorizontalDivider(
-                        color = NotesDivider,
+                        color = palette.dividerColor,
                         thickness = 0.6.dp,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
