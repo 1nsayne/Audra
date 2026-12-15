@@ -319,9 +319,11 @@ fun SettingsScreen(
                     if (matches("audio", "eq", "equalizer", "pipeline", "dsp", "dac")) {
                         SettingsNavRow(
                             icon = Icons.Rounded.Equalizer,
-                            title = "Audio Engine & 10-Band EQ",
-                            subtitle = "Live signal pipeline, presets & peak limiter",
-                            trailingValue = if (engine.bitPerfectEnabled) "Bit-Perfect" else engine.activePreset,
+                            title = "Sound & Equalizer",
+                            subtitle = "Sound presets, bass & vocal controls, plus advanced DSP",
+                            trailingValue = if (engine.bitPerfectEnabled) "Bit-Perfect"
+                            else if (!engine.eqEnabled) "Off"
+                            else engine.activePreset,
                             onClick = onOpenAudioEngine
                         )
                         SettingsRowDivider()

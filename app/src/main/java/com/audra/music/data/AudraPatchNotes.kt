@@ -41,10 +41,29 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
+            version = "1.1.8",
+            codename = "User-Friendly Sound & EQ",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Redesigned the DSP / EQ sheet into a friendly Sound & Equalizer view with a live curve preview, 8 plain-English sound profiles, simple Bass / Vocals / Treble tone sliders, and a one-tap Advanced button for pro DSP controls.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "User-Friendly Sound & Equalizer Redesign",
+                    details = "Added a live smooth EQ curve preview, 8 plain-English sound profile cards (including new Rock & Band and Pop & Club presets), simple Bass / Vocals / Treble Quick Tone sliders with 1-tap Reset, and Listening Comfort toggles (Volume Leveling, Gapless, Crossfade)."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Expandable Advanced DSP Mode",
+                    details = "Added a dedicated Advanced button that smoothly expands or hides the 10-band graphic EQ (with 0 dB center notches & tactile thumbs), Preamp Gain, Peak Limiter, Smart Automix, Bit-Perfect USB DAC, and Live Signal Pipeline."
+                )
+            )
+        ),
+        PatchNoteRelease(
             version = "1.1.7",
             codename = "Backdrop Polish & Release Automation",
             date = "December 15, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Fixed translucent Now Playing backdrop bleed-through across all 4 player backgrounds, sanitized internal Bluetooth ROM labels, and added automated cumulative GitHub Release notes with What's New snapshots.",
             changes = listOf(
                 PatchChangeItem(

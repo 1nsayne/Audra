@@ -733,7 +733,7 @@ fun AudraApp(
             }
         }
 
-        // Audiophile Audio Engine & 10-Band EQ Modal Sheet
+        // Sound & Equalizer (with expandable Advanced DSP & Signal Path) Modal Sheet
         if (showAudioEngineSheet) {
             AudioEngineBottomSheet(
                 track = uiState.currentTrack,
@@ -743,6 +743,7 @@ fun AudraApp(
                 onToggleEq = viewModel::toggleEqEnabled,
                 onSelectPreset = viewModel::selectEqPreset,
                 onUpdateBand = viewModel::updateEqBand,
+                onUpdateBands = viewModel::updateEqBands,
                 onUpdatePreamp = viewModel::updatePreamp,
                 onToggleLimiter = viewModel::togglePeakLimiter,
                 onToggleLoudness = viewModel::toggleLoudnessNormalization,

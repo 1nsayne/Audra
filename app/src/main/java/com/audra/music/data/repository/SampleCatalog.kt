@@ -24,6 +24,8 @@ object SampleCatalog {
         EqPreset("Audiophile", listOf(1.5f, 1.0f, 0.4f, 0.0f, -0.3f, 0.2f, 1.0f, 1.8f, 2.2f, 1.6f)),
         EqPreset("Deep Sub", listOf(5.2f, 4.4f, 2.8f, 1.0f, -0.5f, -0.5f, 0.5f, 1.2f, 1.8f, 1.2f)),
         EqPreset("Vocal Air", listOf(-1.5f, -1.0f, -0.5f, 0.8f, 2.4f, 3.2f, 3.0f, 1.8f, 1.4f, 1.0f)),
+        EqPreset("Rock & Band", listOf(3.2f, 2.4f, 1.0f, -0.4f, -0.8f, 0.6f, 2.0f, 2.8f, 2.4f, 1.5f)),
+        EqPreset("Pop & Club", listOf(2.6f, 3.0f, 1.8f, 0.2f, -0.4f, 0.8f, 1.8f, 2.6f, 2.8f, 2.0f)),
         EqPreset("Late Night", listOf(2.4f, 1.8f, 0.6f, -0.8f, -1.2f, -0.6f, 0.4f, 1.5f, 2.0f, 0.8f)),
         EqPreset("Studio Ref", listOf(0.5f, 0.2f, 0.0f, -0.2f, 0.0f, 0.3f, 0.6f, 0.8f, 0.5f, 0.2f))
     )

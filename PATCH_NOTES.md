@@ -6,6 +6,17 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.8 — *User-Friendly Sound & EQ*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Completely redesigned the **DSP / EQ** sheet into a clean, user-friendly **Sound & Equalizer** experience with a live sound curve preview, 8 plain-English sound profile cards, simple **Bass / Vocals / Treble** sliders, and a dedicated **Advanced** button to reveal pro DSP controls on demand.
+
+### UI / UX Fixes (`UI / UX`)
+- **Redesigned Sound & Equalizer Sheet:** Replaced the technical default DSP wall with a visual **Live Sound Curve** preview, 1-tap **Sound Profiles** (*Flat*, *Audiophile*, *Deep Sub*, *Vocal Air*, *Rock & Band*, *Pop & Club*, *Late Night*, *Studio Ref*), simple **Quick Tone** sliders (**Bass**, **Vocals**, **Treble** + 1-tap Reset), and everyday **Listening Comfort** controls (**Volume Leveling**, **Gapless Playback**, **Crossfade**).
+- **One-Tap `Advanced` Toggle Button:** Moved the **10-Band Float32 Equalizer** (now with center `0 dB` markers & tactile thumb dots), **Preamp Gain**, **Peak Limiter**, **Smart Automix**, **Bit-Perfect USB DAC**, and **Live Signal Pipeline** behind a smooth expandable **Advanced** button so casual listeners stay clutter-free while audiophiles keep full pro control.
+
+---
+
 ## Patch 1.1.7 — *Backdrop Polish & Release Automation*
 **Date:** December 15, 2026
 

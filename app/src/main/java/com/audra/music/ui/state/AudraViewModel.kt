@@ -3119,6 +3119,23 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         persistEngine()
     }
 
+    fun updateEqBands(bandsDb: List<Float>) {
+        if (bandsDb.size != 10) return
+        val clamped = bandsDb.map { it.coerceIn(-12f, 12f) }
+        _uiState.update { state ->
+            state.copy(
+                audioEngine = state.audioEngine.copy(
+                    activePreset = "Custom",
+                    eqBandsDb = clamped,
+                    eqEnabled = true,
+                    bitPerfectEnabled = false
+                )
+            )
+        }
+        pushDspToBridge()
+        persistEngine()
+    }
+
     fun updatePreamp(db: Float) {
         _uiState.update { state ->
             state.copy(audioEngine = state.audioEngine.copy(preampDb = db.coerceIn(-12f, 6f)))
