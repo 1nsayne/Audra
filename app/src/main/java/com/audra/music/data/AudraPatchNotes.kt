@@ -93,6 +93,11 @@ object AudraPatchNotes {
                     // Improvements
                     PatchChangeItem(
                         type = PatchChangeType.IMPROVED,
+                        title = "Bigger Now Playing title & simple Sleep Timer",
+                        details = "Enlarged the Now Playing song title, placed Sleep Timer right beside Output at the top with a live countdown pill, and redesigned the Sleep Timer sheet with +5 min, Turn off, and End of current song."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.IMPROVED,
                         title = "Instant playback & smooth offline queue",
                         details = "Songs start playing much faster, and the next 5 tracks in your queue prepare quietly in the background so playback stays smooth even on weak connections."
                     ),

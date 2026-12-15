@@ -85,6 +85,7 @@ import com.audra.music.ui.screens.AppearanceScreen
 import com.audra.music.ui.screens.ArtistPickerBottomSheet
 import com.audra.music.ui.screens.ArtistScreen
 import com.audra.music.ui.screens.AudioEngineBottomSheet
+import com.audra.music.ui.screens.AudioOutputSheet
 import com.audra.music.ui.screens.splitArtistCredits
 import com.audra.music.ui.screens.CollectionDetailScreen
 import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
@@ -101,11 +102,11 @@ import com.audra.music.ui.screens.ListenTogetherScreen
 import com.audra.music.ui.screens.MoodCategoryDetailScreen
 import com.audra.music.ui.screens.MoodsAndGenresScreen
 import com.audra.music.ui.screens.NowPlayingScreen
-import com.audra.music.ui.screens.OutputAndTimerSheet
 import com.audra.music.ui.screens.PatchNotesScreen
 import com.audra.music.ui.screens.QueueBottomSheet
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
+import com.audra.music.ui.screens.SleepTimerSheet
 import com.audra.music.ui.screens.SpotifyImportPlaylistDialog
 import com.audra.music.ui.screens.SpotifySettingsScreen
 import com.audra.music.ui.screens.TrackActionsAndPlaylistSheet
@@ -122,6 +123,7 @@ import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTheme
 import com.audra.music.ui.theme.LocalAudraLayout
+import com.audra.music.ui.theme.LocalAudraPalette
 
 private enum class AudraTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
@@ -156,6 +158,7 @@ fun AudraApp(
     var showAudioEngineSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showOutputSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
     var actionSheetTrack by remember { mutableStateOf<Track?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var initialTrackForNewPlaylist by remember { mutableStateOf<Track?>(null) }
@@ -790,6 +793,7 @@ fun AudraApp(
                     onOpenAudioEngine = { showAudioEngineSheet = true },
                     onOpenQueue = { showQueueSheet = true },
                     onOpenOutput = { showOutputSheet = true },
+                    onOpenSleepTimer = { showSleepTimerSheet = true },
                     onOpenArtist = { rawArtist ->
                         openArtistCredits(rawArtist, uiState.currentTrack.artwork.imageUri)
                     }
@@ -876,15 +880,27 @@ fun AudraApp(
             )
         }
 
-        // Output Route & Sleep Timer Sheet
+        // Audio Output Sheet
         if (showOutputSheet) {
-            OutputAndTimerSheet(
+            AudioOutputSheet(
                 detectedDevices = uiState.audioEngine.detectedDevices,
                 activeDevice = uiState.audioEngine.activeOutputDevice,
-                sleepTimerMinutes = uiState.settings.sleepTimerMinutes,
                 onDismiss = { showOutputSheet = false },
-                onSelectOutput = viewModel::selectOutputDevice,
-                onSetSleepTimer = viewModel::setSleepTimer
+                onSelectOutput = viewModel::selectOutputDevice
+            )
+        }
+
+        // Sleep Timer Sheet
+        if (showSleepTimerSheet) {
+            SleepTimerSheet(
+                remainingSec = uiState.sleepTimerRemainingSec,
+                endOfTrack = uiState.sleepTimerEndOfTrack,
+                selectedMinutes = uiState.settings.sleepTimerMinutes,
+                onDismiss = { showSleepTimerSheet = false },
+                onSelectMinutes = { mins -> viewModel.setSleepTimer(mins) },
+                onSelectEndOfTrack = viewModel::setSleepTimerEndOfTrack,
+                onExtendMinutes = viewModel::extendSleepTimer,
+                onTurnOff = { viewModel.setSleepTimer(null) }
             )
         }
 

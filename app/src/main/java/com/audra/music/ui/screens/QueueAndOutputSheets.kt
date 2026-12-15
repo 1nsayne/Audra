@@ -1,5 +1,10 @@
 package com.audra.music.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,18 +22,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothAudio
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Speaker
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,19 +60,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.OutputDeviceKind
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
-import com.audra.music.ui.components.AudraFilterChip
 import com.audra.music.ui.components.QualityBadge
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
-import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraSurface
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
@@ -494,49 +501,292 @@ private fun QueueTrackCard(
     }
 }
 
+private val PlayerSheetBg = Color(0xFF111113)
+private val PlayerSheetCardBg = Color(0xFF1A1A1D)
+private val PlayerSheetPillBg = Color(0xFF26262B)
+private val PlayerSheetDivider = Color.White.copy(alpha = 0.06f)
+private val PlayerSheetMuted = Color(0xFF8E8E93)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OutputAndTimerSheet(
-    detectedDevices: List<DetectedAudioDevice>,
-    activeDevice: DetectedAudioDevice,
-    sleepTimerMinutes: Int?,
+fun SleepTimerSheet(
+    remainingSec: Int?,
+    endOfTrack: Boolean,
+    selectedMinutes: Int?,
     onDismiss: () -> Unit,
-    onSelectOutput: (DetectedAudioDevice) -> Unit,
-    onSetSleepTimer: (Int?) -> Unit
+    onSelectMinutes: (Int) -> Unit,
+    onSelectEndOfTrack: () -> Unit,
+    onExtendMinutes: (Int) -> Unit,
+    onTurnOff: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val timers = listOf(null, 15, 30, 45, 60)
+    val isActive = remainingSec != null || endOfTrack
+    val presets = remember {
+        listOf(
+            5 to "5 minutes",
+            10 to "10 minutes",
+            15 to "15 minutes",
+            30 to "30 minutes",
+            45 to "45 minutes",
+            60 to "1 hour"
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AudraSurface,
-        contentColor = AudraTextPrimary,
+        containerColor = PlayerSheetBg,
+        contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "Detected Audio Outputs",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = AudraTextPrimary
+                    text = "Sleep timer",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp
+                    ),
+                    color = Color.White
                 )
                 Text(
-                    text = "Live hardware detected by Android AudioManager",
+                    text = "Pause playback automatically",
                     style = MaterialTheme.typography.bodySmall,
-                    color = AudraTextSecondary
+                    color = PlayerSheetMuted
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                detectedDevices.forEach { device ->
+            AnimatedVisibility(
+                visible = isActive,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(PlayerSheetCardBg)
+                        .padding(horizontal = 18.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (endOfTrack) "PAUSING AT" else "PAUSING IN",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        ),
+                        color = PlayerSheetMuted
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (endOfTrack) {
+                            "End of current song"
+                        } else {
+                            formatSleepCountdown(remainingSec ?: 0)
+                        },
+                        style = if (endOfTrack) {
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 36.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            )
+                        },
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (!endOfTrack && remainingSec != null) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(PlayerSheetPillBg)
+                                    .clickable { onExtendMinutes(5) }
+                            ) {
+                                Text(
+                                    text = "+5 min",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .clickable {
+                                    onTurnOff()
+                                    onDismiss()
+                                }
+                        ) {
+                            Text(
+                                text = "Turn off",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = Color(0xFF0E0E11)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(PlayerSheetCardBg)
+            ) {
+                presets.forEach { (mins, label) ->
+                    val selected = !endOfTrack && remainingSec != null && selectedMinutes == mins
+                    SleepTimerOptionRow(
+                        label = label,
+                        selected = selected,
+                        onClick = {
+                            onSelectMinutes(mins)
+                            onDismiss()
+                        }
+                    )
+                    HorizontalDivider(
+                        color = PlayerSheetDivider,
+                        thickness = 0.6.dp,
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
+                }
+
+                SleepTimerOptionRow(
+                    label = "End of current song",
+                    selected = endOfTrack,
+                    onClick = {
+                        onSelectEndOfTrack()
+                        onDismiss()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 15.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 15.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            ),
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.88f),
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Selected",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+private fun formatSleepCountdown(totalSec: Int): String {
+    val clamped = totalSec.coerceAtLeast(0)
+    val hours = clamped / 3600
+    val mins = (clamped % 3600) / 60
+    val secs = clamped % 60
+    return if (hours > 0) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, mins, secs)
+    } else {
+        String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AudioOutputSheet(
+    detectedDevices: List<DetectedAudioDevice>,
+    activeDevice: DetectedAudioDevice,
+    onDismiss: () -> Unit,
+    onSelectOutput: (DetectedAudioDevice) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PlayerSheetBg,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "Audio output",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp
+                    ),
+                    color = Color.White
+                )
+                Text(
+                    text = "Choose where your music plays",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PlayerSheetMuted
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(PlayerSheetCardBg)
+            ) {
+                detectedDevices.forEachIndexed { index, device ->
                     val selected = device.id == activeDevice.id && device.name == activeDevice.name
                     val icon = when (device.kind) {
                         OutputDeviceKind.USB_DAC -> Icons.Rounded.Usb
@@ -548,84 +798,64 @@ fun OutputAndTimerSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                if (selected) AudraAccentCyan.copy(alpha = 0.14f)
-                                else AudraSurfaceElevated
-                            )
-                            .border(
-                                width = 0.85.dp,
-                                color = if (selected) AudraAccentCyan else AudraGlassBorder,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .clickable { onSelectOutput(device) }
-                            .padding(14.dp)
+                            .clickable {
+                                onSelectOutput(device)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (selected) AudraAccentCyan.copy(alpha = 0.2f)
-                                    else Color.White.copy(alpha = 0.08f)
+                                    if (selected) Color.White else Color.White.copy(alpha = 0.08f)
                                 )
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = if (selected) AudraAccentCyan else AudraTextPrimary
+                                tint = if (selected) Color(0xFF0E0E11) else Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(device.name, style = MaterialTheme.typography.titleMedium, color = AudraTextPrimary)
                             Text(
-                                "${device.detail} • ${device.maxSampleRateLabel}",
+                                text = device.name,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${device.detail} · ${device.maxSampleRateLabel}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = AudraTextSecondary
+                                color = PlayerSheetMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (selected) {
+                            Spacer(modifier = Modifier.width(8.dp))
                             Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
+                                imageVector = Icons.Rounded.Check,
                                 contentDescription = "Selected",
-                                tint = AudraAccentCyan
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Timer,
-                    contentDescription = null,
-                    tint = AudraTextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Sleep Timer",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = AudraTextPrimary
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                timers.forEach { mins ->
-                    AudraFilterChip(
-                        label = if (mins == null) "Off" else "${mins}m",
-                        selected = sleepTimerMinutes == mins,
-                        accentColor = AudraAccentCyan,
-                        onClick = { onSetSleepTimer(mins) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (index < detectedDevices.lastIndex) {
+                        HorizontalDivider(
+                            color = PlayerSheetDivider,
+                            thickness = 0.6.dp,
+                            modifier = Modifier.padding(start = 68.dp, end = 16.dp)
+                        )
+                    }
                 }
             }
         }

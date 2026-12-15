@@ -6,6 +6,19 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.22 — *Bigger Now Playing Title & Simple Sleep Timer*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Enlarged the **Now Playing** song title for clearer readability, placed a dedicated **Sleep Timer** button right beside **Output** at the top of Now Playing with a live countdown pill, and redesigned both the **Sleep Timer** and **Audio Output** sheets to be clean, simple, and effortless to use.
+
+### UI / UX Fixes (`UI / UX`)
+- **Bigger Now Playing Song Title:** Increased the song title size and bold weight on the Now Playing screen with smooth auto-scrolling marquee on long titles so tracks read clearly at a glance.
+- **Top-Bar Sleep Timer Beside Output:** Added a dedicated **Sleep Timer** button directly next to the **Output** button at the top right of Now Playing that transforms into a live countdown pill (e.g. `14:32` or `End`) while active.
+- **Simple, User-Friendly Sleep Timer:** Replaced the cramped timer chips inside Output with a clean dedicated bottom sheet featuring a live countdown display, quick **+5 min** and **Turn off** buttons, one-tap duration presets (`5 min` to `1 hour`), and **End of current song**.
+- **Cleaner Audio Output Sheet:** Refreshed the Audio Output picker into a calm matte device list matching the rest of Audra.
+
+---
+
 ## Patch 1.1.21 — *Music Folder Downloads, Themes, Fonts, Keep Screen On & Wi-Fi/Data Quality*
 **Date:** December 15, 2026
 

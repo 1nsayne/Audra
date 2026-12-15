@@ -174,8 +174,13 @@ data class AudraUiState(
     val ytPlaylistCount: Int = 0,
     val networkStatus: NetworkStatus = NetworkStatus(),
     val appUpdate: AppUpdateState = AppUpdateState(),
+    val sleepTimerRemainingSec: Int? = null,
+    val sleepTimerEndOfTrack: Boolean = false,
     val snackbarMessage: String? = null
 ) {
+    val isSleepTimerActive: Boolean
+        get() = sleepTimerRemainingSec != null || sleepTimerEndOfTrack
+
     val hasActiveTrack: Boolean
         get() = currentTrack.id.isNotBlank()
 
@@ -304,6 +309,25 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 Player.STATE_ENDED -> {
                     bufferingSlowJob?.cancel()
+                    if (_uiState.value.sleepTimerEndOfTrack) {
+                        sleepTimerJob?.cancel()
+                        controller?.pause()
+                        controller?.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE) {
+                            Player.REPEAT_MODE_ONE
+                        } else {
+                            Player.REPEAT_MODE_OFF
+                        }
+                        _uiState.update {
+                            it.copy(
+                                isPlaying = false,
+                                sleepTimerRemainingSec = null,
+                                sleepTimerEndOfTrack = false,
+                                settings = it.settings.copy(sleepTimerMinutes = null),
+                                snackbarMessage = "Sleep timer ended — playback paused"
+                            )
+                        }
+                        return
+                    }
                     advanceToNextTrack(fromAutoAdvance = true)
                 }
                 else -> {
@@ -2041,7 +2065,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 mc.addListener(playerListener)
                 // Sync repeat mode (keep ExoPlayer repeat OFF unless RepeatMode.ONE is chosen so
                 // Audra's 2-tier queue engine controls every track transition cleanly).
-                mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE) {
+                mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE && !_uiState.value.sleepTimerEndOfTrack) {
                     Player.REPEAT_MODE_ONE
                 } else {
                     Player.REPEAT_MODE_OFF
@@ -2694,7 +2718,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         discordRpc.updatePlayback(resolvedTrack, true, 0)
 
         val mc = controller ?: return
-        mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE) {
+        mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE && !_uiState.value.sleepTimerEndOfTrack) {
             Player.REPEAT_MODE_ONE
         } else {
             Player.REPEAT_MODE_OFF
@@ -2856,7 +2880,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     refreshDynamicPaletteForCurrentTrack()
                 }
 
-                mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE) {
+                mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE && !_uiState.value.sleepTimerEndOfTrack) {
                     Player.REPEAT_MODE_ONE
                 } else {
                     Player.REPEAT_MODE_OFF
@@ -3312,7 +3336,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             RepeatMode.ALL -> RepeatMode.ONE
             RepeatMode.ONE -> RepeatMode.OFF
         }
-        controller?.repeatMode = if (next == RepeatMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        controller?.repeatMode = if (next == RepeatMode.ONE && !_uiState.value.sleepTimerEndOfTrack) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
         _uiState.update { it.copy(repeatMode = next) }
         AudraEngineBridge.updatePlaybackModes(_uiState.value.shuffleEnabled, next)
         persistPlaybackQueue()
@@ -4132,26 +4160,88 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setSleepTimer(minutes: Int?) {
+    private fun startSleepCountdownLoop() {
         sleepTimerJob?.cancel()
-        if (minutes != null) {
-            sleepTimerJob = viewModelScope.launch {
-                delay(minutes * 60_000L)
-                controller?.pause()
-                _uiState.update {
-                    it.copy(
-                        isPlaying = false,
-                        settings = it.settings.copy(sleepTimerMinutes = null),
-                        snackbarMessage = "Sleep timer ended — playback paused"
-                    )
+        sleepTimerJob = viewModelScope.launch {
+            while (true) {
+                delay(1_000L)
+                val currentRemaining = _uiState.value.sleepTimerRemainingSec ?: break
+                val nextRemaining = currentRemaining - 1
+                if (nextRemaining <= 0) {
+                    controller?.pause()
+                    _uiState.update {
+                        it.copy(
+                            isPlaying = false,
+                            sleepTimerRemainingSec = null,
+                            sleepTimerEndOfTrack = false,
+                            settings = it.settings.copy(sleepTimerMinutes = null),
+                            snackbarMessage = "Sleep timer ended — playback paused"
+                        )
+                    }
+                    break
+                } else {
+                    _uiState.update { it.copy(sleepTimerRemainingSec = nextRemaining) }
                 }
             }
         }
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        controller?.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+        if (minutes != null && minutes > 0) {
+            val totalSec = minutes * 60
+            val label = if (minutes == 60) "1 hour" else "$minutes min"
+            _uiState.update { state ->
+                state.copy(
+                    sleepTimerRemainingSec = totalSec,
+                    sleepTimerEndOfTrack = false,
+                    settings = state.settings.copy(sleepTimerMinutes = minutes),
+                    snackbarMessage = "Sleep timer set for $label"
+                )
+            }
+            startSleepCountdownLoop()
+        } else {
+            _uiState.update { state ->
+                state.copy(
+                    sleepTimerRemainingSec = null,
+                    sleepTimerEndOfTrack = false,
+                    settings = state.settings.copy(sleepTimerMinutes = null),
+                    snackbarMessage = "Sleep timer turned off"
+                )
+            }
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        controller?.repeatMode = Player.REPEAT_MODE_OFF
         _uiState.update { state ->
             state.copy(
-                settings = state.settings.copy(sleepTimerMinutes = minutes),
-                snackbarMessage = if (minutes != null) "Sleep timer set for $minutes min" else "Sleep timer turned off"
+                sleepTimerRemainingSec = null,
+                sleepTimerEndOfTrack = true,
+                settings = state.settings.copy(sleepTimerMinutes = null),
+                snackbarMessage = "Playback will pause after this song"
             )
+        }
+    }
+
+    fun extendSleepTimer(extraMinutes: Int = 5) {
+        val current = _uiState.value.sleepTimerRemainingSec ?: return
+        val updated = (current + extraMinutes * 60).coerceAtMost(24 * 3600)
+        _uiState.update { state ->
+            state.copy(
+                sleepTimerRemainingSec = updated,
+                settings = state.settings.copy(sleepTimerMinutes = null),
+                snackbarMessage = "Added +$extraMinutes min to sleep timer"
+            )
+        }
+        if (sleepTimerJob?.isActive != true) {
+            startSleepCountdownLoop()
         }
     }
 

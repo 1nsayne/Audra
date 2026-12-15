@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Equalizer
@@ -116,6 +118,7 @@ fun NowPlayingScreen(
     onOpenAudioEngine: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenOutput: () -> Unit,
+    onOpenSleepTimer: () -> Unit = {},
     onOpenArtist: (String) -> Unit = {}
 ) {
     val track = uiState.currentTrack
@@ -243,7 +246,7 @@ fun NowPlayingScreen(
                 )
             }
 
-            // Top Bar: Collapse + Source Pill + Output Route Pill
+            // Top Bar: Collapse + Source Pill + Sleep Timer & Output Controls
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -259,31 +262,92 @@ fun NowPlayingScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
-
-                if (uiState.settings.showSourcePillInPlayer) {
-                    SourcePill(
-                        source = track.source,
-                        extraText = if (uiState.audioEngine.bitPerfectEnabled) "BIT-PERFECT" else null
-                    )
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .clickable(onClick = onOpenOutput)
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
                 ) {
-                    Icon(
-                        imageVector = if (uiState.audioEngine.bitPerfectEnabled) Icons.Rounded.Usb else Icons.Rounded.SpeakerGroup,
-                        contentDescription = "Output route",
-                        tint = if (uiState.audioEngine.bitPerfectEnabled) AudraAccentCyan else Color.White,
-                        modifier = Modifier.size(20.dp)
+                    if (uiState.settings.showSourcePillInPlayer) {
+                        SourcePill(
+                            source = track.source,
+                            extraText = if (uiState.audioEngine.bitPerfectEnabled) "BIT-PERFECT" else null
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Sleep Timer Button (expands into sleek live countdown pill when active)
+                    val timerActive = uiState.isSleepTimerActive
+                    val timerBadgeLabel = formatCompactSleepBadge(
+                        remainingSec = uiState.sleepTimerRemainingSec,
+                        endOfTrack = uiState.sleepTimerEndOfTrack
                     )
+                    if (timerActive && timerBadgeLabel != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .clickable(onClick = onOpenSleepTimer)
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = "Sleep timer active",
+                                tint = Color(0xFF0E0E11),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = timerBadgeLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = Color(0xFF0E0E11),
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable(onClick = onOpenSleepTimer)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = "Sleep timer",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    // Audio Output Button
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(onClick = onOpenOutput)
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.audioEngine.bitPerfectEnabled) Icons.Rounded.Usb else Icons.Rounded.SpeakerGroup,
+                            contentDescription = "Output route",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
@@ -604,15 +668,24 @@ private fun NowPlayingControlsSection(
                         Text(
                             text = track.title,
                             style = (if (layout.isCompactWidth || isTightVertical) {
-                                MaterialTheme.typography.titleLarge
-                            } else {
                                 MaterialTheme.typography.headlineSmall
-                            }).copy(fontWeight = FontWeight.Bold),
+                            } else {
+                                MaterialTheme.typography.headlineMedium
+                            }).copy(
+                                fontSize = if (layout.isCompactWidth || isTightVertical) 23.sp else 27.sp,
+                                lineHeight = if (layout.isCompactWidth || isTightVertical) 28.sp else 33.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.5).sp
+                            ),
                             color = Color.White,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 2500
+                            )
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         val hasAlbumSubtitle = track.album.isNotBlank() &&
                             !track.album.equals("YouTube Music", ignoreCase = true) &&
                             !track.album.equals("Radio Mix", ignoreCase = true)
@@ -647,10 +720,14 @@ private fun NowPlayingControlsSection(
                         }
                     }
 
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    val actionBtnSize = if (layout.isCompactWidth) 36.dp else 40.dp
+
                     if (track.source != AudioSource.LOCAL) {
                         val dlProg = uiState.downloadProgress[track.id]
                         if (dlProg != null) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp)) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(actionBtnSize)) {
                                 CircularProgressIndicator(
                                     progress = { dlProg },
                                     color = AudraAccentCyan,
@@ -661,7 +738,7 @@ private fun NowPlayingControlsSection(
                         } else {
                             IconButton(
                                 onClick = onToggleDownload,
-                                modifier = Modifier.size(if (layout.isCompactWidth) 38.dp else 44.dp)
+                                modifier = Modifier.size(actionBtnSize)
                             ) {
                                 Icon(
                                     imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
@@ -674,7 +751,7 @@ private fun NowPlayingControlsSection(
 
                     IconButton(
                         onClick = onAddToPlaylist,
-                        modifier = Modifier.size(if (layout.isCompactWidth) 38.dp else 44.dp)
+                        modifier = Modifier.size(actionBtnSize)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
@@ -685,7 +762,7 @@ private fun NowPlayingControlsSection(
 
                     IconButton(
                         onClick = onToggleFavorite,
-                        modifier = Modifier.size(if (layout.isCompactWidth) 38.dp else 44.dp)
+                        modifier = Modifier.size(actionBtnSize)
                     ) {
                         Icon(
                             imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -942,12 +1019,26 @@ private fun NowPlayingControlsSection(
             PlayerDockAction(
                 icon = Icons.Rounded.SpeakerGroup,
                 label = "Output",
-                active = uiState.settings.sleepTimerMinutes != null,
+                active = false,
                 accent = Color.White,
                 compact = layout.isCompactWidth,
                 onClick = onOpenOutput
             )
         }
+    }
+}
+
+private fun formatCompactSleepBadge(remainingSec: Int?, endOfTrack: Boolean): String? {
+    if (endOfTrack) return "End"
+    val sec = remainingSec ?: return null
+    val clamped = sec.coerceAtLeast(0)
+    val hours = clamped / 3600
+    val mins = (clamped % 3600) / 60
+    val remSec = clamped % 60
+    return if (hours > 0) {
+        String.format(java.util.Locale.US, "%dh %02dm", hours, mins)
+    } else {
+        String.format(java.util.Locale.US, "%d:%02d", mins, remSec)
     }
 }
 
