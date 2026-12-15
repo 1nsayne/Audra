@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.audra.music.data.model.MusicCollection
+import com.audra.music.data.model.NavBarStyle
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.ConnectionStatusBanner
 import com.audra.music.ui.components.FloatingMiniPlayer
@@ -626,6 +628,8 @@ fun AudraApp(
                         isResolvingStream = uiState.isResolvingStream,
                         progress = uiState.progress,
                         bitPerfectActive = uiState.audioEngine.bitPerfectEnabled,
+                        showQualityBadge = uiState.settings.showBitrateBadges,
+                        style = uiState.settings.miniPlayerStyle,
                         onExpand = { viewModel.setNowPlayingExpanded(true) },
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onNext = viewModel::skipNext,
@@ -637,6 +641,7 @@ fun AudraApp(
                 AudraGlassBottomNav(
                     activeTab = activeTab,
                     accentColor = animatedPrimary,
+                    navBarStyle = uiState.settings.navBarStyle,
                     onSelectTab = { tab ->
                         activeTab = tab
                         showSearch = false
@@ -780,6 +785,7 @@ fun AudraApp(
             TrackActionsAndPlaylistSheet(
                 track = liveTrack,
                 customPlaylists = uiState.customPlaylists,
+                showQualityBadge = uiState.settings.showBitrateBadges,
                 onDismiss = { actionSheetTrack = null },
                 onPlayNext = { viewModel.addToQueueNext(liveTrack) },
                 onAddToQueue = { viewModel.addToQueueEnd(liveTrack) },
@@ -905,38 +911,52 @@ fun AudraApp(
 private fun AudraGlassBottomNav(
     activeTab: AudraTab,
     accentColor: Color,
+    navBarStyle: NavBarStyle = NavBarStyle.FLOATING_GLASS,
     onSelectTab: (AudraTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val layout = LocalAudraLayout.current
+    val isDocked = navBarStyle == NavBarStyle.DOCKED_BAR
+    val isMinimal = navBarStyle == NavBarStyle.MINIMAL_ICONS
+    val outerShape = if (isDocked) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp) else RoundedCornerShape(32.dp)
+    val barHeight = when {
+        isMinimal -> if (layout.isShortHeight) 50.dp else 54.dp
+        isDocked -> if (layout.isShortHeight) 56.dp else 62.dp
+        else -> if (layout.isShortHeight) 58.dp else 64.dp
+    }
+
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (layout.isCompactWidth) 12.dp else 16.dp)
-            .height(if (layout.isShortHeight) 58.dp else 64.dp)
-            .shadow(20.dp, RoundedCornerShape(32.dp))
-            .clip(RoundedCornerShape(32.dp))
-            .background(Color(0xF212141E))
-            .border(0.85.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(32.dp))
+            .padding(horizontal = if (isDocked) 0.dp else if (layout.isCompactWidth) 12.dp else 16.dp)
+            .height(barHeight)
+            .then(if (isDocked) Modifier else Modifier.shadow(20.dp, outerShape))
+            .clip(outerShape)
+            .background(if (isDocked) Color(0xFA0E1016) else Color(0xF212141E))
+            .border(
+                width = if (isDocked) 0.6.dp else 0.85.dp,
+                color = Color.White.copy(alpha = if (isDocked) 0.10f else 0.13f),
+                shape = outerShape
+            )
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
         AudraTab.entries.forEach { tab ->
             val selected = tab == activeTab
             val interactionSource = remember { MutableInteractionSource() }
-            val activePillBg = Color.White.copy(alpha = 0.15f)
+            val activePillBg = if (isDocked) Color.Transparent else Color.White.copy(alpha = 0.15f)
             val activePillBorder = Color.White.copy(alpha = 0.18f)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .height(if (layout.isShortHeight) 48.dp else 54.dp)
+                    .height(barHeight - 10.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .background(if (selected) activePillBg else Color.Transparent)
                     .then(
-                        if (selected) {
+                        if (selected && !isDocked) {
                             Modifier.border(0.75.dp, activePillBorder, RoundedCornerShape(26.dp))
                         } else Modifier
                     )
@@ -950,17 +970,29 @@ private fun AudraGlassBottomNav(
                     imageVector = tab.icon,
                     contentDescription = tab.label,
                     tint = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(if (isMinimal) 24.dp else 22.dp)
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = tab.label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
-                    maxLines = 1
-                )
+                if (isMinimal) {
+                    if (selected) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(4.5.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

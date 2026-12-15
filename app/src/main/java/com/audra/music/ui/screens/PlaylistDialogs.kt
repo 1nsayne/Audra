@@ -180,6 +180,7 @@ fun DeletePlaylistConfirmDialog(
 fun TrackActionsAndPlaylistSheet(
     track: Track,
     customPlaylists: List<MusicCollection>,
+    showQualityBadge: Boolean = true,
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit = {},
@@ -234,7 +235,9 @@ fun TrackActionsAndPlaylistSheet(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        QualityBadge(format = track.format, compact = true)
+                        if (showQualityBadge) {
+                            QualityBadge(format = track.format, compact = true)
+                        }
                     }
                 }
             }

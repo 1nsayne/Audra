@@ -185,6 +185,7 @@ fun QueueBottomSheet(
                             listSize = 1,
                             isCurrent = true,
                             isPlaying = uiState.isPlaying,
+                            showQualityBadge = uiState.settings.showBitrateBadges,
                             isDragging = false,
                             dragOffsetY = 0f,
                             itemSpacingPx = itemSpacingPx,
@@ -239,6 +240,7 @@ fun QueueBottomSheet(
                             listSize = uiState.userQueue.size,
                             isCurrent = false,
                             isPlaying = false,
+                            showQualityBadge = uiState.settings.showBitrateBadges,
                             isDragging = isDragged,
                             dragOffsetY = if (isDragged) dragOffsetY else 0f,
                             itemSpacingPx = itemSpacingPx,
@@ -288,6 +290,7 @@ fun QueueBottomSheet(
                             listSize = uiState.contextQueue.size,
                             isCurrent = false,
                             isPlaying = false,
+                            showQualityBadge = uiState.settings.showBitrateBadges,
                             isDragging = isDragged,
                             dragOffsetY = if (isDragged) dragOffsetY else 0f,
                             itemSpacingPx = itemSpacingPx,
@@ -335,6 +338,7 @@ private fun QueueTrackCard(
     listSize: Int,
     isCurrent: Boolean,
     isPlaying: Boolean,
+    showQualityBadge: Boolean = true,
     isDragging: Boolean,
     dragOffsetY: Float,
     itemSpacingPx: Float,
@@ -468,7 +472,9 @@ private fun QueueTrackCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                QualityBadge(format = track.format, compact = true)
+                if (showQualityBadge) {
+                    QualityBadge(format = track.format, compact = true)
+                }
             }
         }
 

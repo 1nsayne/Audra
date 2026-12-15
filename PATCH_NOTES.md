@@ -6,6 +6,22 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.6 — *Studio Customization Suite*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Expanded **Settings → Appearance** into a full UI customization studio with **Retro Cassette** & **Pulse Ring** visualizers, **4 Vinyl Deck Finishes**, an **Animated Wavy Seek Bar**, **3 Bottom Nav & MiniPlayer styles**, **4 Now Playing backdrops**, and global show/hide control for the **`Hi-Fi · OPUS 160 KBPS`** badge.
+
+### New Features (`NEW`)
+- **Retro Cassette & Pulse Ring Visualizers:** Added a dual-reel smoked **Retro Cassette Deck** (whose tape spools wind from left to right as the song plays) and a **40-Bar Radial Pulse Ring** around circular album art—bringing Now Playing to 6 total visualizers.
+- **4 Vinyl Turntable Deck Finishes:** Switch your turntable hardware between **Studio Silver**, **Stealth Black**, **Walnut Wood**, and **Obsidian Gold** (with matching brushed-gold tonearm, platter rim & knobs).
+- **Animated Wavy Seek Bar & 4 Player Backdrops:** Switch between **Smooth**, **Animated Wavy**, and **Minimal** scrubbers, plus **Ambient Wash**, **Subtle Tint**, **Spotlight**, and **Pure Dark** Now Playing backdrops.
+- **Bottom Nav & MiniPlayer Styles:** Choose **Floating Pill**, **Docked Bar**, or **Minimal** icons-only bottom navigation, plus **Color Glass**, **Clean Dark**, or **Capsule Pill** MiniPlayer bars.
+
+### UI / UX Fixes (`UI / UX`)
+- **Global `Hi-Fi · OPUS 160 KBPS` Show/Hide Toggle:** Toggling **Show Hi-Fi · OPUS 160 KBPS Badge** in **Settings → Appearance** now hides or shows quality pills across Now Playing, MiniPlayer, Queue, Track Actions, Library, History, and Search—plus a new toggle for the top Source pill and a 1-tap **Reset Appearance to Defaults** action.
+
+---
+
 ## Patch 1.1.5 — *Vinyl Studio & Seamless Playback*
 **Date:** December 15, 2026
 

@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.audra.music.data.model.MiniPlayerStyle
 import com.audra.music.data.model.Track
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
@@ -58,6 +59,8 @@ fun FloatingMiniPlayer(
     isResolvingStream: Boolean,
     progress: Float,
     bitPerfectActive: Boolean,
+    showQualityBadge: Boolean = true,
+    style: MiniPlayerStyle = MiniPlayerStyle.COLORED_GLASS,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -70,7 +73,12 @@ fun FloatingMiniPlayer(
     val navBtnSize = if (compact) 32.dp else 36.dp
     val playBtnSize = if (compact) 36.dp else 38.dp
     val skipIconSize = if (compact) 21.dp else 23.dp
-    val showBadge = layout.screenWidthDp >= 375.dp
+    val showBadge = showQualityBadge && layout.screenWidthDp >= 375.dp
+    val shapeCorner = when (style) {
+        MiniPlayerStyle.COMPACT_PILL -> 32.dp
+        MiniPlayerStyle.DARK_MINIMAL -> 16.dp
+        MiniPlayerStyle.COLORED_GLASS -> 20.dp
+    }
 
     val tintPrimary by animateColorAsState(
         targetValue = track.artwork.primaryColor,
@@ -98,29 +106,35 @@ fun FloatingMiniPlayer(
             .graphicsLayer { translationX = animatedOffsetX * 0.45f }
             .shadow(
                 elevation = 20.dp,
-                shape = RoundedCornerShape(20.dp),
-                ambientColor = tintPrimary.copy(alpha = 0.4f),
-                spotColor = tintPrimary.copy(alpha = 0.45f)
+                shape = RoundedCornerShape(shapeCorner),
+                ambientColor = if (style == MiniPlayerStyle.DARK_MINIMAL) Color.Black else tintPrimary.copy(alpha = 0.4f),
+                spotColor = if (style == MiniPlayerStyle.DARK_MINIMAL) Color.Black else tintPrimary.copy(alpha = 0.45f)
             )
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(shapeCorner))
             .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        tintSecondary.copy(alpha = 0.85f),
-                        Color(0xFF151823).copy(alpha = 0.94f),
-                        tintPrimary.copy(alpha = 0.45f)
+                if (style == MiniPlayerStyle.DARK_MINIMAL) {
+                    Brush.horizontalGradient(
+                        colors = listOf(Color(0xF516171C), Color(0xF5121318))
                     )
-                )
+                } else {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            tintSecondary.copy(alpha = 0.85f),
+                            Color(0xFF151823).copy(alpha = 0.94f),
+                            tintPrimary.copy(alpha = 0.45f)
+                        )
+                    )
+                }
             )
             .border(
                 width = 0.85.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = if (style == MiniPlayerStyle.DARK_MINIMAL) 0.14f else 0.28f),
                         Color.White.copy(alpha = 0.08f)
                     )
                 ),
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(shapeCorner)
             )
             .pointerInput(track.id) {
                 detectDragGestures(
@@ -159,7 +173,7 @@ fun FloatingMiniPlayer(
                 AudraArtwork(
                     spec = track.artwork,
                     modifier = Modifier.size(artSize),
-                    cornerRadius = 11.dp
+                    cornerRadius = if (style == MiniPlayerStyle.COMPACT_PILL) 22.dp else 11.dp
                 )
 
                 Spacer(modifier = Modifier.width(if (compact) 9.dp else 11.dp))

@@ -41,10 +41,44 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
+            version = "1.1.6",
+            codename = "Studio Customization Suite",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Expanded Settings → Appearance into a full customization studio with Retro Cassette & Pulse Ring visualizers, 4 Vinyl Deck finishes, an animated Wavy Seek Bar, 3 Bottom Nav & MiniPlayer styles, 4 Now Playing backdrops, and global show/hide control for the Hi-Fi · OPUS 160 KBPS badge.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Retro Cassette Deck & Radial Pulse Ring Visualizers",
+                    details = "Added 2 new animated Now Playing styles: a smoked dual-reel Retro Cassette deck whose tape spools wind with song progress, and a 40-bar circular Pulse Ring equalizer aura around album art."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "4 Vinyl Turntable Deck Finishes",
+                    details = "Customize the Vinyl Turntable hardware deck between Studio Silver, Stealth Black, Vintage Walnut Woodgrain, and Obsidian Gold (with gold tonearm & knobs)."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Animated Wavy Seek Bar & Player Backdrops",
+                    details = "Switch between Smooth, Android 16–style Animated Wavy, and Ultra-Thin Minimal seek bars, plus 4 Now Playing backdrops (Ambient Wash, Subtle Tint, Spotlight Halo, Pure Dark)."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Custom Bottom Nav & MiniPlayer Bar Styles",
+                    details = "Choose between Floating Pill, Edge-to-Edge Docked Bar, or Minimal Icons-Only bottom navigation, plus Color Glass, Clean Dark, or Capsule Pill MiniPlayer styles."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Global Show/Hide for Hi-Fi · OPUS 160 KBPS & Source Pill",
+                    details = "Toggling 'Show Hi-Fi · OPUS 160 KBPS Badge' in Appearance now cleanly hides or shows audio quality pills everywhere (Now Playing, MiniPlayer, Queue, Track Actions, Library, History & Search), alongside a toggle for the top Source pill and a 1-tap Reset to Defaults button."
+                )
+            )
+        ),
+        PatchNoteRelease(
             version = "1.1.5",
             codename = "Vinyl Studio & Seamless Playback",
             date = "December 15, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Introducing the dedicated Appearance Hub with an animated Vinyl Turntable player & moving tonearm, instant ~240ms YouTube audio playback, silent 5-song offline queue caching, responsive layouts for every Android screen, and League-style Patch Notes.",
             changes = listOf(
                 PatchChangeItem(

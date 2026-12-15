@@ -76,13 +76,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.AudioSource
+import com.audra.music.data.model.NowPlayingBgStyle
 import com.audra.music.data.model.PlayerVisualStyle
+import com.audra.music.data.model.ProgressBarStyle
 import com.audra.music.data.model.RepeatMode
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.MinimalAudioScrubber
 import com.audra.music.ui.components.QualityBadge
+import com.audra.music.ui.components.RetroCassettePlayer
 import com.audra.music.ui.components.SourcePill
 import com.audra.music.ui.components.SpinningCdDiscPlayer
 import com.audra.music.ui.components.VinylTurntablePlayer
+import com.audra.music.ui.components.WaveformPulsePlayer
+import com.audra.music.ui.components.WavyAudioScrubber
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
@@ -126,7 +132,12 @@ fun NowPlayingScreen(
         label = "npBgSecondary"
     )
     val artworkScale by animateFloatAsState(
-        targetValue = if (uiState.isPlaying || uiState.settings.playerVisualStyle == PlayerVisualStyle.VINYL) 1.0f else 0.92f,
+        targetValue = if (
+            uiState.isPlaying ||
+            uiState.settings.playerVisualStyle == PlayerVisualStyle.VINYL ||
+            uiState.settings.playerVisualStyle == PlayerVisualStyle.CASSETTE ||
+            uiState.settings.playerVisualStyle == PlayerVisualStyle.WAVEFORM
+        ) 1.0f else 0.92f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
         label = "artScale"
     )
@@ -149,27 +160,48 @@ fun NowPlayingScreen(
                                 )
                             )
                         )
-                } else if (!uiState.settings.nowPlayingAmbientGlow) {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                themePalette.elevatedBg,
-                                themePalette.baseBg,
-                                themePalette.baseBg
-                            )
-                        )
-                    )
                 } else {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                bgSecondary.copy(alpha = 0.92f),
-                                bgPrimary.copy(alpha = 0.42f),
-                                themePalette.surfaceBg,
-                                themePalette.baseBg
+                    when (uiState.settings.nowPlayingBgStyle) {
+                        NowPlayingBgStyle.PURE_DARK -> Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    themePalette.elevatedBg,
+                                    themePalette.baseBg,
+                                    themePalette.baseBg
+                                )
                             )
                         )
-                    )
+                        NowPlayingBgStyle.SUBTLE_TINT -> Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    bgSecondary.copy(alpha = 0.42f),
+                                    themePalette.surfaceBg,
+                                    themePalette.baseBg
+                                )
+                            )
+                        )
+                        NowPlayingBgStyle.SPOTLIGHT -> Modifier
+                            .background(themePalette.baseBg)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        bgPrimary.copy(alpha = 0.46f),
+                                        bgSecondary.copy(alpha = 0.22f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                        NowPlayingBgStyle.AMBIENT_WASH -> Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    bgSecondary.copy(alpha = 0.92f),
+                                    bgPrimary.copy(alpha = 0.42f),
+                                    themePalette.surfaceBg,
+                                    themePalette.baseBg
+                                )
+                            )
+                        )
+                    }
                 }
             )
             .pointerInput(Unit) {
@@ -224,10 +256,12 @@ fun NowPlayingScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                SourcePill(
-                    source = track.source,
-                    extraText = if (uiState.audioEngine.bitPerfectEnabled) "BIT-PERFECT" else null
-                )
+                if (uiState.settings.showSourcePillInPlayer) {
+                    SourcePill(
+                        source = track.source,
+                        extraText = if (uiState.audioEngine.bitPerfectEnabled) "BIT-PERFECT" else null
+                    )
+                }
 
                 Spacer(modifier = Modifier.weight(1f))
 
@@ -416,6 +450,7 @@ private fun NowPlayingCenterStage(
                             isPlaying = uiState.isPlaying,
                             progress = uiState.progress,
                             tonearmMotionEnabled = uiState.settings.vinylTonearmMotion,
+                            deckFinish = uiState.settings.vinylDeckFinish,
                             modifier = swipeMod
                         )
                     }
@@ -424,6 +459,25 @@ private fun NowPlayingCenterStage(
                         SpinningCdDiscPlayer(
                             artwork = track.artwork,
                             isPlaying = uiState.isPlaying,
+                            modifier = swipeMod
+                        )
+                    }
+
+                    PlayerVisualStyle.CASSETTE -> {
+                        RetroCassettePlayer(
+                            artwork = track.artwork,
+                            isPlaying = uiState.isPlaying,
+                            progress = uiState.progress,
+                            accentColor = bgPrimary,
+                            modifier = swipeMod
+                        )
+                    }
+
+                    PlayerVisualStyle.WAVEFORM -> {
+                        WaveformPulsePlayer(
+                            artwork = track.artwork,
+                            isPlaying = uiState.isPlaying,
+                            accentColor = bgPrimary,
                             modifier = swipeMod
                         )
                     }
@@ -575,47 +629,72 @@ private fun NowPlayingControlsSection(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(if (isTightVertical) 6.dp else 10.dp))
+                // Interactive Quality Badge (Hi-Fi · OPUS 160 KBPS) — controlled by Appearance toggle!
+                if (uiState.settings.showBitrateBadges) {
+                    Spacer(modifier = Modifier.height(if (isTightVertical) 6.dp else 10.dp))
 
-                // Interactive Quality Badge -> opens Live Signal Pipeline & EQ
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    QualityBadge(
-                        format = track.format,
-                        compact = isTightVertical,
-                        onClick = onOpenAudioEngine
-                    )
-                    Text(
-                        text = uiState.audioEngine.activeOutputDevice.name.substringBefore(" "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.58f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable(onClick = onOpenOutput)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QualityBadge(
+                            format = track.format,
+                            compact = isTightVertical,
+                            onClick = onOpenAudioEngine
+                        )
+                        Text(
+                            text = uiState.audioEngine.activeOutputDevice.name.substringBefore(" "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.58f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(onClick = onOpenOutput)
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(if (isTightVertical) 6.dp else 14.dp))
         }
 
-        // Progress Scrubber
+        // Progress Scrubber (Smooth / Animated Wavy / Thin Minimal)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = (horizontalPadding - 2.dp).coerceAtLeast(12.dp))
         ) {
-            Slider(
-                value = uiState.progress,
-                onValueChange = onSeek,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.22f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+            when (uiState.settings.progressBarStyle) {
+                ProgressBarStyle.WAVY -> {
+                    WavyAudioScrubber(
+                        progress = uiState.progress,
+                        isPlaying = uiState.isPlaying,
+                        activeColor = Color.White,
+                        inactiveColor = Color.White.copy(alpha = 0.22f),
+                        onSeek = onSeek
+                    )
+                }
+
+                ProgressBarStyle.MINIMAL -> {
+                    MinimalAudioScrubber(
+                        progress = uiState.progress,
+                        activeColor = Color.White,
+                        inactiveColor = Color.White.copy(alpha = 0.22f),
+                        onSeek = onSeek
+                    )
+                }
+
+                ProgressBarStyle.SMOOTH -> {
+                    Slider(
+                        value = uiState.progress,
+                        onValueChange = onSeek,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
