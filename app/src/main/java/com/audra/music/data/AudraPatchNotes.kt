@@ -72,7 +72,7 @@ object AudraPatchNotes {
                     PatchChangeItem(
                         type = PatchChangeType.NEW,
                         title = "Connection status & About page",
-                        details = "Subtle status alerts let you know when your connection drops or slows down, plus a dedicated About page with Ko-fi and GCash QR support."
+                        details = "Subtle status alerts let you know when your connection drops or slows down, plus a dedicated About page with clickable Developer socials (Facebook, Instagram & GitHub), Ko-fi, and GCash QR support."
                     ),
 
                     // Improvements

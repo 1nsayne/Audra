@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,7 +65,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -107,6 +114,7 @@ fun AboutScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showDeveloperSocialsDialog by remember { mutableStateOf(false) }
     var showCoffeeDialog by remember { mutableStateOf(false) }
     var showGcashQrDialog by remember { mutableStateOf(false) }
 
@@ -149,6 +157,24 @@ fun AboutScreen(
         if (!launched) {
             copyText("support email", AudraAppInfo.SUPPORT_EMAIL)
         }
+    }
+
+    if (showDeveloperSocialsDialog) {
+        DeveloperSocialsDialog(
+            onDismiss = { showDeveloperSocialsDialog = false },
+            onOpenFacebook = {
+                showDeveloperSocialsDialog = false
+                openUrl(AudraAppInfo.FACEBOOK_URL)
+            },
+            onOpenInstagram = {
+                showDeveloperSocialsDialog = false
+                openUrl(AudraAppInfo.INSTAGRAM_URL)
+            },
+            onOpenGitHub = {
+                showDeveloperSocialsDialog = false
+                openUrl(AudraAppInfo.GITHUB_PROFILE_URL)
+            }
+        )
     }
 
     if (showCoffeeDialog) {
@@ -287,8 +313,8 @@ fun AboutScreen(
                 AboutActionRow(
                     icon = Icons.Rounded.PersonOutline,
                     title = AudraAppInfo.DEVELOPER_NAME,
-                    subtitle = "Creator & Lead Developer",
-                    onClick = { openUrl(AudraAppInfo.GITHUB_PROFILE_URL) }
+                    subtitle = "Creator & Lead Developer · Follow socials",
+                    onClick = { showDeveloperSocialsDialog = true }
                 )
             }
         }
@@ -465,6 +491,222 @@ private fun AboutActionRow(
             contentDescription = null,
             tint = AboutLabelGray,
             modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun DeveloperSocialsDialog(
+    onDismiss: () -> Unit,
+    onOpenFacebook: () -> Unit,
+    onOpenInstagram: () -> Unit,
+    onOpenGitHub: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF141417))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = AudraAppInfo.DEVELOPER_NAME,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp
+                    ),
+                    color = Color.White
+                )
+                Text(
+                    text = "Creator of Audra · Follow & connect",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AboutLabelGray
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF1C1C20))
+            ) {
+                DeveloperSocialRow(
+                    title = "Facebook",
+                    subtitle = AudraAppInfo.FACEBOOK_DISPLAY,
+                    onClick = onOpenFacebook,
+                    iconContent = {
+                        FacebookGlyph(modifier = Modifier.size(22.dp))
+                    }
+                )
+
+                HorizontalDivider(
+                    color = AboutDivider,
+                    thickness = 0.6.dp,
+                    modifier = Modifier.padding(start = 52.dp)
+                )
+
+                DeveloperSocialRow(
+                    title = "Instagram",
+                    subtitle = AudraAppInfo.INSTAGRAM_DISPLAY,
+                    onClick = onOpenInstagram,
+                    iconContent = {
+                        InstagramGlyph(modifier = Modifier.size(22.dp))
+                    }
+                )
+
+                HorizontalDivider(
+                    color = AboutDivider,
+                    thickness = 0.6.dp,
+                    modifier = Modifier.padding(start = 52.dp)
+                )
+
+                DeveloperSocialRow(
+                    title = "GitHub",
+                    subtitle = AudraAppInfo.GITHUB_PROFILE_DISPLAY,
+                    onClick = onOpenGitHub,
+                    iconContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.Code,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.90f),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                )
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF232328))
+                    .clickable(onClick = onDismiss)
+            ) {
+                Text(
+                    text = "Close",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperSocialRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    iconContent: @Composable () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(24.dp)
+        ) {
+            iconContent()
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(1.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                color = AboutLabelGray,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            contentDescription = null,
+            tint = AboutLabelGray,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun FacebookGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val r = size.minDimension / 2f
+        drawCircle(
+            color = Color(0xFF1877F2),
+            radius = r
+        )
+        val cx = size.width * 0.54f
+        val top = size.height * 0.24f
+        val bottom = size.height * 0.88f
+        val strokeW = size.minDimension * 0.14f
+        val path = Path().apply {
+            moveTo(cx, bottom)
+            lineTo(cx, size.height * 0.42f)
+            quadraticTo(cx, top, size.width * 0.69f, top)
+        }
+        drawPath(
+            path = path,
+            color = Color.White,
+            style = Stroke(width = strokeW, cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = Color.White,
+            start = Offset(size.width * 0.39f, size.height * 0.55f),
+            end = Offset(size.width * 0.67f, size.height * 0.55f),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun InstagramGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val inset = size.minDimension * 0.08f
+        val boxSize = size.minDimension - inset * 2f
+        val strokeW = size.minDimension * 0.095f
+        val corner = boxSize * 0.28f
+        drawRoundRect(
+            color = Color(0xFFE1306C),
+            topLeft = Offset(inset, inset),
+            size = Size(boxSize, boxSize),
+            cornerRadius = CornerRadius(corner, corner),
+            style = Stroke(width = strokeW)
+        )
+        drawCircle(
+            color = Color(0xFFE1306C),
+            radius = boxSize * 0.23f,
+            center = Offset(size.width / 2f, size.height / 2f),
+            style = Stroke(width = strokeW)
+        )
+        drawCircle(
+            color = Color(0xFFE1306C),
+            radius = boxSize * 0.065f,
+            center = Offset(inset + boxSize * 0.76f, inset + boxSize * 0.24f)
         )
     }
 }
