@@ -492,13 +492,23 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             val savedSession = playbackQueueStore.load()
             if (savedSession != null) {
                 val dlById = downloadManager.downloadedTracks.value.associateBy { it.id }
-                fun hydrateTrack(t: Track): Track {
+                fun hydrateTrack(t: Track, preserveSavedColors: Boolean = false): Track {
                     val base = dlById[t.id]?.let { mergeBestTrack(it, t) } ?: t
-                    return base.copy(isFavorite = base.id in currentFavoriteIds)
+                    val finalArtwork = if (preserveSavedColors && base.artwork.imageUri == t.artwork.imageUri) {
+                        base.artwork.copy(
+                            primaryColor = t.artwork.primaryColor,
+                            secondaryColor = t.artwork.secondaryColor,
+                            accentColor = t.artwork.accentColor
+                        )
+                    } else base.artwork
+                    return base.copy(
+                        artwork = finalArtwork,
+                        isFavorite = base.id in currentFavoriteIds
+                    )
                 }
-                val restoredCurrent = savedSession.currentTrack?.let(::hydrateTrack)
-                val restoredUserQueue = savedSession.userQueue.map(::hydrateTrack)
-                val restoredContextQueue = savedSession.contextQueue.map(::hydrateTrack)
+                val restoredCurrent = savedSession.currentTrack?.let { hydrateTrack(it, preserveSavedColors = true) }
+                val restoredUserQueue = savedSession.userQueue.map { hydrateTrack(it) }
+                val restoredContextQueue = savedSession.contextQueue.map { hydrateTrack(it) }
                 if (restoredCurrent != null) {
                     fullContextList = (listOf(restoredCurrent) + restoredContextQueue).distinctBy { it.id }
                 }
@@ -514,6 +524,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 AudraEngineBridge.updatePlaybackModes(savedSession.shuffleEnabled, savedSession.repeatMode)
+                if (restoredCurrent != null) {
+                    refreshDynamicPaletteForCurrentTrack()
+                }
                 if (restoredCurrent != null && restoredUserQueue.isEmpty() && restoredContextQueue.isEmpty() && !saved.localOnlyMode) {
                     populateSmartRadio(
                         seedTrack = restoredCurrent,
@@ -575,8 +588,19 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                                 source = if (t.id in downloadedIds) AudioSource.DOWNLOADED else AudioSource.YOUTUBE_MUSIC
                             )
                         },
-                        currentTrack = byId[state.currentTrack.id]?.copy(lyrics = state.currentTrack.lyrics)
-                            ?: state.currentTrack
+                        currentTrack = byId[state.currentTrack.id]?.let { dl ->
+                            val keepColors = dl.artwork.imageUri == state.currentTrack.artwork.imageUri
+                            dl.copy(
+                                lyrics = state.currentTrack.lyrics,
+                                artwork = if (keepColors) {
+                                    dl.artwork.copy(
+                                        primaryColor = state.currentTrack.artwork.primaryColor,
+                                        secondaryColor = state.currentTrack.artwork.secondaryColor,
+                                        accentColor = state.currentTrack.artwork.accentColor
+                                    )
+                                } else dl.artwork
+                            )
+                        } ?: state.currentTrack
                     )
                 }
                 rebuildMergedLibrary()
@@ -637,6 +661,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val seedTrack = justRestoredFromHistory
                 val curState = _uiState.value
+                if (seedTrack != null) {
+                    refreshDynamicPaletteForCurrentTrack()
+                }
                 if (seedTrack != null &&
                     curState.userQueue.isEmpty() &&
                     curState.contextQueue.isEmpty() &&
@@ -769,7 +796,18 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.update { state ->
             val currentStillExists = mergedById[state.currentTrack.id]?.let { fresh ->
-                mergeBestTrack(state.currentTrack, fresh)
+                val merged = mergeBestTrack(state.currentTrack, fresh)
+                val keepColors = merged.artwork.imageUri == state.currentTrack.artwork.imageUri
+                merged.copy(
+                    lyrics = state.currentTrack.lyrics.ifEmpty { merged.lyrics },
+                    artwork = if (keepColors) {
+                        merged.artwork.copy(
+                            primaryColor = state.currentTrack.artwork.primaryColor,
+                            secondaryColor = state.currentTrack.artwork.secondaryColor,
+                            accentColor = state.currentTrack.artwork.accentColor
+                        )
+                    } else merged.artwork
+                )
             }
             val orderedCollections = mergedCollections
                 .sortedByDescending { it.id in currentPinnedCollectionIds }
@@ -777,8 +815,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 tracks = mergedTracks,
                 collections = orderedCollections,
                 customPlaylists = customCollections,
-                currentTrack = currentStillExists?.copy(lyrics = state.currentTrack.lyrics.ifEmpty { currentStillExists.lyrics })
-                    ?: state.currentTrack
+                currentTrack = currentStillExists ?: state.currentTrack
             )
         }
 
@@ -2016,6 +2053,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     val postState = _uiState.value
+                    if (postState.hasActiveTrack) {
+                        refreshDynamicPaletteForCurrentTrack()
+                    }
                     if (postState.hasActiveTrack &&
                         postState.userQueue.isEmpty() &&
                         postState.contextQueue.isEmpty() &&
@@ -2441,16 +2481,29 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val artUri = track.artwork.imageUri ?: return
         viewModelScope.launch {
             val extracted = paletteExtractor.extract(artUri) ?: return@launch
+            var updatedActive = false
             _uiState.update { state ->
                 if (state.currentTrack.id != track.id) state
-                else state.copy(
-                    currentTrack = state.currentTrack.copy(
-                        artwork = state.currentTrack.artwork.copy(
-                            primaryColor = extracted.primary,
-                            secondaryColor = extracted.secondary,
-                            accentColor = extracted.accent
+                else {
+                    updatedActive = true
+                    state.copy(
+                        currentTrack = state.currentTrack.copy(
+                            artwork = state.currentTrack.artwork.copy(
+                                primaryColor = extracted.primary,
+                                secondaryColor = extracted.secondary,
+                                accentColor = extracted.accent
+                            )
                         )
                     )
+                }
+            }
+            if (updatedActive) {
+                persistPlaybackQueue()
+                historyStore.updateTrackArtworkColors(
+                    trackId = track.id,
+                    primary = extracted.primary,
+                    secondary = extracted.secondary,
+                    accent = extracted.accent
                 )
             }
         }
@@ -2661,7 +2714,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     if (cur.currentTrack.id == enriched.id) {
                         cur.copy(
                             isResolvingStream = false,
-                            currentTrack = enriched.copy(lyrics = cur.currentTrack.lyrics)
+                            currentTrack = enriched.preservingLiveMetadataFrom(cur.currentTrack)
                         )
                     } else cur.copy(isResolvingStream = false)
                 }
@@ -2739,9 +2792,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             if (cur.currentTrack.id == enriched.id) {
                                 cur.copy(
                                     isResolvingStream = false,
-                                    currentTrack = enriched.copy(lyrics = cur.currentTrack.lyrics)
+                                    currentTrack = enriched.preservingLiveMetadataFrom(cur.currentTrack)
                                 )
                             } else cur.copy(isResolvingStream = false)
+                        }
+                        if (exactArtworkUri != resolvedTrack.artwork.imageUri) {
+                            refreshDynamicPaletteForCurrentTrack()
                         }
                         mc.setMediaItem(enriched.toMediaItem(preCached.fileUri))
                         mc.prepare()
@@ -2780,8 +2836,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 _uiState.update { cur ->
                     if (cur.currentTrack.id == enriched.id) {
-                        cur.copy(currentTrack = enriched.copy(lyrics = cur.currentTrack.lyrics))
+                        cur.copy(currentTrack = enriched.preservingLiveMetadataFrom(cur.currentTrack))
                     } else cur
+                }
+                if (exactArtworkUri != resolvedTrack.artwork.imageUri) {
+                    refreshDynamicPaletteForCurrentTrack()
                 }
 
                 mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE) {
@@ -2805,6 +2864,20 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Search any song in Search/Explore or grant Local Music access to play!"
             )
         }
+    }
+
+    private fun Track.preservingLiveMetadataFrom(current: Track): Track {
+        val keepColors = artwork.imageUri == current.artwork.imageUri
+        return copy(
+            lyrics = current.lyrics.ifEmpty { lyrics },
+            artwork = if (keepColors) {
+                artwork.copy(
+                    primaryColor = current.artwork.primaryColor,
+                    secondaryColor = current.artwork.secondaryColor,
+                    accentColor = current.artwork.accentColor
+                )
+            } else artwork
+        )
     }
 
     /**

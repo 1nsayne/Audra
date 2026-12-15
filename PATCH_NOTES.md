@@ -12,6 +12,7 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 > **Patch Highlights:** Fixed losing your Up Next queue and Next button when closing and reopening Audra while playing, added **Shuffle** and **Repeat** buttons directly to the Android media notification & lockscreen, and added clean **Shuffle on** / **Repeat** text labels inside Now Playing.
 
 ### Bugfixes (`BUGFIX`)
+- **Persistent Dynamic Player & MiniPlayer Colors:** Saved extracted album-art colors to the playback session & listening history and preserved them across startup syncs so the translucent MiniPlayer glass and Now Playing tint stay matched to the song's album art immediately after closing and reopening Audra.
 - **Preserved Queue & Next Skip After Closing App:** Saved the active track, Up Next queue, Shuffle, and Repeat state on device so reopening Audra restores your exact queue and Next/Previous controls immediately — plus automatic Song Radio recovery if you tap Play or Next on a song without a queue.
 
 ### New Features (`NEW`)

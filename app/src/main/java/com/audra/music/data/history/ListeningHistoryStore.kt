@@ -100,6 +100,34 @@ class ListeningHistoryStore(context: Context) {
         }
     }
 
+    suspend fun updateTrackArtworkColors(
+        trackId: String,
+        primary: Color,
+        secondary: Color,
+        accent: Color
+    ) = withContext(Dispatchers.IO) {
+        val current = _entries.value
+        val idx = current.indexOfFirst { it.track.id == trackId }
+        if (idx < 0) return@withContext
+        val existingArt = current[idx].track.artwork
+        if (existingArt.primaryColor == primary &&
+            existingArt.secondaryColor == secondary &&
+            existingArt.accentColor == accent
+        ) return@withContext
+        val updated = current.toMutableList()
+        updated[idx] = current[idx].copy(
+            track = current[idx].track.copy(
+                artwork = existingArt.copy(
+                    primaryColor = primary,
+                    secondaryColor = secondary,
+                    accentColor = accent
+                )
+            )
+        )
+        _entries.value = updated
+        persist(updated)
+    }
+
     suspend fun removeTrack(trackId: String) = withContext(Dispatchers.IO) {
         val updated = _entries.value.filterNot { it.track.id == trackId }
         _entries.value = updated
