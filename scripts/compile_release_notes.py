@@ -44,6 +44,7 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 CURATED_SCREENSHOTS: List[Tuple[str, str]] = [
     ("whats_new", "What's New"),
     ("home", "Home & Quick Picks"),
+    ("homev1", "Home & Quick Picks"),
     ("now_playing_vinyl", "Now Playing · Vinyl Turntable"),
     ("vinyl", "Vinyl Turntable Player"),
     ("now_playing_cassette", "Now Playing · Retro Cassette"),

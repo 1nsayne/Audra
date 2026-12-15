@@ -28,7 +28,7 @@
 <table align="center">
   <tr>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/home.png" alt="Audra Home Screen" width="235" />
+      <img src="./docs/screenshots/homev1.png" alt="Audra Home Screen" width="235" />
       <br /><sub><b>Hybrid Home &amp; MiniPlayer</b></sub>
     </td>
     <td align="center" valign="top">
