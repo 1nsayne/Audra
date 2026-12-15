@@ -21,6 +21,12 @@ data class PersistedAudraState(
     val dynamicArtworkTheme: Boolean = true,
     val showBitrateBadges: Boolean = true,
     val playerVisualStyle: String = "CLASSIC",
+    val vinylDeckFinish: String = "SILVER_STUDIO",
+    val navBarStyle: String = "FLOATING_GLASS",
+    val miniPlayerStyle: String = "COLORED_GLASS",
+    val progressBarStyle: String = "SMOOTH",
+    val nowPlayingBgStyle: String = "AMBIENT_WASH",
+    val showSourcePillInPlayer: Boolean = true,
     val appThemeSurface: String = "AMOLED",
     val appAccentStyle: String = "DYNAMIC",
     val artworkCornerStyle: String = "ROUNDED",
@@ -71,6 +77,12 @@ class AudraPreferences(private val context: Context) {
         val DYNAMIC_THEME = booleanPreferencesKey("dynamic_theme")
         val SHOW_BADGES = booleanPreferencesKey("show_badges")
         val PLAYER_VISUAL_STYLE = stringPreferencesKey("player_visual_style")
+        val VINYL_DECK_FINISH = stringPreferencesKey("vinyl_deck_finish")
+        val NAV_BAR_STYLE = stringPreferencesKey("nav_bar_style")
+        val MINI_PLAYER_STYLE = stringPreferencesKey("mini_player_style")
+        val PROGRESS_BAR_STYLE = stringPreferencesKey("progress_bar_style")
+        val NOW_PLAYING_BG_STYLE = stringPreferencesKey("now_playing_bg_style")
+        val SHOW_SOURCE_PILL = booleanPreferencesKey("show_source_pill")
         val APP_THEME_SURFACE = stringPreferencesKey("app_theme_surface")
         val APP_ACCENT_STYLE = stringPreferencesKey("app_accent_style")
         val ARTWORK_CORNER_STYLE = stringPreferencesKey("artwork_corner_style")
@@ -127,6 +139,13 @@ class AudraPreferences(private val context: Context) {
             dynamicArtworkTheme = prefs[Keys.DYNAMIC_THEME] ?: true,
             showBitrateBadges = prefs[Keys.SHOW_BADGES] ?: true,
             playerVisualStyle = prefs[Keys.PLAYER_VISUAL_STYLE] ?: "CLASSIC",
+            vinylDeckFinish = prefs[Keys.VINYL_DECK_FINISH] ?: "SILVER_STUDIO",
+            navBarStyle = prefs[Keys.NAV_BAR_STYLE] ?: "FLOATING_GLASS",
+            miniPlayerStyle = prefs[Keys.MINI_PLAYER_STYLE] ?: "COLORED_GLASS",
+            progressBarStyle = prefs[Keys.PROGRESS_BAR_STYLE] ?: "SMOOTH",
+            nowPlayingBgStyle = prefs[Keys.NOW_PLAYING_BG_STYLE]
+                ?: if (prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] == false) "PURE_DARK" else "AMBIENT_WASH",
+            showSourcePillInPlayer = prefs[Keys.SHOW_SOURCE_PILL] ?: true,
             appThemeSurface = prefs[Keys.APP_THEME_SURFACE] ?: if (prefs[Keys.AMOLED_BLACK] == false) "OBSIDIAN" else "AMOLED",
             appAccentStyle = prefs[Keys.APP_ACCENT_STYLE] ?: if (prefs[Keys.DYNAMIC_THEME] == false) "ROSE" else "DYNAMIC",
             artworkCornerStyle = prefs[Keys.ARTWORK_CORNER_STYLE] ?: "ROUNDED",
@@ -198,6 +217,12 @@ class AudraPreferences(private val context: Context) {
         dynamicTheme: Boolean,
         showBadges: Boolean,
         playerVisualStyle: String,
+        vinylDeckFinish: String,
+        navBarStyle: String,
+        miniPlayerStyle: String,
+        progressBarStyle: String,
+        nowPlayingBgStyle: String,
+        showSourcePillInPlayer: Boolean,
         appThemeSurface: String,
         appAccentStyle: String,
         artworkCornerStyle: String,
@@ -210,6 +235,12 @@ class AudraPreferences(private val context: Context) {
             it[Keys.DYNAMIC_THEME] = dynamicTheme
             it[Keys.SHOW_BADGES] = showBadges
             it[Keys.PLAYER_VISUAL_STYLE] = playerVisualStyle
+            it[Keys.VINYL_DECK_FINISH] = vinylDeckFinish
+            it[Keys.NAV_BAR_STYLE] = navBarStyle
+            it[Keys.MINI_PLAYER_STYLE] = miniPlayerStyle
+            it[Keys.PROGRESS_BAR_STYLE] = progressBarStyle
+            it[Keys.NOW_PLAYING_BG_STYLE] = nowPlayingBgStyle
+            it[Keys.SHOW_SOURCE_PILL] = showSourcePillInPlayer
             it[Keys.APP_THEME_SURFACE] = appThemeSurface
             it[Keys.APP_ACCENT_STYLE] = appAccentStyle
             it[Keys.ARTWORK_CORNER_STYLE] = artworkCornerStyle

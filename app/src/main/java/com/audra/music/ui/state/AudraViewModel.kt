@@ -44,10 +44,14 @@ import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
 import com.audra.music.data.model.ListenTogetherState
+import com.audra.music.data.model.MiniPlayerStyle
 import com.audra.music.data.model.MoodCategoryShelf
 import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
+import com.audra.music.data.model.NavBarStyle
+import com.audra.music.data.model.NowPlayingBgStyle
 import com.audra.music.data.model.PlayerVisualStyle
+import com.audra.music.data.model.ProgressBarStyle
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.RepeatMode
 import com.audra.music.data.model.SearchArtistResult
@@ -56,6 +60,7 @@ import com.audra.music.data.model.SearchResultsBundle
 import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.SpotifyAccountInfo
 import com.audra.music.data.model.Track
+import com.audra.music.data.model.VinylDeckFinish
 import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.network.NetworkConnectionState
 import com.audra.music.data.network.NetworkStatus
@@ -401,6 +406,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         dynamicArtworkTheme = saved.dynamicArtworkTheme,
                         showBitrateBadges = saved.showBitrateBadges,
                         playerVisualStyle = runCatching { PlayerVisualStyle.valueOf(saved.playerVisualStyle) }.getOrDefault(PlayerVisualStyle.CLASSIC),
+                        vinylDeckFinish = runCatching { VinylDeckFinish.valueOf(saved.vinylDeckFinish) }.getOrDefault(VinylDeckFinish.SILVER_STUDIO),
+                        navBarStyle = runCatching { NavBarStyle.valueOf(saved.navBarStyle) }.getOrDefault(NavBarStyle.FLOATING_GLASS),
+                        miniPlayerStyle = runCatching { MiniPlayerStyle.valueOf(saved.miniPlayerStyle) }.getOrDefault(MiniPlayerStyle.COLORED_GLASS),
+                        progressBarStyle = runCatching { ProgressBarStyle.valueOf(saved.progressBarStyle) }.getOrDefault(ProgressBarStyle.SMOOTH),
+                        nowPlayingBgStyle = runCatching { NowPlayingBgStyle.valueOf(saved.nowPlayingBgStyle) }.getOrDefault(NowPlayingBgStyle.AMBIENT_WASH),
+                        showSourcePillInPlayer = saved.showSourcePillInPlayer,
                         appThemeSurface = runCatching { AppThemeSurface.valueOf(saved.appThemeSurface) }.getOrDefault(AppThemeSurface.AMOLED),
                         appAccentStyle = runCatching { AppAccentStyle.valueOf(saved.appAccentStyle) }.getOrDefault(AppAccentStyle.DYNAMIC),
                         artworkCornerStyle = runCatching { ArtworkCornerStyle.valueOf(saved.artworkCornerStyle) }.getOrDefault(ArtworkCornerStyle.ROUNDED),
@@ -3203,6 +3214,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 dynamicTheme = s.dynamicArtworkTheme,
                 showBadges = s.showBitrateBadges,
                 playerVisualStyle = s.playerVisualStyle.name,
+                vinylDeckFinish = s.vinylDeckFinish.name,
+                navBarStyle = s.navBarStyle.name,
+                miniPlayerStyle = s.miniPlayerStyle.name,
+                progressBarStyle = s.progressBarStyle.name,
+                nowPlayingBgStyle = s.nowPlayingBgStyle.name,
+                showSourcePillInPlayer = s.showSourcePillInPlayer,
                 appThemeSurface = s.appThemeSurface.name,
                 appAccentStyle = s.appAccentStyle.name,
                 artworkCornerStyle = s.artworkCornerStyle.name,

@@ -237,7 +237,76 @@ enum class PlayerVisualStyle(val label: String, val subtitle: String) {
     CLASSIC("Classic Card", "Rounded album artwork"),
     VINYL("Vinyl Turntable", "Spinning vinyl & moving tonearm"),
     CD_DISC("CD / SACD Disc", "Spinning holographic disc"),
+    CASSETTE("Retro Cassette", "Spinning dual-reel tape deck"),
+    WAVEFORM("Pulse Ring", "Circular art & live audio aura"),
     POSTER("Full-Bleed", "Sharp editorial framing")
+}
+
+enum class VinylDeckFinish(
+    val label: String,
+    val topColor: Color,
+    val midColor: Color,
+    val fasciaTop: Color,
+    val fasciaBottom: Color,
+    val metalAccent: Color
+) {
+    SILVER_STUDIO(
+        label = "Studio Silver",
+        topColor = Color(0xFF2B2E36),
+        midColor = Color(0xFF1F2229),
+        fasciaTop = Color(0xFF3A3E48),
+        fasciaBottom = Color(0xFF2D3038),
+        metalAccent = Color(0xFFD5D9E2)
+    ),
+    MATTE_BLACK(
+        label = "Stealth Black",
+        topColor = Color(0xFF16171C),
+        midColor = Color(0xFF0E0F13),
+        fasciaTop = Color(0xFF1E2027),
+        fasciaBottom = Color(0xFF15171D),
+        metalAccent = Color(0xFF9CA3AF)
+    ),
+    WALNUT_WOOD(
+        label = "Walnut Wood",
+        topColor = Color(0xFF4A2E1B),
+        midColor = Color(0xFF362012),
+        fasciaTop = Color(0xFF5A3923),
+        fasciaBottom = Color(0xFF432918),
+        metalAccent = Color(0xFFE2C9A0)
+    ),
+    GOLD_EDITION(
+        label = "Obsidian Gold",
+        topColor = Color(0xFF1A1815),
+        midColor = Color(0xFF11100E),
+        fasciaTop = Color(0xFF26211B),
+        fasciaBottom = Color(0xFF1B1712),
+        metalAccent = Color(0xFFE8C168)
+    )
+}
+
+enum class NavBarStyle(val label: String, val subtitle: String) {
+    FLOATING_GLASS("Floating Pill", "Rounded glass dock"),
+    DOCKED_BAR("Docked Bar", "Edge-to-edge classic bar"),
+    MINIMAL_ICONS("Minimal", "Icons-only sleek pill")
+}
+
+enum class MiniPlayerStyle(val label: String, val subtitle: String) {
+    COLORED_GLASS("Color Glass", "Album-tinted gradient"),
+    DARK_MINIMAL("Clean Dark", "Matte obsidian bar"),
+    COMPACT_PILL("Capsule Pill", "Rounded floating pill")
+}
+
+enum class ProgressBarStyle(val label: String) {
+    SMOOTH("Smooth"),
+    WAVY("Wavy"),
+    MINIMAL("Minimal")
+}
+
+enum class NowPlayingBgStyle(val label: String) {
+    AMBIENT_WASH("Ambient Wash"),
+    SUBTLE_TINT("Subtle Tint"),
+    SPOTLIGHT("Spotlight"),
+    PURE_DARK("Pure Dark")
 }
 
 enum class AppThemeSurface(
@@ -276,6 +345,12 @@ data class SettingsState(
     val liquidGlassEnabled: Boolean = true,
     val showBitrateBadges: Boolean = true,
     val playerVisualStyle: PlayerVisualStyle = PlayerVisualStyle.CLASSIC,
+    val vinylDeckFinish: VinylDeckFinish = VinylDeckFinish.SILVER_STUDIO,
+    val navBarStyle: NavBarStyle = NavBarStyle.FLOATING_GLASS,
+    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.COLORED_GLASS,
+    val progressBarStyle: ProgressBarStyle = ProgressBarStyle.SMOOTH,
+    val nowPlayingBgStyle: NowPlayingBgStyle = NowPlayingBgStyle.AMBIENT_WASH,
+    val showSourcePillInPlayer: Boolean = true,
     val appThemeSurface: AppThemeSurface = AppThemeSurface.AMOLED,
     val appAccentStyle: AppAccentStyle = AppAccentStyle.DYNAMIC,
     val artworkCornerStyle: ArtworkCornerStyle = ArtworkCornerStyle.ROUNDED,
