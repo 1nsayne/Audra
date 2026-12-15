@@ -268,7 +268,11 @@ fun AppearanceScreen(
                             SpinningCdDiscPlayer(
                                 artwork = previewArtwork,
                                 isPlaying = previewPlaying,
-                                modifier = Modifier.size(182.dp)
+                                trackTitle = previewTitle,
+                                trackArtist = previewArtist,
+                                progress = previewProgress,
+                                tonearmMotionEnabled = settings.vinylTonearmMotion,
+                                modifier = Modifier.size(width = 258.dp, height = 190.dp)
                             )
                         }
 

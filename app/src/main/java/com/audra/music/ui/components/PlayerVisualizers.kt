@@ -37,8 +37,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.ArtworkSpec
@@ -502,61 +504,421 @@ fun VinylTurntablePlayer(
 }
 
 /**
- * Spinning Holographic CD / SACD Disc Visualizer.
+ * Translucent Frosted Glass Disc & Album Sleeve Visualizer (CD / SACD Disc):
+ * Square album jacket on the left, semi-transparent grooved frosted disc sliding halfway out
+ * over the right side of the cover (letting the artwork softly shine through), matte-black
+ * spinning center label with curved track & artist typography, and a minimal black-and-gold
+ * straight tonearm that drops onto the grooves on Play and tracks song progress.
  */
 @Composable
 fun SpinningCdDiscPlayer(
     artwork: ArtworkSpec,
     isPlaying: Boolean,
+    trackTitle: String = "",
+    trackArtist: String = "",
+    progress: Float = 0.35f,
+    tonearmMotionEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val spinDeg = rememberInertiaSpinAngle(isPlaying = isPlaying, targetDegPerSec = 52f)
+    val spinDeg = rememberInertiaSpinAngle(isPlaying = isPlaying, targetDegPerSec = 42f)
 
-    Box(
+    val targetArmAngle = when {
+        !tonearmMotionEnabled -> 15.5f
+        !isPlaying -> 0f
+        else -> 11f + (progress.coerceIn(0f, 1f) * 11f)
+    }
+    val armAngle by animateFloatAsState(
+        targetValue = targetArmAngle,
+        animationSpec = spring(
+            dampingRatio = 0.74f,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "cdGoldTonearmAngle"
+    )
+
+    val labelRingText = remember(trackTitle, trackArtist) {
+        val cleanTitle = trackTitle.trim().ifBlank { "AUDRA" }.take(22).uppercase()
+        val cleanArtist = trackArtist.trim().ifBlank { "AUDRA AUDIO" }.take(20).uppercase()
+        "$cleanTitle   ✦   $cleanArtist"
+    }
+    val labelTextPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(235, 245, 245, 247)
+            typeface = android.graphics.Typeface.create(
+                android.graphics.Typeface.SANS_SERIF,
+                android.graphics.Typeface.BOLD
+            )
+            letterSpacing = 0.22f
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    val labelTextPath = remember { android.graphics.Path() }
+
+    BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .shadow(28.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.72f))
-            .clip(CircleShape)
-            .background(Color(0xFF14161D))
-            .border(1.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
     ) {
-        AudraArtwork(
-            spec = artwork,
-            shape = CircleShape,
-            showGlassRim = false,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { rotationZ = spinDeg }
-        )
+        val aspect = 1.36f
+        val stageH = minOf(maxHeight, maxWidth / aspect)
+        val stageW = stageH * aspect
+        val sleeveSize = stageH * 0.82f
+        val sleeveLeft = stageW * 0.02f
+        val sleeveTop = stageH * 0.12f
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2f
-            val center = Offset(size.width / 2f, size.height / 2f)
+        Box(
+            modifier = Modifier.size(width = stageW, height = stageH)
+        ) {
+            // Layer 1: Square printed album sleeve on the left
+            Box(
+                modifier = Modifier
+                    .offset(x = sleeveLeft, y = sleeveTop)
+                    .size(sleeveSize)
+                    .shadow(
+                        elevation = 22.dp,
+                        shape = RoundedCornerShape(7.dp),
+                        spotColor = Color.Black.copy(alpha = 0.72f),
+                        ambientColor = Color.Black.copy(alpha = 0.55f)
+                    )
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color(0xFF17181C))
+            ) {
+                AudraArtwork(
+                    spec = artwork,
+                    cornerRadius = 7.dp,
+                    showGlassRim = false,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Subtle printed sleeve edge sheen
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(
+                            width = 0.75.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.24f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.28f)
+                                )
+                            ),
+                            shape = RoundedCornerShape(7.dp)
+                        )
+                )
+            }
 
-            drawCircle(
-                brush = Brush.sweepGradient(
-                    0.00f to Color.Transparent,
-                    0.10f to Color(0x28A7F3D0),
-                    0.16f to Color(0x32FFFFFF),
-                    0.22f to Color(0x2493C5FD),
-                    0.30f to Color.Transparent,
-                    0.55f to Color.Transparent,
-                    0.64f to Color(0x26F9A8D4),
-                    0.70f to Color(0x32FFFFFF),
-                    0.76f to Color(0x24FDE68A),
-                    0.84f to Color.Transparent,
-                    1.00f to Color.Transparent,
-                    center = center
-                ),
-                radius = r,
-                center = center
-            )
+            // Layer 2 & 3: Translucent frosted grooved disc + spinning black label + brushed-gold tonearm
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val sleevePx = h * 0.82f
+                val sleeveLeftPx = w * 0.02f
+                val sleeveTopPx = h * 0.12f
 
-            drawCircle(color = Color(0xCC181A22), radius = r * 0.30f, center = center)
-            drawCircle(color = Color.White.copy(alpha = 0.38f), radius = r * 0.30f, center = center, style = Stroke(width = 1.6f))
-            drawCircle(color = Color.White.copy(alpha = 0.22f), radius = r * 0.22f, center = center, style = Stroke(width = 1.2f))
-            drawCircle(color = Color(0xFF090A0E), radius = r * 0.135f, center = center)
-            drawCircle(color = Color.White.copy(alpha = 0.28f), radius = r * 0.135f, center = center, style = Stroke(width = 1.4f))
+                val discR = sleevePx * 0.475f
+                val cx = sleeveLeftPx + sleevePx * 0.89f
+                val cy = sleeveTopPx + sleevePx * 0.50f
+                val discCenter = Offset(cx, cy)
+
+                // Soft realistic drop shadow cast by the disc onto the album cover & background
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to Color.Black.copy(alpha = 0.36f),
+                        0.82f to Color.Black.copy(alpha = 0.24f),
+                        0.95f to Color.Black.copy(alpha = 0.08f),
+                        1.0f to Color.Transparent,
+                        center = Offset(cx + discR * 0.04f, cy + discR * 0.06f),
+                        radius = discR * 1.07f
+                    ),
+                    radius = discR * 1.07f,
+                    center = Offset(cx + discR * 0.04f, cy + discR * 0.06f)
+                )
+
+                // Translucent frosted clear glass / polycarbonate body (cover art visibly shows through!)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.00f to Color(0x66D8DCE4),
+                        0.50f to Color(0x78DCE1E8),
+                        0.82f to Color(0x88C8CED8),
+                        0.94f to Color(0x9AE4E8EF),
+                        1.00f to Color(0xB8F2F4F8),
+                        center = discCenter,
+                        radius = discR
+                    ),
+                    radius = discR,
+                    center = discCenter
+                )
+
+                // Diagonal pearlescent light refraction cones across the clear frosted disc
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        0.00f to Color.White.copy(alpha = 0.05f),
+                        0.12f to Color.White.copy(alpha = 0.34f),
+                        0.22f to Color.White.copy(alpha = 0.06f),
+                        0.38f to Color.Black.copy(alpha = 0.12f),
+                        0.52f to Color.White.copy(alpha = 0.04f),
+                        0.64f to Color.White.copy(alpha = 0.30f),
+                        0.76f to Color.White.copy(alpha = 0.05f),
+                        0.90f to Color.Black.copy(alpha = 0.10f),
+                        1.00f to Color.White.copy(alpha = 0.05f),
+                        center = discCenter
+                    ),
+                    radius = discR * 0.99f,
+                    center = discCenter
+                )
+
+                // Spinning fine concentric grooves & lead-in / track-band highlights
+                rotate(degrees = spinDeg, pivot = discCenter) {
+                    val grooveStart = discR * 0.535f
+                    val grooveEnd = discR * 0.962f
+                    val grooveCount = 34
+                    for (i in 0..grooveCount) {
+                        val frac = i / grooveCount.toFloat()
+                        val r = grooveStart + frac * (grooveEnd - grooveStart)
+                        val isBandGap = i == 9 || i == 21 || i == grooveCount - 1
+                        drawCircle(
+                            color = when {
+                                isBandGap -> Color.White.copy(alpha = 0.24f)
+                                i % 2 == 0 -> Color.Black.copy(alpha = 0.13f)
+                                else -> Color.White.copy(alpha = 0.14f)
+                            },
+                            radius = r,
+                            center = discCenter,
+                            style = Stroke(width = if (isBandGap) 1.5f else 0.95f)
+                        )
+                    }
+
+                    // Subtle rotating specular glint along the frosted edge so spin is perceptible
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            0.0f to Color.Transparent,
+                            0.08f to Color.White.copy(alpha = 0.28f),
+                            0.16f to Color.Transparent,
+                            0.50f to Color.Transparent,
+                            0.58f to Color.White.copy(alpha = 0.24f),
+                            0.66f to Color.Transparent,
+                            1.0f to Color.Transparent,
+                            center = discCenter
+                        ),
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(cx - discR * 0.76f, cy - discR * 0.76f),
+                        size = Size(discR * 1.52f, discR * 1.52f),
+                        style = Stroke(width = discR * 0.40f)
+                    )
+                }
+
+                // Crisp outer glass bevel highlight & inner edge definition
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.62f),
+                    radius = discR * 0.992f,
+                    center = discCenter,
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.16f),
+                    radius = discR * 0.968f,
+                    center = discCenter,
+                    style = Stroke(width = 0.9.dp.toPx())
+                )
+
+                // Matte black center record label
+                val labelR = discR * 0.495f
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.30f),
+                    radius = labelR * 1.035f,
+                    center = discCenter
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to Color(0xFF202228),
+                        0.68f to Color(0xFF141519),
+                        1.0f to Color(0xFF0C0D10),
+                        center = Offset(cx - labelR * 0.16f, cy - labelR * 0.16f),
+                        radius = labelR * 1.2f
+                    ),
+                    radius = labelR,
+                    center = discCenter
+                )
+
+                // Delicate white outer & subtle inner pressing rings on the black label
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.68f),
+                    radius = labelR * 0.955f,
+                    center = discCenter,
+                    style = Stroke(width = 1.1.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.10f),
+                    radius = labelR * 0.44f,
+                    center = discCenter,
+                    style = Stroke(width = 0.9.dp.toPx())
+                )
+
+                // Spinning curved track title & artist typography inside the matte-black label
+                rotate(degrees = spinDeg, pivot = discCenter) {
+                    val textR = labelR * 0.70f
+                    val baseSize = (labelR * 0.215f).coerceIn(9.dp.toPx(), 16.dp.toPx())
+                    labelTextPaint.textSize = baseSize
+                    val maxArcLen = (2.0 * PI * textR * 0.84).toFloat()
+                    val measured = labelTextPaint.measureText(labelRingText).coerceAtLeast(1f)
+                    if (measured > maxArcLen) {
+                        labelTextPaint.textSize = (baseSize * (maxArcLen / measured)).coerceAtLeast(7.dp.toPx())
+                    }
+
+                    labelTextPath.reset()
+                    labelTextPath.addCircle(cx, cy, textR, android.graphics.Path.Direction.CW)
+                    val verticalOffset = labelTextPaint.textSize * 0.34f
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawTextOnPath(
+                            labelRingText,
+                            labelTextPath,
+                            0f,
+                            verticalOffset,
+                            labelTextPaint
+                        )
+                    }
+                }
+
+                // Crisp center spindle hole & silver bevel collar
+                drawCircle(
+                    color = Color(0xFF2B2D34),
+                    radius = labelR * 0.145f,
+                    center = discCenter
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFEAECEF), Color(0xFF9EA4B0)),
+                        center = Offset(cx - labelR * 0.02f, cy - labelR * 0.02f),
+                        radius = labelR * 0.11f
+                    ),
+                    radius = labelR * 0.095f,
+                    center = discCenter
+                )
+                drawCircle(
+                    color = Color(0xFF0E0F12),
+                    radius = labelR * 0.042f,
+                    center = discCenter
+                )
+
+                // Layer 3: Minimal Matte-Black & Brushed Warm-Gold Straight Tonearm (top-right)
+                val pivot = Offset(cx + discR * 0.96f, h * 0.175f)
+                val armLen = discR * 1.32f
+                val pivotBaseR = discR * 0.155f
+                val goldLight = Color(0xFFF3D27E)
+                val goldMid = Color(0xFFD6A33E)
+                val goldDark = Color(0xFF966B1F)
+
+                // Soft shadow beneath circular black tonearm base
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.42f),
+                    radius = pivotBaseR * 1.12f,
+                    center = Offset(pivot.x + 2.dp.toPx(), pivot.y + 4.dp.toPx())
+                )
+                // Matte black circular pivot housing
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF2B2D33), Color(0xFF101114)),
+                        center = Offset(pivot.x - pivotBaseR * 0.25f, pivot.y - pivotBaseR * 0.25f),
+                        radius = pivotBaseR * 1.2f
+                    ),
+                    radius = pivotBaseR,
+                    center = pivot
+                )
+
+                rotate(degrees = armAngle, pivot = pivot) {
+                    val armEnd = Offset(pivot.x, pivot.y + armLen)
+                    val tailEnd = Offset(pivot.x, pivot.y - discR * 0.30f)
+
+                    // Soft drop shadow cast by gold tonearm & black cartridge onto the frosted disc
+                    drawLine(
+                        color = Color.Black.copy(alpha = 0.30f),
+                        start = Offset(pivot.x - 3.dp.toPx(), pivot.y + 5.dp.toPx()),
+                        end = Offset(armEnd.x - 4.dp.toPx(), armEnd.y + 6.dp.toPx()),
+                        strokeWidth = discR * 0.068f,
+                        cap = StrokeCap.Round
+                    )
+
+                    // Short matte-black counterweight stub behind pivot
+                    drawLine(
+                        color = Color(0xFF17181C),
+                        start = tailEnd,
+                        end = pivot,
+                        strokeWidth = discR * 0.088f,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.14f),
+                        start = Offset(tailEnd.x - 1.dp.toPx(), tailEnd.y + 2.dp.toPx()),
+                        end = Offset(pivot.x - 1.dp.toPx(), pivot.y),
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+
+                    // Brushed warm-gold straight tonearm wand
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(goldDark, goldLight, goldMid),
+                            startX = pivot.x - discR * 0.04f,
+                            endX = pivot.x + discR * 0.04f
+                        ),
+                        start = pivot,
+                        end = armEnd,
+                        strokeWidth = discR * 0.058f,
+                        cap = StrokeCap.Round
+                    )
+
+                    // Brushed gold pivot gimbal cap on top of black base
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(goldLight, goldMid, goldDark),
+                            center = Offset(pivot.x - pivotBaseR * 0.15f, pivot.y - pivotBaseR * 0.15f),
+                            radius = pivotBaseR * 0.55f
+                        ),
+                        radius = pivotBaseR * 0.44f,
+                        center = pivot
+                    )
+
+                    // Compact matte-black rectangular cartridge headshell + gold stylus pin
+                    rotate(degrees = 6f, pivot = armEnd) {
+                        val hsW = discR * 0.105f
+                        val hsH = discR * 0.195f
+                        // Cartridge shadow
+                        drawRoundRect(
+                            color = Color.Black.copy(alpha = 0.38f),
+                            topLeft = Offset(armEnd.x - hsW / 2f - 2.dp.toPx(), armEnd.y - hsH * 0.25f + 4.dp.toPx()),
+                            size = Size(hsW, hsH),
+                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        )
+                        // Matte-black cartridge body
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF282A30), Color(0xFF101114)),
+                                startX = armEnd.x - hsW / 2f,
+                                endX = armEnd.x + hsW / 2f
+                            ),
+                            topLeft = Offset(armEnd.x - hsW / 2f, armEnd.y - hsH * 0.25f),
+                            size = Size(hsW, hsH),
+                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        )
+                        // Gold mounting collar at top of headshell
+                        drawRoundRect(
+                            color = goldMid,
+                            topLeft = Offset(armEnd.x - hsW * 0.34f, armEnd.y - hsH * 0.28f),
+                            size = Size(hsW * 0.68f, hsH * 0.18f),
+                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        )
+                        // Tiny gold stylus needle tip protruding from cartridge front
+                        drawLine(
+                            color = goldLight,
+                            start = Offset(armEnd.x, armEnd.y + hsH * 0.72f),
+                            end = Offset(armEnd.x, armEnd.y + hsH * 0.90f),
+                            strokeWidth = discR * 0.022f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
         }
     }
 }

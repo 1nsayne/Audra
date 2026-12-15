@@ -135,6 +135,7 @@ fun NowPlayingScreen(
         targetValue = if (
             uiState.isPlaying ||
             uiState.settings.playerVisualStyle == PlayerVisualStyle.VINYL ||
+            uiState.settings.playerVisualStyle == PlayerVisualStyle.CD_DISC ||
             uiState.settings.playerVisualStyle == PlayerVisualStyle.CASSETTE ||
             uiState.settings.playerVisualStyle == PlayerVisualStyle.WAVEFORM
         ) 1.0f else 0.92f,
@@ -455,10 +456,35 @@ private fun NowPlayingCenterStage(
                     }
 
                     PlayerVisualStyle.CD_DISC -> {
+                        val wideW = maxWidth.coerceAtMost(420.dp)
+                        val wideH = (wideW / 1.36f).coerceIn(136.dp, maxHeight)
+                        val cdMod = Modifier
+                            .size(width = wideW, height = wideH)
+                            .pointerInput(track.id) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { artDragX = 0f },
+                                    onHorizontalDrag = { _, dragAmount -> artDragX += dragAmount },
+                                    onDragEnd = {
+                                        if (artDragX < -90f) onNext()
+                                        else if (artDragX > 90f) onPrevious()
+                                        artDragX = 0f
+                                    },
+                                    onDragCancel = { artDragX = 0f }
+                                )
+                            }
+                            .graphicsLayer {
+                                scaleX = artworkScale
+                                scaleY = artworkScale
+                                translationX = artOffsetX * 0.55f
+                            }
                         SpinningCdDiscPlayer(
                             artwork = track.artwork,
                             isPlaying = uiState.isPlaying,
-                            modifier = swipeMod
+                            trackTitle = track.title,
+                            trackArtist = track.artist,
+                            progress = uiState.progress,
+                            tonearmMotionEnabled = uiState.settings.vinylTonearmMotion,
+                            modifier = cdMod
                         )
                     }
 

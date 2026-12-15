@@ -236,7 +236,7 @@ data class ListenTogetherState(
 enum class PlayerVisualStyle(val label: String, val subtitle: String) {
     CLASSIC("Classic Card", "Rounded album artwork"),
     VINYL("Vinyl Turntable", "Spinning vinyl & moving tonearm"),
-    CD_DISC("CD / SACD Disc", "Spinning holographic disc"),
+    CD_DISC("CD / SACD Disc", "Album sleeve, clear disc & gold tonearm"),
     CASSETTE("Retro Cassette", "Spinning dual-reel tape deck"),
     WAVEFORM("Pulse Ring", "Circular art & live audio aura"),
     POSTER("Full-Bleed", "Sharp editorial framing")

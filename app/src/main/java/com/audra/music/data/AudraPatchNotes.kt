@@ -41,10 +41,24 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
+            version = "1.1.12",
+            codename = "Clear Glass Disc & Sleeve Visualizer",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Redesigned the CD / SACD Disc player into a printed album sleeve with an overlapping translucent frosted disc, spinning curved track & artist label typography, and an animated black-and-gold tonearm.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Album Sleeve & Translucent Disc Visualizer",
+                    details = "Updated CD / SACD Disc in Now Playing & Appearance Studio to render a square album jacket, semi-transparent grooved glass disc letting the cover shine through, curved song/artist typography spinning on a matte-black center label, and a progress-tracking gold straight tonearm."
+                )
+            )
+        ),
+        PatchNoteRelease(
             version = "1.1.11",
             codename = "Accurate Song Covers & Cleaner Player Bar",
             date = "December 15, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Fixed songs displaying mismatched album covers across imported playlists, charts, history, and local downloads, and made the Now Playing DSP / EQ icon match the neutral bottom bar.",
             changes = listOf(
                 PatchChangeItem(

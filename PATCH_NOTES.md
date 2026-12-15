@@ -6,6 +6,16 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.12 — *Clear Glass Disc & Sleeve Visualizer*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Redesigned the **CD / SACD Disc** Now Playing visualizer with a square album sleeve, translucent frosted grooved disc, spinning matte-black center label with curved track & artist typography, and an animated black-and-gold straight tonearm.
+
+### UI / UX Fixes (`UI / UX`)
+- **Clear Disc & Album Sleeve Player (`CD / SACD Disc`):** Replaced the circular holographic disc with a wide album-sleeve + semi-transparent frosted grooved disc composition (letting the album cover show through the glass edge), dynamic curved song & artist lettering spinning on the matte-black center label, and a brushed-gold straight tonearm that drops onto the grooves on Play and tracks song progress.
+
+---
+
 ## Patch 1.1.11 — *Accurate Song Covers & Cleaner Player Bar*
 **Date:** December 15, 2026
 
