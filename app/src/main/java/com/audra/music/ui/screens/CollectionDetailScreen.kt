@@ -472,7 +472,7 @@ fun CollectionDetailScreen(
                     Text(
                         text = "${liveCollection.type.name.lowercase().replaceFirstChar { it.uppercase() }} · ${liveCollection.year} · ${baseTracks.size} $trackWord · $totalMin min",
                         style = MaterialTheme.typography.bodySmall,
-                        color = palette.textTertiary,
+                        color = AudraTextTertiary,
                         textAlign = TextAlign.Center
                     )
 
@@ -549,7 +549,7 @@ fun CollectionDetailScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
-                                tint = palette.textTertiary,
+                                tint = AudraTextTertiary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -558,7 +558,7 @@ fun CollectionDetailScreen(
                                     Text(
                                         text = "Search this playlist",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = palette.textTertiary
+                                        color = AudraTextTertiary
                                     )
                                 }
                                 BasicTextField(
@@ -574,7 +574,7 @@ fun CollectionDetailScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Clear",
-                                    tint = palette.textTertiary,
+                                    tint = AudraTextTertiary,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .clickable { searchQuery = "" }
@@ -857,7 +857,7 @@ private fun PlaylistTrackRow(
         Text(
             text = formatDuration(track.durationSec),
             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = palette.textTertiary
+            color = AudraTextTertiary
         )
 
         // 3-Dot Track Menu

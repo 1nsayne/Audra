@@ -53,6 +53,7 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.state.AudraUiState
+import com.audra.music.ui.theme.AudraTextTertiary
 import com.audra.music.ui.theme.LocalAudraPalette
 
 private val SpBg: Color
@@ -178,7 +179,7 @@ fun SpotifySettingsScreen(
                                 Text(
                                     text = "https://open.spotify.com/playlist/...",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.textTertiary,
+                                    color = AudraTextTertiary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -257,7 +258,7 @@ fun SpotifySettingsScreen(
                                 text = "Import Playlist",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = when {
-                                    !canImport -> palette.textTertiary
+                                    !canImport -> AudraTextTertiary
                                     palette.isLight -> Color.White
                                     else -> Color.Black
                                 }
