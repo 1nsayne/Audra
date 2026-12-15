@@ -1,5 +1,6 @@
 package com.audra.music.ui.components
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -40,13 +42,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.VinylDeckFinish
+import com.audra.music.player.AudraEngineBridge
+import com.audra.music.player.AudraSpectrumAudioProcessor
+import com.audra.music.ui.theme.LocalAudraPalette
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 /**
@@ -1099,94 +1106,333 @@ fun RetroCassettePlayer(
 }
 
 /**
- * Circular Album Art + Live 40-Bar Radial Audiophile Spectrum Pulse Ring.
+ * Real-Time Audio-Reactive Visualizer synced directly to the playing song's PCM/FFT audio stream:
+ * - 64 symmetrical precision frequency bars (32 logarithmic FFT bands mirrored left & right:
+ *   sub-bass & kick anchored cleanly at bottom, vocals across mids, hi-hats shimmering at top)
+ * - Gravity-driven pro-audio peak-hold dots floating above each frequency bar
+ * - Fluid continuous inner audio contour ribbon + reactive kick shockwave ring
+ * - Subtle beat-reactive scale pulse on the circular album cover
+ * - Adapts seamlessly to Light, Dark, and AMOLED themes with zero extra permissions.
  */
 @Composable
 fun WaveformPulsePlayer(
     artwork: ArtworkSpec,
     isPlaying: Boolean,
     accentColor: Color,
+    allowPreviewDemo: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    var phase by remember { mutableFloatStateOf(0f) }
-    val energy by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.15f,
-        animationSpec = tween(380),
-        label = "pulseEnergy"
-    )
+    val bandCount = AudraSpectrumAudioProcessor.BAND_COUNT
+    val isLight = LocalAudraPalette.current.isLight
 
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
+    // Preallocated buffers for zero-GC 60fps audio-reactive ballistics
+    val rawBands = remember { FloatArray(bandCount) }
+    val displayBands = remember { FloatArray(bandCount) }
+    val peakHolds = remember { FloatArray(bandCount) }
+    val peakHoldTimers = remember { FloatArray(bandCount) }
+
+    var frameTick by remember { mutableIntStateOf(0) }
+    var bassEnvelope by remember { mutableFloatStateOf(0f) }
+    var highEnvelope by remember { mutableFloatStateOf(0f) }
+    var kickScale by remember { mutableFloatStateOf(0f) }
+    var rippleProgress by remember { mutableFloatStateOf(1f) }
+    var rippleAlpha by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isPlaying, allowPreviewDemo) {
         var lastNs = 0L
+        var demoTime = 0f
+
         while (true) {
+            var keepRunning = isPlaying
             withFrameNanos { ns ->
-                if (lastNs != 0L) {
-                    val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    phase = (phase + dt * 4.4f) % (2f * PI.toFloat() * 12f)
-                }
+                val dt = if (lastNs == 0L) 0.016f else ((ns - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = ns
+
+                var targetBass = 0f
+                var targetHigh = 0f
+                var targetPunch = 0f
+
+                if (isPlaying) {
+                    val nowMs = SystemClock.elapsedRealtime()
+                    val live = AudraEngineBridge.readSpectrumAt(nowMs, rawBands)
+                    if (live.hasLiveAudio) {
+                        targetBass = live.bass
+                        targetHigh = live.high
+                        targetPunch = live.beatPunch
+                    } else if (allowPreviewDemo) {
+                        // Gentle realistic preview groove ONLY inside Appearance preview when paused
+                        demoTime += dt
+                        val beatPhase = (demoTime * 2.05f) % 1f
+                        val kickEnv = exp(-beatPhase * 7.5f)
+                        val snarePhase = ((demoTime * 2.05f) + 0.5f) % 1f
+                        val snareEnv = exp(-snarePhase * 11f) * 0.72f
+                        for (b in 0 until bandCount) {
+                            val norm = b / (bandCount - 1).toFloat()
+                            val bassPart = (1f - norm * 2.2f).coerceIn(0f, 1f) * kickEnv * 0.92f
+                            val midPart = (1f - kotlin.math.abs(norm - 0.42f) * 2.6f).coerceIn(0f, 1f) *
+                                (0.28f + 0.36f * sin(demoTime * 5.2f + b * 0.45f) * 0.5f + snareEnv * 0.55f)
+                            val highPart = ((norm - 0.55f) * 2.2f).coerceIn(0f, 1f) *
+                                (0.18f + 0.32f * kotlin.math.abs(sin(demoTime * 8.4f - b * 0.7f)))
+                            rawBands[b] = (bassPart + midPart + highPart).coerceIn(0f, 1f)
+                        }
+                        targetBass = kickEnv * 0.85f
+                        targetHigh = 0.35f + snareEnv * 0.35f
+                        targetPunch = kickEnv * 0.88f
+                    } else {
+                        rawBands.fill(0f)
+                    }
+                } else {
+                    rawBands.fill(0f)
+                }
+
+                // Fast snappy attack + silky musical decay for every frequency band
+                val attackRate = (1f - exp(-dt * 28f)).coerceIn(0.05f, 1f)
+                val decayRate = (1f - exp(-dt * 9.5f)).coerceIn(0.02f, 1f)
+                var maxActiveEnergy = 0f
+
+                for (b in 0 until bandCount) {
+                    val target = rawBands[b]
+                    val current = displayBands[b]
+                    val next = if (target > current) {
+                        current + (target - current) * attackRate
+                    } else {
+                        current + (target - current) * decayRate
+                    }
+                    displayBands[b] = if (next < 0.002f) 0f else next
+                    if (displayBands[b] > maxActiveEnergy) maxActiveEnergy = displayBands[b]
+
+                    // Pro-audio peak-hold gravity caps
+                    if (displayBands[b] >= peakHolds[b]) {
+                        peakHolds[b] = displayBands[b]
+                        peakHoldTimers[b] = 0.20f
+                    } else {
+                        if (peakHoldTimers[b] > 0f) {
+                            peakHoldTimers[b] -= dt
+                        } else {
+                            peakHolds[b] = (peakHolds[b] - dt * 0.62f).coerceAtLeast(displayBands[b])
+                        }
+                    }
+                    if (peakHolds[b] > maxActiveEnergy) maxActiveEnergy = peakHolds[b]
+                }
+
+                // Bass aura, cover punch & transient shockwave ring
+                val envRate = (1f - exp(-dt * 14f)).coerceIn(0.04f, 1f)
+                bassEnvelope += (targetBass - bassEnvelope) * envRate
+                highEnvelope += (targetHigh - highEnvelope) * envRate
+
+                val punchRate = if (targetPunch > kickScale) {
+                    (1f - exp(-dt * 34f)).coerceIn(0.08f, 1f)
+                } else {
+                    (1f - exp(-dt * 11f)).coerceIn(0.03f, 1f)
+                }
+                kickScale += (targetPunch - kickScale) * punchRate
+                if (kickScale < 0.002f) kickScale = 0f
+
+                if (isPlaying && targetPunch > 0.52f && rippleAlpha < 0.18f) {
+                    rippleProgress = 0f
+                    rippleAlpha = (0.34f + targetPunch * 0.28f).coerceAtMost(0.62f)
+                }
+                if (rippleAlpha > 0.004f) {
+                    rippleProgress = (rippleProgress + dt * 1.65f).coerceAtMost(1f)
+                    rippleAlpha = ((1f - rippleProgress) * (1f - rippleProgress) * 0.55f).coerceAtLeast(0f)
+                } else {
+                    rippleAlpha = 0f
+                }
+
+                if (!isPlaying && maxActiveEnergy <= 0.003f && kickScale <= 0.003f && rippleAlpha <= 0.004f) {
+                    keepRunning = false
+                } else if (!isPlaying) {
+                    keepRunning = true
+                }
+
+                frameTick++
             }
+            if (!keepRunning) break
         }
     }
+
+    // Harmonized reactive colors adapted for both Dark/AMOLED and Light themes
+    val bassTone = if (isLight) {
+        lerp(artwork.primaryColor, Color(0xFF141418), 0.35f)
+    } else {
+        lerp(artwork.primaryColor, accentColor, 0.25f)
+    }
+    val midTone = if (isLight) {
+        lerp(accentColor, Color(0xFF1F1F26), 0.28f)
+    } else {
+        lerp(accentColor, artwork.accentColor, 0.55f)
+    }
+    val tipTone = if (isLight) Color(0xFF141418) else Color.White
 
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
     ) {
-        val artSize = minOf(maxWidth, maxHeight) * 0.66f
+        val stageMin = minOf(maxWidth, maxHeight)
+        val artSize = stageMin * 0.575f
 
         Canvas(modifier = Modifier.fillMaxSize()) {
+            // Read frameTick so Compose invalidates cleanly at 60fps
+            @Suppress("UNUSED_VARIABLE")
+            val tick = frameTick
+
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val baseR = size.minDimension * 0.355f
-            val maxBarLen = size.minDimension * 0.125f
+            val minDim = size.minDimension
+            val coverR = minDim * 0.2875f
+            val barBaseR = minDim * 0.315f
+            val maxBarLen = minDim * 0.162f
+            val stubLen = (minDim * 0.011f).coerceIn(2f, 5f)
+            val barStroke = (minDim * 0.0105f).coerceIn(2.6f, 5.2f)
+            val peakDotR = (barStroke * 0.44f).coerceIn(1.4f, 2.5f)
 
-            // Soft ambient halo glow
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = 0.28f * energy),
-                        Color.Transparent
+            // 1. Soft Bass-Reactive Ambient Halo
+            val haloAlpha = (if (isLight) 0.14f else 0.30f) * (0.28f + bassEnvelope * 0.72f)
+            val haloR = minDim * (0.43f + kickScale * 0.07f)
+            if (haloAlpha > 0.01f) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            bassTone.copy(alpha = haloAlpha),
+                            midTone.copy(alpha = haloAlpha * 0.35f),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx, cy),
+                        radius = haloR
                     ),
+                    radius = haloR,
+                    center = Offset(cx, cy)
+                )
+            }
+
+            // 2. Crisp Beat Shockwave Ring on real kick transients
+            if (rippleAlpha > 0.008f) {
+                val waveR = coverR + (minDim * 0.20f) * rippleProgress
+                drawCircle(
+                    color = midTone.copy(alpha = rippleAlpha * (if (isLight) 0.7f else 1f)),
+                    radius = waveR,
                     center = Offset(cx, cy),
-                    radius = size.minDimension * 0.50f
-                ),
-                radius = size.minDimension * 0.50f,
-                center = Offset(cx, cy)
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+            }
+
+            // 3. Subtle precision baseline guide track around the circular cover
+            drawCircle(
+                color = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f),
+                radius = barBaseR - 1.5.dp.toPx(),
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx())
             )
 
-            // 40 radial spectrum bars pulsing smoothly around the cover
-            val bars = 40
-            for (i in 0 until bars) {
-                val angleRad = (i * (360.0 / bars)) * PI / 180.0
-                val wave1 = sin(phase * 1.4f + i * 0.48f)
-                val wave2 = cos(phase * 2.1f - i * 0.85f)
-                val wave3 = sin(phase * 0.9f + i * 0.22f)
-                val norm = ((wave1 * 0.45f + wave2 * 0.35f + wave3 * 0.20f) + 1f) * 0.5f
-                val barLen = (size.minDimension * 0.016f) + maxBarLen * norm * energy
+            // 4. First pass: build & draw fluid liquid-audio contour ribbon behind the bars
+            val totalBars = bandCount * 2
+            val contourPath = Path()
+            val halfStepRad = PI / bandCount
 
-                val sx = cx + (baseR * cos(angleRad)).toFloat()
-                val sy = cy + (baseR * sin(angleRad)).toFloat()
-                val ex = cx + ((baseR + barLen) * cos(angleRad)).toFloat()
-                val ey = cy + ((baseR + barLen) * sin(angleRad)).toFloat()
+            for (slot in 0 until totalBars) {
+                val isRightHalf = slot < bandCount
+                val bandIdx = if (isRightHalf) slot else (totalBars - 1 - slot)
+                val vCenter = displayBands[bandIdx]
+                val vPrev = displayBands[(bandIdx - 1).coerceAtLeast(0)]
+                val vNext = displayBands[(bandIdx + 1).coerceAtMost(bandCount - 1)]
+                val smoothVal = (vCenter * 0.72f + (vPrev + vNext) * 0.14f).coerceIn(0f, 1f)
+                val angleRad = if (isRightHalf) {
+                    (PI * 0.5) - (bandIdx + 0.5) * halfStepRad
+                } else {
+                    (PI * 0.5) + (bandIdx + 0.5) * halfStepRad
+                }
+                val ribbonR = barBaseR + (stubLen + maxBarLen * smoothVal) * 0.58f
+                val rx = cx + ribbonR * cos(angleRad).toFloat()
+                val ry = cy + ribbonR * sin(angleRad).toFloat()
+                if (slot == 0) contourPath.moveTo(rx, ry) else contourPath.lineTo(rx, ry)
+            }
+            contourPath.close()
+            drawPath(
+                path = contourPath,
+                color = midTone.copy(alpha = (if (isLight) 0.07f else 0.11f) + bassEnvelope * 0.09f)
+            )
+            drawPath(
+                path = contourPath,
+                color = midTone.copy(alpha = (if (isLight) 0.18f else 0.26f) + highEnvelope * 0.22f),
+                style = Stroke(width = 1.dp.toPx())
+            )
+
+            // 5. Second pass: 64 crisp symmetrical spectrum bars + gravity peak-hold dots on top
+            for (slot in 0 until totalBars) {
+                val isRightHalf = slot < bandCount
+                val bandIdx = if (isRightHalf) slot else (totalBars - 1 - slot)
+                val normBand = bandIdx / (bandCount - 1).toFloat()
+
+                val vCenter = displayBands[bandIdx]
+                val vPrev = displayBands[(bandIdx - 1).coerceAtLeast(0)]
+                val vNext = displayBands[(bandIdx + 1).coerceAtMost(bandCount - 1)]
+                val smoothVal = (vCenter * 0.72f + (vPrev + vNext) * 0.14f).coerceIn(0f, 1f)
+                val peakVal = peakHolds[bandIdx].coerceIn(0f, 1f)
+
+                val angleRad = if (isRightHalf) {
+                    (PI * 0.5) - (bandIdx + 0.5) * halfStepRad
+                } else {
+                    (PI * 0.5) + (bandIdx + 0.5) * halfStepRad
+                }
+                val cosA = cos(angleRad).toFloat()
+                val sinA = sin(angleRad).toFloat()
+
+                val barLen = stubLen + maxBarLen * smoothVal
+
+                // Dynamic color gradient across frequency spectrum (bass -> vocals -> bright highs)
+                val baseBarColor = lerp(bassTone, midTone, normBand)
+                val barColor = lerp(baseBarColor, tipTone, (smoothVal * 0.42f + normBand * 0.18f).coerceIn(0f, 0.72f))
+                val barAlpha = (if (isLight) 0.44f else 0.36f) + smoothVal * (if (isLight) 0.56f else 0.64f)
+
+                val sx = cx + barBaseR * cosA
+                val sy = cy + barBaseR * sinA
+                val ex = cx + (barBaseR + barLen) * cosA
+                val ey = cy + (barBaseR + barLen) * sinA
 
                 drawLine(
-                    color = accentColor.copy(alpha = 0.35f + 0.65f * norm * energy),
+                    color = barColor.copy(alpha = barAlpha),
                     start = Offset(sx, sy),
                     end = Offset(ex, ey),
-                    strokeWidth = (size.minDimension * 0.016f).coerceIn(3f, 8f),
+                    strokeWidth = barStroke,
                     cap = StrokeCap.Round
                 )
+
+                // Floating pro-audio peak-hold dot above active bands
+                if (peakVal > 0.08f) {
+                    val peakR = barBaseR + stubLen + maxBarLen * peakVal + 4.dp.toPx()
+                    val px = cx + peakR * cosA
+                    val py = cy + peakR * sinA
+                    drawCircle(
+                        color = tipTone.copy(alpha = (0.38f + peakVal * 0.58f).coerceIn(0f, 0.96f)),
+                        radius = peakDotR,
+                        center = Offset(px, py)
+                    )
+                }
             }
         }
 
+        // Beat-Reactive Circular Album Cover Centerpiece
+        val reactiveScale = 1f + kickScale * 0.052f
+        val rimColor = if (isLight) {
+            Color.Black.copy(alpha = 0.10f + bassEnvelope * 0.14f)
+        } else {
+            Color.White.copy(alpha = 0.22f + bassEnvelope * 0.36f)
+        }
         AudraArtwork(
             spec = artwork,
             shape = CircleShape,
             modifier = Modifier
                 .size(artSize)
-                .shadow(24.dp, CircleShape, spotColor = accentColor.copy(alpha = 0.55f))
-                .border(2.dp, accentColor.copy(alpha = 0.45f), CircleShape)
+                .graphicsLayer {
+                    scaleX = reactiveScale
+                    scaleY = reactiveScale
+                }
+                .shadow(
+                    elevation = if (isLight) 16.dp else 26.dp,
+                    shape = CircleShape,
+                    spotColor = if (isLight) Color.Black.copy(alpha = 0.22f) else bassTone.copy(alpha = 0.65f)
+                )
+                .border(1.5.dp, rimColor, CircleShape)
         )
     }
 }

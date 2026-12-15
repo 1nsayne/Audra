@@ -343,40 +343,77 @@ fun AppearanceScreen(
             }
         }
 
-        // Live Interactive Now Playing Preview Card (always richly dark like the real Now Playing screen)
+        // Live Interactive Now Playing Preview Card (follows Light, Dark, and AMOLED themes)
         item {
-            val darkBase = Color(0xFF0B0B0F)
-            val darkSurface = Color(0xFF15151C)
-            val previewBgMod = when (settings.nowPlayingBgStyle) {
-                NowPlayingBgStyle.PURE_DARK -> Modifier.background(darkSurface)
-                NowPlayingBgStyle.SUBTLE_TINT -> Modifier.background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            palette.secondaryGlow.copy(alpha = 0.30f),
-                            darkSurface
-                        )
-                    )
-                )
-                NowPlayingBgStyle.SPOTLIGHT -> Modifier
-                    .background(darkBase)
-                    .background(
-                        Brush.radialGradient(
+            val previewSurface = if (isLight) Color(0xFFFFFFFF) else Color(0xFF15151C)
+            val previewBase = if (isLight) Color(0xFFF6F6F9) else Color(0xFF0B0B0F)
+            val previewOnBg = if (isLight) Color(0xFF111114) else Color.White
+            val previewChipBg = if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.14f)
+            val previewTrackInactive = if (isLight) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.22f)
+            val previewBgMod = if (isLight) {
+                when (settings.nowPlayingBgStyle) {
+                    NowPlayingBgStyle.PURE_DARK -> Modifier.background(previewSurface)
+                    NowPlayingBgStyle.SUBTLE_TINT -> Modifier.background(
+                        Brush.verticalGradient(
                             colors = listOf(
-                                accent.copy(alpha = 0.42f),
-                                palette.secondaryGlow.copy(alpha = 0.16f),
-                                Color.Transparent
+                                palette.secondaryGlow.copy(alpha = 0.12f),
+                                previewSurface
                             )
                         )
                     )
-                NowPlayingBgStyle.AMBIENT_WASH -> Modifier.background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            palette.secondaryGlow.copy(alpha = 0.58f),
-                            accent.copy(alpha = 0.22f),
-                            darkSurface
+                    NowPlayingBgStyle.SPOTLIGHT -> Modifier
+                        .background(previewBase)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = 0.16f),
+                                    palette.secondaryGlow.copy(alpha = 0.07f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                    NowPlayingBgStyle.AMBIENT_WASH -> Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                palette.secondaryGlow.copy(alpha = 0.22f),
+                                accent.copy(alpha = 0.09f),
+                                previewSurface
+                            )
                         )
                     )
-                )
+                }
+            } else {
+                when (settings.nowPlayingBgStyle) {
+                    NowPlayingBgStyle.PURE_DARK -> Modifier.background(previewSurface)
+                    NowPlayingBgStyle.SUBTLE_TINT -> Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                palette.secondaryGlow.copy(alpha = 0.30f),
+                                previewSurface
+                            )
+                        )
+                    )
+                    NowPlayingBgStyle.SPOTLIGHT -> Modifier
+                        .background(previewBase)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = 0.42f),
+                                    palette.secondaryGlow.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                    NowPlayingBgStyle.AMBIENT_WASH -> Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                palette.secondaryGlow.copy(alpha = 0.58f),
+                                accent.copy(alpha = 0.22f),
+                                previewSurface
+                            )
+                        )
+                    )
+                }
             }
 
             Box(
@@ -402,27 +439,27 @@ fun AppearanceScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.8.sp
                             ),
-                            color = Color.White.copy(alpha = 0.72f)
+                            color = previewOnBg.copy(alpha = 0.68f)
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(previewChipBg)
                                 .clickable { previewPlaying = !previewPlaying }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Icon(
                                 imageVector = if (previewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (previewPlaying) "Pause preview" else "Play preview",
-                                tint = Color.White,
+                                tint = previewOnBg,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = if (previewPlaying) "Playing" else "Paused",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = previewOnBg
                             )
                         }
                     }
@@ -471,7 +508,8 @@ fun AppearanceScreen(
                                 artwork = previewArtwork,
                                 isPlaying = previewPlaying,
                                 accentColor = accent,
-                                modifier = Modifier.size(192.dp)
+                                allowPreviewDemo = true,
+                                modifier = Modifier.size(214.dp)
                             )
                         }
 
@@ -498,14 +536,14 @@ fun AppearanceScreen(
                     Text(
                         text = previewTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
+                        color = previewOnBg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = previewArtist,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = previewOnBg.copy(alpha = 0.65f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -521,21 +559,23 @@ fun AppearanceScreen(
                         ProgressBarStyle.WAVY -> WavyAudioScrubber(
                             progress = previewProgress,
                             isPlaying = previewPlaying,
-                            activeColor = Color.White,
+                            activeColor = previewOnBg,
+                            inactiveColor = previewTrackInactive,
                             onSeek = {}
                         )
                         ProgressBarStyle.MINIMAL -> MinimalAudioScrubber(
                             progress = previewProgress,
-                            activeColor = Color.White,
+                            activeColor = previewOnBg,
+                            inactiveColor = previewTrackInactive,
                             onSeek = {}
                         )
                         ProgressBarStyle.SMOOTH -> Slider(
                             value = previewProgress,
                             onValueChange = {},
                             colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = Color.White,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                                thumbColor = previewOnBg,
+                                activeTrackColor = previewOnBg,
+                                inactiveTrackColor = previewTrackInactive
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -563,7 +603,7 @@ fun AppearanceScreen(
                                     PlayerVisualStyle.VINYL -> Icons.Rounded.Album
                                     PlayerVisualStyle.CD_DISC -> Icons.Rounded.DiscFull
                                     PlayerVisualStyle.CASSETTE -> Icons.Rounded.SettingsInputComponent
-                                    PlayerVisualStyle.WAVEFORM -> Icons.Rounded.Waves
+                                    PlayerVisualStyle.WAVEFORM -> Icons.Rounded.GraphicEq
                                     PlayerVisualStyle.POSTER -> Icons.Rounded.Fullscreen
                                 }
                                 Column(

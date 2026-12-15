@@ -473,7 +473,8 @@ fun NowPlayingScreen(
                         bgPrimary = bgPrimary,
                         artworkScale = artworkScale,
                         horizontalArtPadding = when {
-                            uiState.settings.playerVisualStyle == PlayerVisualStyle.CD_DISC -> 10.dp
+                            uiState.settings.playerVisualStyle == PlayerVisualStyle.CD_DISC ||
+                                uiState.settings.playerVisualStyle == PlayerVisualStyle.WAVEFORM -> 10.dp
                             layout.isCompactWidth -> 20.dp
                             else -> 28.dp
                         },

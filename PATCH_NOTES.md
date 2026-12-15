@@ -6,6 +6,18 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.25 — *Real-Time Audio-Reactive Visualizer*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Replaced the old static **Pulse Ring** style in **Settings → Appearance** with a real-time **Audio Reactive** visualizer synced directly to the playing song's actual bass, vocals, and treble via a bit-transparent 512-point FFT engine — no microphone permission required.
+
+### New Features (`NEW`)
+- **Real-Time Audio-Reactive Visualizer:** Reads the live decoded audio stream directly from ExoPlayer (bit-transparent passthrough with AudioTrack latency alignment) to drive 64 symmetrical precision frequency bars, gravity peak-hold dots, a fluid inner audio contour ribbon, kick-reactive shockwave rings, and subtle beat-synced cover pulse.
+- **Zero-Permission & All-Output Compatible:** Works across phone speakers, Bluetooth earbuds, wired headphones, and USB DACs on every local or streaming track without asking for microphone permission.
+- **Updated Appearance Studio Preview:** Renamed **Pulse Ring** to **Audio Reactive** with a refreshed icon and a live preview card that also adapts to Light, Dark, and AMOLED themes.
+
+---
+
 ## Patch 1.1.24 — *Animated Audra Logo Launch Loader*
 **Date:** December 15, 2026
 

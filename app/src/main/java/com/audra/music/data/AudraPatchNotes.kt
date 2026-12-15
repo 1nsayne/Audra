@@ -46,6 +46,11 @@ object AudraPatchNotes {
                     // New
                     PatchChangeItem(
                         type = PatchChangeType.NEW,
+                        title = "Real-time Audio-Reactive visualizer",
+                        details = "Replaced Pulse Ring in Appearance with an Audio Reactive visualizer synced directly to the song's live bass, vocals, and treble with 64 symmetrical bars, floating peak dots, and beat-reactive cover pulse."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
                         title = "Animated logo loading screen on launch",
                         details = "Opening Audra now shows a smooth animated Audra logo with soundwave motion while your theme, queue, and music recommendations load seamlessly in the background."
                     ),

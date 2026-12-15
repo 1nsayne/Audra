@@ -238,7 +238,7 @@ enum class PlayerVisualStyle(val label: String, val subtitle: String) {
     VINYL("Vinyl Turntable", "Spinning vinyl & moving tonearm"),
     CD_DISC("CD / SACD Disc", "Album sleeve, clear disc & gold tonearm"),
     CASSETTE("Retro Cassette", "Spinning dual-reel tape deck"),
-    WAVEFORM("Pulse Ring", "Circular art & live audio aura"),
+    WAVEFORM("Audio Reactive", "Live spectrum synced to song beats"),
     POSTER("Full-Bleed", "Sharp editorial framing")
 }
 
