@@ -728,6 +728,61 @@ private fun NowPlayingControlsSection(
                     .fillMaxWidth()
                     .padding(horizontal = horizontalPadding)
             ) {
+                // Live Current Synced Lyric Line directly above the song title (toggleable in Appearance)
+                val inlineLyricText = if (uiState.settings.showInlineLyricsInPlayer && !uiState.showLyricsInPlayer) {
+                    uiState.currentLyricText
+                } else null
+
+                AnimatedVisibility(
+                    visible = !inlineLyricText.isNullOrBlank(),
+                    enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+                ) {
+                    val activeLine = inlineLyricText.orEmpty()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onToggleLyrics)
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = "Open full lyrics",
+                            tint = npOnBg.copy(alpha = if (isLight) 0.56f else 0.62f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        AnimatedContent(
+                            targetState = activeLine,
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 3 }) togetherWith
+                                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 })
+                            },
+                            label = "inlineCurrentLyric",
+                            modifier = Modifier.weight(1f)
+                        ) { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = if (isTightVertical) 13.sp else 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontStyle = FontStyle.Italic
+                                ),
+                                color = npOnBg.copy(alpha = if (isLight) 0.74f else 0.80f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    repeatDelayMillis = 1800
+                                )
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
@@ -807,62 +862,7 @@ private fun NowPlayingControlsSection(
                     }
                 }
 
-                // Live Current Synced Lyric Line directly above the artist name (toggleable in Appearance)
-                val inlineLyricText = if (uiState.settings.showInlineLyricsInPlayer && !uiState.showLyricsInPlayer) {
-                    uiState.currentLyricText
-                } else null
-
-                AnimatedVisibility(
-                    visible = !inlineLyricText.isNullOrBlank(),
-                    enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
-                ) {
-                    val activeLine = inlineLyricText.orEmpty()
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 3.dp, bottom = 2.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onToggleLyrics)
-                            .padding(vertical = 2.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = "Open full lyrics",
-                            tint = npOnBg.copy(alpha = if (isLight) 0.56f else 0.62f),
-                            modifier = Modifier.size(14.dp)
-                        )
-                        AnimatedContent(
-                            targetState = activeLine,
-                            transitionSpec = {
-                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 3 }) togetherWith
-                                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 })
-                            },
-                            label = "inlineCurrentLyric",
-                            modifier = Modifier.weight(1f)
-                        ) { line ->
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = if (isTightVertical) 13.sp else 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontStyle = FontStyle.Italic
-                                ),
-                                color = npOnBg.copy(alpha = if (isLight) 0.72f else 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.basicMarquee(
-                                    iterations = Int.MAX_VALUE,
-                                    repeatDelayMillis = 1800
-                                )
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(if (inlineLyricText.isNullOrBlank()) 2.dp else 1.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 val hasAlbumSubtitle = track.album.isNotBlank() &&
                     !track.album.equals("YouTube Music", ignoreCase = true) &&

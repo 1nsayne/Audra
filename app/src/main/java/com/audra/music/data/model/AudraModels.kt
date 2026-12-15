@@ -350,11 +350,15 @@ enum class AppThemeSurface(val label: String) {
     }
 }
 
-enum class AppFontStyle(val label: String, val subtitle: String) {
-    SYSTEM("System", "Default device font"),
-    YOUTUBE_MUSIC("YouTube Music", "Bold geometric sans"),
-    APPLE_MUSIC("Apple Music", "Clean neo-grotesque"),
-    SPOTIFY("Spotify", "Rounded circular sans");
+enum class AppFontStyle(
+    val label: String,
+    val dropdownDisplayName: String,
+    val subtitle: String
+) {
+    SYSTEM("System", "System (Default)", "Default device font"),
+    YOUTUBE_MUSIC("YT Music", "Plus Jakarta Sans (YT Music)", "Bold geometric sans"),
+    APPLE_MUSIC("Apple Music", "Inter (Apple Music)", "Clean neo-grotesque"),
+    SPOTIFY("Spotify", "DM Sans (Spotify)", "Rounded circular sans");
 
     companion object {
         fun fromSaved(raw: String?): AppFontStyle =

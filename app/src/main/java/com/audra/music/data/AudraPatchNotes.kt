@@ -47,7 +47,7 @@ object AudraPatchNotes {
                     PatchChangeItem(
                         type = PatchChangeType.NEW,
                         title = "Live current lyric line in Now Playing",
-                        details = "Shows the currently sung synced lyric line right above the artist name in Now Playing (tap it to open full lyrics), with an on/off toggle in Settings → Appearance."
+                        details = "Shows the currently sung synced lyric line right above the song title in Now Playing (tap it to open full lyrics), with an on/off toggle in Settings → Appearance."
                     ),
                     PatchChangeItem(
                         type = PatchChangeType.NEW,

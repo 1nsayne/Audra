@@ -1,5 +1,12 @@
 package com.audra.music.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +37,7 @@ import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DiscFull
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -52,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -240,77 +249,133 @@ fun AppearanceScreen(
             }
         }
 
-        // 2. FONTS (System, YouTube Music, Apple Music, Spotify — each rendered in its own typeface!)
+        // 2. FONT DROPDOWN (Aa + Font Name (Platform Style), each rendered in its own typeface!)
         item {
+            var fontMenuExpanded by remember { mutableStateOf(false) }
+            val activeFont = settings.appFontStyle
+            val activeFontFamily = remember(activeFont) { audraFontFamilyFor(activeFont) }
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (fontMenuExpanded) 180f else 0f,
+                animationSpec = tween(200),
+                label = "fontDropdownChevron"
+            )
+
             AppearanceSection(label = "FONT") {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(12.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { fontMenuExpanded = !fontMenuExpanded }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
-                    AppFontStyle.entries.chunked(2).forEach { pair ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            pair.forEach { font ->
-                                val selected = settings.appFontStyle == font
-                                val sampleFamily = remember(font) { audraFontFamilyFor(font) }
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (selected) selectedTileBg else innerTileBg)
-                                        .clickable {
-                                            onUpdateSettings { it.copy(appFontStyle = font) }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "Aa",
-                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                fontFamily = sampleFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 20.sp
-                                            ),
-                                            color = if (selected) selectedTileContent else textPrimary
-                                        )
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = selectedTileContent,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(innerTileBg)
+                    ) {
+                        Text(
+                            text = "Aa",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = activeFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp
+                            ),
+                            color = textPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activeFont.dropdownDisplayName,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = activeFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            ),
+                            color = textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = activeFont.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (fontMenuExpanded) "Collapse fonts" else "Expand fonts",
+                        tint = textSecondary,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .rotate(chevronRotation)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = fontMenuExpanded,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
+                        AppFontStyle.entries.forEachIndexed { index, font ->
+                            val selected = settings.appFontStyle == font
+                            val sampleFamily = remember(font) { audraFontFamilyFor(font) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (selected) innerTileBg.copy(alpha = 0.65f) else Color.Transparent)
+                                    .clickable {
+                                        onUpdateSettings { it.copy(appFontStyle = font) }
+                                        fontMenuExpanded = false
                                     }
-                                    Text(
-                                        text = font.label,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontFamily = sampleFamily,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        color = if (selected) selectedTileContent else textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = font.subtitle,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = sampleFamily,
-                                            fontWeight = FontWeight.Normal,
-                                            letterSpacing = 0.sp
-                                        ),
-                                        color = if (selected) selectedTileContent.copy(alpha = 0.70f) else textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    .padding(horizontal = 16.dp, vertical = 13.dp)
+                            ) {
+                                Text(
+                                    text = "Aa",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = sampleFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 18.sp
+                                    ),
+                                    color = if (selected) textPrimary else textSecondary,
+                                    modifier = Modifier.width(34.dp)
+                                )
+                                Text(
+                                    text = font.dropdownDisplayName,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontFamily = sampleFamily,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (selected) textPrimary else textPrimary.copy(alpha = 0.86f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (selected) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = textPrimary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
+                            }
+                            if (index < AppFontStyle.entries.lastIndex) {
+                                HorizontalDivider(
+                                    color = dividerColor,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(start = 50.dp, end = 16.dp)
+                                )
                             }
                         }
                     }
@@ -535,19 +600,12 @@ fun AppearanceScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    Text(
-                        text = previewTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = previewOnBg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                     if (settings.showInlineLyricsInPlayer) {
                         val previewLyric = uiState.currentLyricText ?: "Live synced lyrics appear right here"
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.padding(top = 3.dp, bottom = 2.dp)
+                            modifier = Modifier.padding(bottom = 5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Lyrics,
@@ -561,12 +619,19 @@ fun AppearanceScreen(
                                     fontStyle = FontStyle.Italic,
                                     fontWeight = FontWeight.Medium
                                 ),
-                                color = previewOnBg.copy(alpha = 0.74f),
+                                color = previewOnBg.copy(alpha = 0.76f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                    Text(
+                        text = previewTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = previewOnBg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = previewArtist,
                         style = MaterialTheme.typography.bodySmall,
@@ -945,7 +1010,7 @@ fun AppearanceScreen(
                 AppearanceSwitchRow(
                     icon = Icons.Rounded.Lyrics,
                     title = "Current Lyrics in Player",
-                    subtitle = "Show the live synced lyric line above the artist name in Now Playing",
+                    subtitle = "Show the live synced lyric line above the song title in Now Playing",
                     checked = settings.showInlineLyricsInPlayer,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(showInlineLyricsInPlayer = v) } }
                 )

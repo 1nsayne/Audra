@@ -9,11 +9,12 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 ## Patch 1.1.26 — *Live Current Lyric in Now Playing*
 **Date:** December 15, 2026
 
-> **Patch Highlights:** Added a live synced **Current Lyric** line directly above the artist name inside **Now Playing** (tappable to open full lyrics) with an on/off toggle and live preview in **Settings → Appearance**.
+> **Patch Highlights:** Added a live synced **Current Lyric** line directly above the song title inside **Now Playing** (tappable to open full lyrics) with an on/off toggle and live preview in **Settings → Appearance**.
 
 ### New Features (`NEW`)
-- **Current Lyrics Above Artist Name:** Displays the actively sung synced lyric line cleanly right on top of the artist name in **Now Playing** with smooth vertical crossfade transitions, automatic marquee for longer lines, and one-tap jump into full Synced Lyrics.
+- **Current Lyrics Above Song Title:** Displays the actively sung synced lyric line cleanly right above the song title in **Now Playing** with smooth vertical crossfade transitions, automatic marquee for longer lines, and one-tap jump into full Synced Lyrics.
 - **Appearance Toggle & Preview:** Added a **Current Lyrics in Player** switch inside **Settings → Appearance** (with live preview and persistent preference) so you can turn the inline lyric line on or off anytime.
+- **Dropdown Font Picker:** Redesigned the **Font** selector in **Settings → Appearance** into a compact dropdown listing each font with an `Aa` typeface preview and name (e.g., `Aa Plus Jakarta Sans (YT Music)`, `Aa Inter (Apple Music)`, `Aa DM Sans (Spotify)`).
 
 ---
 
