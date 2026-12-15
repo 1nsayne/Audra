@@ -6,22 +6,13 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
-## Patch 1.1.15 — *Pull-to-Refresh & Fresh Quick Picks*
+## Patch 1.1.14 — *Artist Pages & Pull-to-Refresh*
 **Date:** December 15, 2026
 
-> **Patch Highlights:** Added native YouTube Music–style **pull-to-refresh** on **Home** and **Explore** — swiping down fetches fresh personalized recommendations, rotates taste-seeded Song Radio picks, and surfaces brand-new **Quick picks** every time.
+> **Patch Highlights:** Added native YouTube Music–style **pull-to-refresh** on **Home** & **Explore** with fresh taste-seeded **Quick picks**, plus clickable artist names opening a dedicated **Artist Page** with Top songs, Albums, Singles, and related artists.
 
 ### New Features (`NEW`)
 - **Pull-to-Refresh on Home & Explore:** Swipe down from the top of **Home** to pull fresh personalized YouTube Music recommendations, rotate 2 taste-seeded Song Radio sources from your history & liked songs, surface unseen tracks first in **Quick picks**, and refresh active inline moods or local songs—plus native pull-to-refresh on **Explore** for Top 20, New Releases, and Charts.
-
----
-
-## Patch 1.1.14 — *YouTube Music–Style Artist Pages*
-**Date:** December 15, 2026
-
-> **Patch Highlights:** Made artist names clickable across Now Playing, Lyrics, track menus, albums, Search, and Library — opening a full YouTube Music–style **Artist Page** with hero artwork, monthly audience, Top songs, Albums, Singles & EPs, and related artists.
-
-### New Features (`NEW`)
 - **Clickable Artists & Full Artist Page (`ArtistScreen`):** Tap any artist name right inside **Now Playing**, **Synced Lyrics**, **Track Actions (`⋮` → Go to artist)**, **Album headers**, **Search**, or **Library → Artists** to open their dedicated Artist Page with full-bleed banner art, monthly listener count, **Play / Shuffle / Radio** controls, **Top songs**, **Albums**, **Singles & EPs**, **Fans might also like** (clickable!), and expandable **About** bio.
 - **Multi-Artist Picker:** Tapping a collaboration track (e.g., *Artist A, Artist B*) opens a clean **Go to artist** picker so you can jump to any featured artist.
 
