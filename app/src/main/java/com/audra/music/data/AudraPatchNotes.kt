@@ -118,6 +118,11 @@ object AudraPatchNotes {
                     // Improvements
                     PatchChangeItem(
                         type = PatchChangeType.IMPROVED,
+                        title = "Complete Light Mode polish, unified headers & smoother navigation",
+                        details = "Fixed Light, Dark, and AMOLED contrast across Artist pages, Playlists, Search, Moods, Settings sub-screens, dialogs, and loading shimmers, unified Home/Explore/Library headers, added Delete confirmation in Downloads, stacked top banners cleanly, and added smooth screen transitions."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.IMPROVED,
                         title = "Clean flat Home & full Light Mode player",
                         details = "Removed the background gradient on Home for a simpler Light UI, and updated Now Playing, Lyrics, DSP / EQ, Queue, Output, and Sleep Timer to follow Light, Dark, and AMOLED themes cleanly."
                     ),

@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -25,6 +26,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +42,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -363,6 +366,33 @@ fun AudraApp(
                 viewModel.loadCollectionTracksIfNeeded(col)
             }
 
+            // Preserve last non-null detail payloads briefly so exit crossfades never dereference null
+            var lastCollection by remember { mutableStateOf(activeCollection) }
+            if (activeCollection != null) lastCollection = activeCollection
+            var lastArtistProfile by remember { mutableStateOf(uiState.activeArtistProfile) }
+            if (uiState.activeArtistProfile != null) lastArtistProfile = uiState.activeArtistProfile
+            var lastMoodCategory by remember { mutableStateOf(uiState.activeMoodCategory) }
+            if (uiState.activeMoodCategory != null) lastMoodCategory = uiState.activeMoodCategory
+
+            val routeKey = when {
+                showDiscordSettings -> "discord"
+                showSpotifySettings -> "spotify"
+                showListenTogether -> "listen"
+                showAccountIntegrations -> "account"
+                showDownloads -> "downloads"
+                showAppearance -> "appearance"
+                showPatchNotes -> "patch"
+                showAbout -> "about"
+                showSettings -> "settings"
+                activeCollection != null -> "collection:${activeCollection!!.id}"
+                uiState.activeArtistProfile != null -> "artist:${uiState.activeArtistProfile!!.browseId ?: uiState.activeArtistProfile!!.name}"
+                showSearch -> "search"
+                uiState.activeMoodCategory != null -> "moodCat:${uiState.activeMoodCategory!!.params}"
+                showMoodsAndGenres -> "moods"
+                activeTab == AudraTab.LIBRARY && showHistory -> "library:history"
+                else -> "tab:${activeTab.name}"
+            }
+
             // Primary Screen Content (centered with max-width on foldables & tablets)
             Box(
                 modifier = Modifier
@@ -374,8 +404,15 @@ fun AudraApp(
                     )
                     .fillMaxSize()
             ) {
+            AnimatedContent(
+                targetState = routeKey,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(110))
+                },
+                label = "audraScreenRouter"
+            ) { targetRoute ->
             when {
-                showDiscordSettings -> {
+                targetRoute == "discord" -> {
                     DiscordSettingsScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
@@ -398,7 +435,7 @@ fun AudraApp(
                     )
                 }
 
-                showSpotifySettings -> {
+                targetRoute == "spotify" -> {
                     SpotifySettingsScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
@@ -424,7 +461,7 @@ fun AudraApp(
                     )
                 }
 
-                showListenTogether -> {
+                targetRoute == "listen" -> {
                     ListenTogetherScreen(
                         state = uiState.listenTogether,
                         bottomContentPadding = bottomListInset,
@@ -436,7 +473,7 @@ fun AudraApp(
                     )
                 }
 
-                showAccountIntegrations -> {
+                targetRoute == "account" -> {
                     AccountIntegrationsScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
@@ -454,7 +491,7 @@ fun AudraApp(
                     )
                 }
 
-                showDownloads -> {
+                targetRoute == "downloads" -> {
                     DownloadsScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
@@ -478,7 +515,7 @@ fun AudraApp(
                     )
                 }
 
-                showAppearance -> {
+                targetRoute == "appearance" -> {
                     AppearanceScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
@@ -487,14 +524,14 @@ fun AudraApp(
                     )
                 }
 
-                showPatchNotes -> {
+                targetRoute == "patch" -> {
                     PatchNotesScreen(
                         bottomContentPadding = bottomListInset,
                         onBack = { showPatchNotes = false }
                     )
                 }
 
-                showAbout -> {
+                targetRoute == "about" -> {
                     AboutScreen(
                         bottomContentPadding = bottomListInset,
                         appUpdate = uiState.appUpdate,
@@ -505,7 +542,7 @@ fun AudraApp(
                     )
                 }
 
-                showSettings -> {
+                targetRoute == "settings" -> {
                     SettingsScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
@@ -527,18 +564,20 @@ fun AudraApp(
                     )
                 }
 
-                activeCollection != null -> {
-                    val col = uiState.collections.find { it.id == activeCollection!!.id }
-                        ?: uiState.exploreNewReleases.find { it.id == activeCollection!!.id }
-                        ?: uiState.exploreCharts.find { it.id == activeCollection!!.id }
-                        ?: uiState.moodCategoryShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
-                        ?: uiState.homeMoodShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
-                        ?: uiState.activeArtistProfile?.albums?.find { it.id == activeCollection!!.id }
-                        ?: uiState.activeArtistProfile?.singles?.find { it.id == activeCollection!!.id }
-                        ?: uiState.searchResults.albums.find { it.id == activeCollection!!.id }
-                        ?: uiState.searchResults.playlists.find { it.id == activeCollection!!.id }
-                        ?: viewModel.resolveCachedArtistCollection(activeCollection!!.id)
-                        ?: activeCollection!!
+                targetRoute.startsWith("collection:") -> {
+                    val safeCollection = activeCollection ?: lastCollection
+                    if (safeCollection != null) {
+                    val col = uiState.collections.find { it.id == safeCollection.id }
+                        ?: uiState.exploreNewReleases.find { it.id == safeCollection.id }
+                        ?: uiState.exploreCharts.find { it.id == safeCollection.id }
+                        ?: uiState.moodCategoryShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == safeCollection.id }
+                        ?: uiState.homeMoodShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == safeCollection.id }
+                        ?: uiState.activeArtistProfile?.albums?.find { it.id == safeCollection.id }
+                        ?: uiState.activeArtistProfile?.singles?.find { it.id == safeCollection.id }
+                        ?: uiState.searchResults.albums.find { it.id == safeCollection.id }
+                        ?: uiState.searchResults.playlists.find { it.id == safeCollection.id }
+                        ?: viewModel.resolveCachedArtistCollection(safeCollection.id)
+                        ?: safeCollection
                     CollectionDetailScreen(
                         collection = col,
                         uiState = uiState,
@@ -570,10 +609,12 @@ fun AudraApp(
                         onMoveTrack = viewModel::moveTrackInCustomPlaylist,
                         onRemoveTrack = viewModel::removeTrackFromCustomPlaylist
                     )
+                    }
                 }
 
-                uiState.activeArtistProfile != null -> {
-                    val artistProfile = uiState.activeArtistProfile!!
+                targetRoute.startsWith("artist:") -> {
+                    val artistProfile = uiState.activeArtistProfile ?: lastArtistProfile
+                    if (artistProfile != null) {
                     ArtistScreen(
                         profile = artistProfile,
                         uiState = uiState,
@@ -591,9 +632,10 @@ fun AudraApp(
                         },
                         onTrackMore = { actionSheetTrack = it }
                     )
+                    }
                 }
 
-                showSearch -> {
+                targetRoute == "search" -> {
                     SearchScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
@@ -623,9 +665,11 @@ fun AudraApp(
                     )
                 }
 
-                uiState.activeMoodCategory != null -> {
+                targetRoute.startsWith("moodCat:") -> {
+                    val safeCategory = uiState.activeMoodCategory ?: lastMoodCategory
+                    if (safeCategory != null) {
                     MoodCategoryDetailScreen(
-                        category = uiState.activeMoodCategory!!,
+                        category = safeCategory,
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
                         onBack = viewModel::closeMoodGenreCategory,
@@ -640,9 +684,10 @@ fun AudraApp(
                         },
                         onTrackMore = { actionSheetTrack = it }
                     )
+                    }
                 }
 
-                showMoodsAndGenres -> {
+                targetRoute == "moods" -> {
                     MoodsAndGenresScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
@@ -652,8 +697,28 @@ fun AudraApp(
                     )
                 }
 
+                targetRoute == "library:history" -> {
+                    HistoryScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showHistory = false },
+                        onOpenSearch = { showSearch = true },
+                        onPlayTrack = { track, queue ->
+                            viewModel.playTrack(track, queue, sourceLabel = "History")
+                        },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onTrackMore = { actionSheetTrack = it },
+                        onClearHistory = viewModel::clearListeningHistory
+                    )
+                }
+
                 else -> {
-                    when (activeTab) {
+                    val displayedTab = when (targetRoute) {
+                        "tab:EXPLORE" -> AudraTab.EXPLORE
+                        "tab:LIBRARY" -> AudraTab.LIBRARY
+                        else -> AudraTab.HOME
+                    }
+                    when (displayedTab) {
                         AudraTab.HOME -> HomeScreen(
                             uiState = uiState,
                             bottomContentPadding = bottomListInset,
@@ -707,50 +772,36 @@ fun AudraApp(
                             onOpenSearch = { showSearch = true }
                         )
 
-                        AudraTab.LIBRARY -> if (showHistory) {
-                            HistoryScreen(
-                                uiState = uiState,
-                                bottomContentPadding = bottomListInset,
-                                onBack = { showHistory = false },
-                                onOpenSearch = { showSearch = true },
-                                onPlayTrack = { track, queue ->
-                                    viewModel.playTrack(track, queue, sourceLabel = "History")
-                                },
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onTrackMore = { actionSheetTrack = it },
-                                onClearHistory = viewModel::clearListeningHistory
-                            )
-                        } else {
-                            LibraryScreen(
-                                uiState = uiState,
-                                bottomContentPadding = bottomListInset,
-                                onSelectSourceFilter = viewModel::setLibrarySourceFilter,
-                                onSelectCategoryTab = viewModel::setLibraryCategoryTab,
-                                onPlayTrack = { track, queue ->
-                                    val label = if (uiState.libraryCategoryTab == com.audra.music.data.model.LibraryCategoryTab.HISTORY) {
-                                        "History"
-                                    } else "Library"
-                                    viewModel.playTrack(track, queue, sourceLabel = label)
-                                },
-                                onOpenCollection = openCollectionAction,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onAddToQueueNext = { actionSheetTrack = it },
-                                onCreatePlaylist = {
-                                    initialTrackForNewPlaylist = null
-                                    showCreatePlaylistDialog = true
-                                },
-                                onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
-                                onRescanLibrary = viewModel::rescanLocalLibrary,
-                                onOpenSearch = { showSearch = true },
-                                onOpenHistory = { showHistory = true },
-                                onClearHistory = viewModel::clearListeningHistory,
-                                onOpenArtist = { name, artUrl ->
-                                    openSingleArtist(name, null, artUrl)
-                                }
-                            )
-                        }
+                        AudraTab.LIBRARY -> LibraryScreen(
+                            uiState = uiState,
+                            bottomContentPadding = bottomListInset,
+                            onSelectSourceFilter = viewModel::setLibrarySourceFilter,
+                            onSelectCategoryTab = viewModel::setLibraryCategoryTab,
+                            onPlayTrack = { track, queue ->
+                                val label = if (uiState.libraryCategoryTab == com.audra.music.data.model.LibraryCategoryTab.HISTORY) {
+                                    "History"
+                                } else "Library"
+                                viewModel.playTrack(track, queue, sourceLabel = label)
+                            },
+                            onOpenCollection = openCollectionAction,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToQueueNext = { actionSheetTrack = it },
+                            onCreatePlaylist = {
+                                initialTrackForNewPlaylist = null
+                                showCreatePlaylistDialog = true
+                            },
+                            onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
+                            onRescanLibrary = viewModel::rescanLocalLibrary,
+                            onOpenSearch = { showSearch = true },
+                            onOpenHistory = { showHistory = true },
+                            onClearHistory = viewModel::clearListeningHistory,
+                            onOpenArtist = { name, artUrl ->
+                                openSingleArtist(name, null, artUrl)
+                            }
+                        )
                     }
                 }
+            }
             }
             }
 
@@ -872,33 +923,37 @@ fun AudraApp(
                 )
             }
 
-            // Network Status Pill (No connection / Slow connection / Connected)
-            ConnectionStatusBanner(
-                networkStatus = uiState.networkStatus,
-                onDismiss = viewModel::dismissNetworkBanner,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-
-            // Minimized In-App Update Progress Pill (lets users keep using Audra while downloading)
-            MinimizedUpdatePill(
-                state = uiState.appUpdate,
-                onExpandOrInstall = viewModel::expandOrInstallAppUpdate,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-
-            // Toast / Snackbar Feedback
-            SnackbarHost(
-                hostState = snackbarHostState,
+            // Non-overlapping Top Overlay Stack (Network Status + Minimized Update Pill + Snackbars)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 56.dp, start = 20.dp, end = 20.dp)
-            ) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = AudraSurfaceElevated,
-                    contentColor = AudraTextPrimary,
-                    shape = RoundedCornerShape(14.dp)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 8.dp)
+            ) {
+                ConnectionStatusBanner(
+                    networkStatus = uiState.networkStatus,
+                    onDismiss = viewModel::dismissNetworkBanner
                 )
+
+                MinimizedUpdatePill(
+                    state = uiState.appUpdate,
+                    onExpandOrInstall = viewModel::expandOrInstallAppUpdate
+                )
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = AudraSurfaceElevated,
+                        contentColor = AudraTextPrimary,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
             }
 
             // Smooth Animated Audra Logo Launch Loader

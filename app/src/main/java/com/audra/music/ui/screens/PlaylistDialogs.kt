@@ -69,6 +69,7 @@ import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
+import com.audra.music.ui.theme.LocalAudraPalette
 
 @Composable
 fun CreateOrRenamePlaylistDialog(
@@ -99,11 +100,11 @@ fun CreateOrRenamePlaylistDialog(
                     label = { Text("Playlist name") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AudraAccentCyan,
+                        focusedBorderColor = AudraTextPrimary,
                         unfocusedBorderColor = AudraGlassBorder,
                         focusedTextColor = AudraTextPrimary,
                         unfocusedTextColor = AudraTextPrimary,
-                        focusedLabelColor = AudraAccentCyan,
+                        focusedLabelColor = AudraTextPrimary,
                         unfocusedLabelColor = AudraTextSecondary
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -114,11 +115,11 @@ fun CreateOrRenamePlaylistDialog(
                     label = { Text("Description (optional)") },
                     maxLines = 2,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AudraAccentCyan,
+                        focusedBorderColor = AudraTextPrimary,
                         unfocusedBorderColor = AudraGlassBorder,
                         focusedTextColor = AudraTextPrimary,
                         unfocusedTextColor = AudraTextPrimary,
-                        focusedLabelColor = AudraAccentCyan,
+                        focusedLabelColor = AudraTextPrimary,
                         unfocusedLabelColor = AudraTextSecondary
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -132,7 +133,7 @@ fun CreateOrRenamePlaylistDialog(
             ) {
                 Text(
                     text = confirmLabel,
-                    color = if (name.trim().isNotEmpty()) AudraAccentCyan else AudraTextTertiary,
+                    color = if (name.trim().isNotEmpty()) AudraTextPrimary else AudraTextTertiary,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -192,12 +193,14 @@ fun TrackActionsAndPlaylistSheet(
     onCreateNewPlaylistWithTrack: () -> Unit,
     onOpenArtist: (String) -> Unit = {}
 ) {
+    val palette = LocalAudraPalette.current
+    val savedGreen = if (palette.isLight) Color(0xFF137A37) else AudraAccentEmerald
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AudraSurface,
+        containerColor = palette.elevatedBg,
         contentColor = AudraTextPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
@@ -259,7 +262,7 @@ fun TrackActionsAndPlaylistSheet(
                 SheetQuickActionChip(
                     icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
                     label = "Play Next",
-                    accent = AudraAccentCyan,
+                    accent = AudraTextPrimary,
                     onClick = {
                         onPlayNext()
                         onDismiss()
@@ -287,7 +290,7 @@ fun TrackActionsAndPlaylistSheet(
                     SheetQuickActionChip(
                         icon = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                         label = if (track.isDownloaded) "Saved" else "Download",
-                        accent = if (track.isDownloaded) AudraAccentEmerald else AudraTextPrimary,
+                        accent = if (track.isDownloaded) savedGreen else AudraTextPrimary,
                         onClick = {
                             onToggleDownload()
                             onDismiss()
@@ -304,7 +307,8 @@ fun TrackActionsAndPlaylistSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(AudraSurfaceElevated)
+                        .background(palette.surfaceBg)
+                        .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
                         .clickable {
                             onDismiss()
                             onOpenArtist(track.artist)
@@ -314,7 +318,7 @@ fun TrackActionsAndPlaylistSheet(
                     Icon(
                         imageVector = Icons.Rounded.Person,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = AudraTextPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -353,7 +357,7 @@ fun TrackActionsAndPlaylistSheet(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                         contentDescription = null,
-                        tint = AudraAccentCyan,
+                        tint = AudraTextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -368,22 +372,22 @@ fun TrackActionsAndPlaylistSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(AudraAccentCyan.copy(alpha = 0.16f))
-                        .border(0.75.dp, AudraAccentCyan.copy(alpha = 0.45f), CircleShape)
+                        .background(palette.chipBg)
+                        .border(0.75.dp, AudraGlassBorder, CircleShape)
                         .clickable(onClick = onCreateNewPlaylistWithTrack)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = AudraAccentCyan,
+                        tint = AudraTextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "New Playlist",
                         style = MaterialTheme.typography.labelLarge,
-                        color = AudraAccentCyan
+                        color = AudraTextPrimary
                     )
                 }
             }
@@ -420,12 +424,12 @@ fun TrackActionsAndPlaylistSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (contains) AudraAccentEmerald.copy(alpha = 0.12f)
-                                    else AudraSurfaceElevated
+                                    if (contains) savedGreen.copy(alpha = 0.12f)
+                                    else palette.surfaceBg
                                 )
                                 .border(
                                     0.75.dp,
-                                    if (contains) AudraAccentEmerald.copy(alpha = 0.45f) else AudraGlassBorder,
+                                    if (contains) savedGreen.copy(alpha = 0.45f) else AudraGlassBorder,
                                     RoundedCornerShape(14.dp)
                                 )
                                 .clickable { onToggleInPlaylist(pl.id) }
@@ -455,7 +459,7 @@ fun TrackActionsAndPlaylistSheet(
                                 Icon(
                                     imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = "In playlist",
-                                    tint = AudraAccentEmerald
+                                    tint = savedGreen
                                 )
                             } else {
                                 Icon(

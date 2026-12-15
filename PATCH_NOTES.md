@@ -6,6 +6,19 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.2.04 — *Full Light Mode Parity, Unified UI & Tactile Polish*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Completed a full UI/UX polish pass across the entire app — every screen, shimmer, dialog, and overlay now adapts cleanly to **Light, Dark, and AMOLED** themes, top-level tabs (**Home**, **Explore**, **Library**) share unified header metrics and a consistent back button, Downloads now confirms before deleting a song, top banners stack without overlapping, and screen navigation uses smooth crossfade transitions.
+
+### UI & UX Improvements (`IMPROVED`)
+- **Complete Light, Dark & AMOLED Parity:** Adapted **Playlist / Album Detail**, **Artist**, **Search**, **Moods & Genres**, **Account & Integrations**, **Discord**, **Spotify**, **Listen Together**, **About dialogs**, **Update overlays**, **Network Status pills**, and **loading shimmers** to follow the active theme cleanly with crisp contrast.
+- **Unified Tab Headers & Calm Monochrome Styling:** Standardized header typography, spacing, and icon sizing across **Home**, **Explore**, and **Library**, introduced a shared `AudraBackButton`, and cleaned up legacy neon cyan/gradient cards across Library, Explore, and playlist/integration dialogs.
+- **Safer Downloads & Easier Touch Targets:** Added a confirmation dialog before deleting an offline download in **Downloads**, added spacing between **Delete** and **More (`⋮`)**, and widened compact icon buttons (`38dp–40dp`) across track rows, search results, downloads, and the Up Next queue.
+- **Non-Overlapping Overlays & Smooth Transitions:** Stacked network banners, minimized update pills, and toast snackbars cleanly so they never collide at the top of the screen, and added fast `150ms` crossfade transitions between views.
+
+---
+
 ## Patch 1.2.03 — *Offline Cover Art & Lyrics, Fixed Delete & Downloads Rescan*
 **Date:** December 15, 2026
 

@@ -89,6 +89,7 @@ import com.audra.music.R
 import com.audra.music.data.AudraAppInfo
 import com.audra.music.data.update.AppUpdateState
 import com.audra.music.data.update.AppUpdateStatus
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.theme.LocalAudraPalette
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -234,22 +235,7 @@ fun AboutScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(AboutCardBg)
-                        .border(0.8.dp, LocalAudraPalette.current.borderColor, CircleShape)
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = AboutTextPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+                AudraBackButton(onClick = onBack)
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -509,6 +495,7 @@ private fun DeveloperSocialsDialog(
     onOpenInstagram: () -> Unit,
     onOpenGitHub: () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -518,7 +505,8 @@ private fun DeveloperSocialsDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF141417))
+                .background(palette.elevatedBg)
+                .border(0.75.dp, palette.borderColor, RoundedCornerShape(24.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -529,7 +517,7 @@ private fun DeveloperSocialsDialog(
                         fontWeight = FontWeight.Bold,
                         fontSize = 19.sp
                     ),
-                    color = Color.White
+                    color = AboutTextPrimary
                 )
                 Text(
                     text = "Creator of Audra · Follow & connect",
@@ -542,7 +530,8 @@ private fun DeveloperSocialsDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1C1C20))
+                    .background(AboutCardBg)
+                    .border(0.75.dp, palette.borderColor, RoundedCornerShape(16.dp))
             ) {
                 DeveloperSocialRow(
                     title = "Facebook",
@@ -582,7 +571,7 @@ private fun DeveloperSocialsDialog(
                         Icon(
                             imageVector = Icons.Rounded.Code,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.90f),
+                            tint = AboutTextPrimary.copy(alpha = 0.90f),
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -595,13 +584,13 @@ private fun DeveloperSocialsDialog(
                     .fillMaxWidth()
                     .height(42.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF232328))
+                    .background(palette.chipBg)
                     .clickable(onClick = onDismiss)
             ) {
                 Text(
                     text = "Close",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                    color = Color.White
+                    color = AboutTextPrimary
                 )
             }
         }
@@ -636,7 +625,7 @@ private fun DeveloperSocialRow(
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp
                 ),
-                color = Color.White,
+                color = AboutTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -725,11 +714,13 @@ private fun AboutCoffeeSupportDialog(
     onOpenGcashQr: () -> Unit,
     onCopyGcashNumber: () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
+    val copyAccent = if (palette.isLight) Color(0xFF0066D6) else Color(0xFF60A5FA)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF16161A),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFB5B5BC),
+        containerColor = palette.elevatedBg,
+        titleContentColor = AboutTextPrimary,
+        textContentColor = AboutLabelGray,
         icon = {
             Box(
                 contentAlignment = Alignment.Center,
@@ -757,7 +748,7 @@ private fun AboutCoffeeSupportDialog(
                 Text(
                     text = "Audra is free and ad-free, built with love by ${AudraAppInfo.DEVELOPER_NAME}. Treating me to a cup of coffee helps keep updates and new features coming!",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFB5B5BC)
+                    color = AboutLabelGray
                 )
 
                 // Ko-fi primary button
@@ -824,22 +815,22 @@ private fun AboutCoffeeSupportDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                        .background(palette.chipBg)
+                        .border(0.75.dp, palette.borderColor, RoundedCornerShape(14.dp))
                         .clickable(onClick = onCopyGcashNumber)
                         .padding(horizontal = 14.dp, vertical = 11.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,
                         contentDescription = null,
-                        tint = Color(0xFF60A5FA),
+                        tint = copyAccent,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Copy GCash: ${AudraAppInfo.GCASH_NUMBER}",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White
+                        color = AboutTextPrimary
                     )
                 }
             }
@@ -858,6 +849,8 @@ private fun GcashQrDonateDialog(
     onSaveQr: () -> Unit,
     onCopyNumber: () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
+    val copyAccent = if (palette.isLight) Color(0xFF0066D6) else Color(0xFF60A5FA)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -869,15 +862,15 @@ private fun GcashQrDonateDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF14161D))
-                .border(0.85.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                .background(palette.elevatedBg)
+                .border(0.85.dp, palette.borderColor, RoundedCornerShape(24.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(18.dp)
         ) {
             Text(
                 text = "GCash QR · Pambili ng kape ☕",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
+                color = AboutTextPrimary,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -937,22 +930,22 @@ private fun GcashQrDonateDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .background(palette.chipBg)
+                    .border(0.75.dp, palette.borderColor, RoundedCornerShape(14.dp))
                     .clickable(onClick = onCopyNumber)
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ContentCopy,
                     contentDescription = null,
-                    tint = Color(0xFF60A5FA),
+                    tint = copyAccent,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Copy Number: ${AudraAppInfo.GCASH_NUMBER}",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White
+                    color = AboutTextPrimary
                 )
             }
 

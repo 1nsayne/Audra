@@ -68,6 +68,7 @@ import com.audra.music.data.model.Track
 import com.audra.music.data.repository.SampleCatalog
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.components.AudraShelfSkeletonRow
 import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.components.TrackRow
@@ -159,24 +160,12 @@ fun SearchScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(SearchPillBg)
-                        .clickable {
-                            keyboardController?.hide()
-                            onBack()
-                        }
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = AudraTextPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                AudraBackButton(
+                    onClick = {
+                        keyboardController?.hide()
+                        onBack()
+                    }
+                )
 
                 Spacer(modifier = Modifier.width(10.dp))
 
@@ -630,7 +619,7 @@ fun SearchScreen(
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 13.5.sp
                                             ),
-                                            color = Color.White,
+                                            color = AudraTextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -668,7 +657,7 @@ fun SearchScreen(
                                     Text(
                                         text = artist.name,
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color.White,
+                                        color = AudraTextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -828,6 +817,9 @@ fun SearchScreen(
                 }
                 if (noResults && !uiState.isSearchingYt) {
                     item {
+                        val palette = LocalAudraPalette.current
+                        val primaryBtnBg = if (palette.isLight) Color(0xFF111114) else Color.White
+                        val primaryBtnFg = if (palette.isLight) Color.White else Color.Black
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -838,20 +830,20 @@ fun SearchScreen(
                             Text(
                                 text = "No ${tab.label.lowercase()} found for \"$q\"",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                             if (tab != SearchCategoryTab.VIDEOS && !uiState.settings.localOnlyMode) {
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(Color.White)
+                                        .background(primaryBtnBg)
                                         .clickable { onCategoryTabChange(SearchCategoryTab.VIDEOS) }
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
                                     Text(
                                         text = "Try searching Videos & Live",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.Black
+                                        color = primaryBtnFg
                                     )
                                 }
                             }
@@ -882,20 +874,20 @@ private fun SearchSectionHeader(
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp
             ),
-            color = Color.White
+            color = AudraTextPrimary
         )
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .border(0.75.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                    .border(0.75.dp, AudraGlassBorder, CircleShape)
                     .clickable(onClick = onAction)
                     .padding(horizontal = 11.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = actionLabel,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White
+                    color = AudraTextPrimary
                 )
             }
         }
@@ -913,6 +905,9 @@ private fun SearchPlayableRow(
     onDownload: () -> Unit,
     onMore: () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
+    val activeGreen = if (palette.isLight) Color(0xFF137A37) else Color(0xFF1DB954)
+    val dlTint = if (palette.isLight) Color(0xFF0284C7) else AudraAccentCyan
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -949,9 +944,9 @@ private fun SearchPlayableRow(
                 text = track.title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
                 ),
-                color = if (isActive) Color(0xFF1DB954) else AudraTextPrimary,
+                color = if (isActive) activeGreen else AudraTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -967,10 +962,10 @@ private fun SearchPlayableRow(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = Color.White,
+                        color = AudraTextPrimary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .background(palette.chipBg)
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     )
                 }
@@ -993,10 +988,10 @@ private fun SearchPlayableRow(
             )
         }
         if (dlProgress != null) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp)) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(38.dp)) {
                 CircularProgressIndicator(
                     progress = { dlProgress },
-                    color = AudraAccentCyan,
+                    color = dlTint,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(16.dp)
                 )
@@ -1004,19 +999,19 @@ private fun SearchPlayableRow(
         } else {
             IconButton(
                 onClick = onDownload,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(38.dp)
             ) {
                 Icon(
                     imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                     contentDescription = "Download offline",
-                    tint = if (track.isDownloaded) AudraAccentCyan else SearchSubtleGray,
+                    tint = if (track.isDownloaded) dlTint else SearchSubtleGray,
                     modifier = Modifier.size(18.dp)
                 )
             }
         }
         IconButton(
             onClick = onMore,
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier.size(38.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
@@ -1054,7 +1049,7 @@ private fun SearchCollectionRow(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp
                 ),
-                color = Color.White,
+                color = AudraTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

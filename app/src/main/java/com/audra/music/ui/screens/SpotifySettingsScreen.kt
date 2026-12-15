@@ -51,13 +51,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.state.AudraUiState
+import com.audra.music.ui.theme.LocalAudraPalette
 
-private val SpBg = Color(0xFF000000)
-private val SpCardBg = Color(0xFF161618)
-private val SpInputBg = Color(0xFF1E1E22)
-private val SpGray = Color(0xFF8E8E93)
-private val SpGreen = Color(0xFF1DB954)
+private val SpBg: Color
+    @Composable get() = LocalAudraPalette.current.baseBg
+private val SpCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val SpInputBg: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val SpBorder: Color
+    @Composable get() = LocalAudraPalette.current.borderColor
+private val SpTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val SpGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
+private val SpGreen: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF15803D) else Color(0xFF1DB954)
 
 @Suppress("DEPRECATION")
 @Composable
@@ -70,6 +81,7 @@ fun SpotifySettingsScreen(
     onRemovePlaylist: (MusicCollection) -> Unit,
     onOpenPlaylist: (MusicCollection) -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     var linkInput by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     val spotifyPlaylists = uiState.collections.filter { !it.spotifyPlaylistId.isNullOrBlank() }
@@ -85,22 +97,7 @@ fun SpotifySettingsScreen(
         // Header
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF141416))
-                        .border(0.75.dp, Color(0xFF28282C), CircleShape)
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+                AudraBackButton(onClick = onBack)
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -111,7 +108,7 @@ fun SpotifySettingsScreen(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.7).sp
                     ),
-                    color = Color.White
+                    color = SpTextPrimary
                 )
             }
         }
@@ -124,6 +121,7 @@ fun SpotifySettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
                         .background(SpCardBg)
+                        .border(0.75.dp, SpBorder, RoundedCornerShape(22.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -133,9 +131,12 @@ fun SpotifySettingsScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF252529))
+                                .background(SpInputBg)
                         ) {
-                            SpotifyGlyphIcon(modifier = Modifier.size(24.dp))
+                            SpotifyGlyphIcon(
+                                modifier = Modifier.size(24.dp),
+                                cutoutColor = SpInputBg
+                            )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -145,7 +146,7 @@ fun SpotifySettingsScreen(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = Color.White
+                                color = SpTextPrimary
                             )
                             Text(
                                 text = "Paste any public playlist or album link",
@@ -162,7 +163,7 @@ fun SpotifySettingsScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(SpInputBg)
-                            .border(0.75.dp, Color(0xFF2C2C32), RoundedCornerShape(14.dp))
+                            .border(0.75.dp, SpBorder, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 12.dp)
                     ) {
                         Icon(
@@ -177,7 +178,7 @@ fun SpotifySettingsScreen(
                                 Text(
                                     text = "https://open.spotify.com/playlist/...",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF636368),
+                                    color = palette.textTertiary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -186,7 +187,7 @@ fun SpotifySettingsScreen(
                                 value = linkInput,
                                 onValueChange = { linkInput = it },
                                 singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = SpTextPrimary),
                                 cursorBrush = SolidColor(SpGreen),
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -214,7 +215,8 @@ fun SpotifySettingsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF25252A))
+                                .background(SpInputBg)
+                                .border(0.75.dp, SpBorder, RoundedCornerShape(14.dp))
                                 .clickable {
                                     val pasted = clipboard.getText()?.text?.trim().orEmpty()
                                     if (pasted.isNotEmpty()) {
@@ -226,14 +228,14 @@ fun SpotifySettingsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.ContentPaste,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = SpTextPrimary,
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Paste",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
+                                color = SpTextPrimary
                             )
                         }
 
@@ -243,7 +245,7 @@ fun SpotifySettingsScreen(
                             modifier = Modifier
                                 .weight(1.35f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (canImport) SpGreen else Color(0xFF1F3829))
+                                .background(if (canImport) SpGreen else SpInputBg)
                                 .clickable(enabled = canImport) {
                                     val url = linkInput.trim()
                                     linkInput = ""
@@ -254,7 +256,11 @@ fun SpotifySettingsScreen(
                             Text(
                                 text = "Import Playlist",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (canImport) Color.Black else Color(0xFF70907C)
+                                color = when {
+                                    !canImport -> palette.textTertiary
+                                    palette.isLight -> Color.White
+                                    else -> Color.Black
+                                }
                             )
                         }
                     }
@@ -278,6 +284,7 @@ fun SpotifySettingsScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
                     .background(SpCardBg)
+                    .border(0.75.dp, SpBorder, RoundedCornerShape(20.dp))
                     .clickable(onClick = onOpenSpotifyApp)
                     .padding(horizontal = 16.dp, vertical = 15.dp)
             ) {
@@ -292,7 +299,7 @@ fun SpotifySettingsScreen(
                     Text(
                         text = "Open Spotify app",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White
+                        color = SpTextPrimary
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -333,6 +340,7 @@ fun SpotifySettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .background(SpCardBg)
+                        .border(0.75.dp, SpBorder, RoundedCornerShape(18.dp))
                         .clickable { onOpenPlaylist(pl) }
                         .padding(12.dp)
                 ) {
@@ -346,7 +354,7 @@ fun SpotifySettingsScreen(
                         Text(
                             text = pl.title,
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
+                            color = SpTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -359,7 +367,7 @@ fun SpotifySettingsScreen(
                     }
                     IconButton(
                         onClick = { onRemovePlaylist(pl) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,

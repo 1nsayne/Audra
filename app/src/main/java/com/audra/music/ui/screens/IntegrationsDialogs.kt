@@ -41,11 +41,11 @@ fun LastFmConnectDialog(
     var apiSecret by remember { mutableStateOf("") }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = AudraAccentCyan,
+        focusedBorderColor = AudraTextPrimary,
         unfocusedBorderColor = AudraGlassBorder,
         focusedTextColor = AudraTextPrimary,
         unfocusedTextColor = AudraTextPrimary,
-        focusedLabelColor = AudraAccentCyan,
+        focusedLabelColor = AudraTextPrimary,
         unfocusedLabelColor = AudraTextSecondary
     )
 
@@ -110,7 +110,7 @@ fun LastFmConnectDialog(
             ) {
                 Text(
                     "Connect",
-                    color = if (ready) AudraAccentCyan else AudraTextTertiary,
+                    color = if (ready) AudraTextPrimary else AudraTextTertiary,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -162,11 +162,11 @@ fun ListenBrainzConnectDialog(
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AudraAccentCyan,
+                        focusedBorderColor = AudraTextPrimary,
                         unfocusedBorderColor = AudraGlassBorder,
                         focusedTextColor = AudraTextPrimary,
                         unfocusedTextColor = AudraTextPrimary,
-                        focusedLabelColor = AudraAccentCyan,
+                        focusedLabelColor = AudraTextPrimary,
                         unfocusedLabelColor = AudraTextSecondary
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -181,7 +181,7 @@ fun ListenBrainzConnectDialog(
             ) {
                 Text(
                     "Verify & Save",
-                    color = if (ready) AudraAccentCyan else AudraTextTertiary,
+                    color = if (ready) AudraTextPrimary else AudraTextTertiary,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -230,11 +230,11 @@ fun DiscordRpcConnectDialog(
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AudraAccentViolet,
+                        focusedBorderColor = AudraTextPrimary,
                         unfocusedBorderColor = AudraGlassBorder,
                         focusedTextColor = AudraTextPrimary,
                         unfocusedTextColor = AudraTextPrimary,
-                        focusedLabelColor = AudraAccentViolet,
+                        focusedLabelColor = AudraTextPrimary,
                         unfocusedLabelColor = AudraTextSecondary
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -249,7 +249,7 @@ fun DiscordRpcConnectDialog(
             ) {
                 Text(
                     "Connect",
-                    color = if (ready) AudraAccentViolet else AudraTextTertiary,
+                    color = if (ready) AudraTextPrimary else AudraTextTertiary,
                     fontWeight = FontWeight.Bold
                 )
             }

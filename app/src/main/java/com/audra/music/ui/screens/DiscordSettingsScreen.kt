@@ -46,14 +46,26 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentYtRed
+import com.audra.music.ui.theme.LocalAudraPalette
 
-private val DcBg = Color(0xFF000000)
-private val DcCardBg = Color(0xFF161618)
-private val DcDivider = Color(0xFF26262A)
-private val DcGray = Color(0xFF8E8E93)
+private val DcBg: Color
+    @Composable get() = LocalAudraPalette.current.baseBg
+private val DcCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val DcChipBg: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val DcDivider: Color
+    @Composable get() = LocalAudraPalette.current.dividerColor
+private val DcBorder: Color
+    @Composable get() = LocalAudraPalette.current.borderColor
+private val DcTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val DcGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
 
 @Composable
 fun DiscordSettingsScreen(
@@ -85,22 +97,7 @@ fun DiscordSettingsScreen(
         // Header
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF141416))
-                        .border(0.75.dp, Color(0xFF28282C), CircleShape)
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+                AudraBackButton(onClick = onBack)
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -111,7 +108,7 @@ fun DiscordSettingsScreen(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.7).sp
                     ),
-                    color = Color.White
+                    color = DcTextPrimary
                 )
             }
         }
@@ -128,6 +125,7 @@ fun DiscordSettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(DcCardBg)
+                        .border(0.75.dp, DcBorder, RoundedCornerShape(20.dp))
                         .clickable(enabled = !connected && !settings.discordRemoteAuthActive, onClick = onSignInDiscord)
                         .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
@@ -136,7 +134,7 @@ fun DiscordSettingsScreen(
                         modifier = Modifier
                             .size(50.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF252529))
+                            .background(DcChipBg)
                     ) {
                         if (settings.discordRemoteAuthActive) {
                             CircularProgressIndicator(
@@ -145,7 +143,10 @@ fun DiscordSettingsScreen(
                                 modifier = Modifier.size(24.dp)
                             )
                         } else {
-                            DiscordGlyphIcon(modifier = Modifier.size(26.dp))
+                            DiscordGlyphIcon(
+                                modifier = Modifier.size(26.dp),
+                                cutoutColor = DcChipBg
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.width(14.dp))
@@ -160,7 +161,7 @@ fun DiscordSettingsScreen(
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = Color.White,
+                            color = DcTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -178,7 +179,7 @@ fun DiscordSettingsScreen(
                     if (connected) {
                         IconButton(
                             onClick = onDisconnectDiscord,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Logout,
@@ -233,14 +234,15 @@ fun DiscordSettingsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF232327))
+                                .background(DcChipBg)
+                                .border(0.75.dp, DcBorder, RoundedCornerShape(14.dp))
                                 .clickable(onClick = onCancelDiscordAuth)
                                 .padding(vertical = 11.dp)
                         ) {
                             Text(
                                 text = "Cancel",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
+                                color = DcTextPrimary
                             )
                         }
                     }
@@ -257,13 +259,14 @@ fun DiscordSettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(DcCardBg)
+                        .border(0.75.dp, DcBorder, RoundedCornerShape(20.dp))
                         .clickable(onClick = onEnterToken)
                         .padding(horizontal = 16.dp, vertical = 15.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Key,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = DcTextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
@@ -271,7 +274,7 @@ fun DiscordSettingsScreen(
                         Text(
                             text = "Enter a token instead",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White
+                            color = DcTextPrimary
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -316,6 +319,7 @@ fun DiscordSettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(DcCardBg)
+                        .border(0.75.dp, DcBorder, RoundedCornerShape(20.dp))
                 ) {
                     // Show what I am playing
                     Row(
@@ -331,7 +335,7 @@ fun DiscordSettingsScreen(
                             Text(
                                 text = "Show what I am playing",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                                color = if (connected) Color.White else DcGray
+                                color = if (connected) DcTextPrimary else DcGray
                             )
                             Text(
                                 text = if (connected) settings.discordRpcStatus else "Connect an account first",
@@ -387,7 +391,7 @@ fun DiscordSettingsScreen(
             }
         }
 
-        // LIVE PREVIEW Card (matches bottom of screenshot!)
+        // LIVE PREVIEW Card
         item {
             Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 Text(
@@ -410,6 +414,7 @@ fun DiscordSettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(DcCardBg)
+                        .border(0.75.dp, DcBorder, RoundedCornerShape(20.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -420,7 +425,7 @@ fun DiscordSettingsScreen(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp
                         ),
-                        color = Color(0xFFD1D1D6)
+                        color = DcGray
                     )
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -434,7 +439,7 @@ fun DiscordSettingsScreen(
                             Text(
                                 text = line1,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
+                                color = DcTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -442,7 +447,7 @@ fun DiscordSettingsScreen(
                             Text(
                                 text = line2,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFD1D1D6),
+                                color = DcTextPrimary.copy(alpha = 0.82f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -463,14 +468,14 @@ fun DiscordSettingsScreen(
                                     .fillMaxWidth()
                                     .height(4.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF2C2C30))
+                                    .background(DcChipBg)
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(uiState.progress.coerceIn(0.08f, 1f))
                                         .height(4.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White)
+                                        .background(DcTextPrimary)
                                 )
                             }
                             Row(
@@ -514,7 +519,7 @@ private fun DiscordOptionToggleRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White,
+            tint = DcTextPrimary,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -522,7 +527,7 @@ private fun DiscordOptionToggleRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                color = Color.White
+                color = DcTextPrimary
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(

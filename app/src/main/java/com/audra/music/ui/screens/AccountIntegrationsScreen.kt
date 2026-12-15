@@ -53,13 +53,25 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentYtRed
+import com.audra.music.ui.theme.LocalAudraPalette
 
-private val SubBg = Color(0xFF000000)
-private val SubCardBg = Color(0xFF161618)
-private val SubDivider = Color(0xFF26262A)
-private val SubGray = Color(0xFF8E8E93)
+private val SubBg: Color
+    @Composable get() = LocalAudraPalette.current.baseBg
+private val SubCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val SubChipBg: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val SubDivider: Color
+    @Composable get() = LocalAudraPalette.current.dividerColor
+private val SubBorder: Color
+    @Composable get() = LocalAudraPalette.current.borderColor
+private val SubTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val SubGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
 
 @Composable
 fun AccountIntegrationsScreen(
@@ -91,22 +103,7 @@ fun AccountIntegrationsScreen(
         // Top Circular Back + Bold Title
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF141416))
-                        .border(0.75.dp, Color(0xFF28282C), CircleShape)
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+                AudraBackButton(onClick = onBack)
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -117,7 +114,7 @@ fun AccountIntegrationsScreen(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.6).sp
                     ),
-                    color = Color.White
+                    color = SubTextPrimary
                 )
             }
         }
@@ -131,6 +128,7 @@ fun AccountIntegrationsScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
                     .background(SubCardBg)
+                    .border(0.75.dp, SubBorder, RoundedCornerShape(20.dp))
                     .clickable(enabled = !settings.ytMusicSignedIn, onClick = onSignInYouTube)
                     .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
@@ -149,12 +147,12 @@ fun AccountIntegrationsScreen(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF252529))
+                            .background(SubChipBg)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PersonOutline,
                             contentDescription = null,
-                            tint = Color(0xFFA0A0A8),
+                            tint = SubGray,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -169,7 +167,7 @@ fun AccountIntegrationsScreen(
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = Color.White,
+                        color = SubTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -190,14 +188,14 @@ fun AccountIntegrationsScreen(
                 if (settings.ytMusicSignedIn && account != null) {
                     if (uiState.isSyncingYtAccount) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = SubTextPrimary,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(18.dp)
                         )
                     } else {
                         IconButton(
                             onClick = onSyncYouTube,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
@@ -209,7 +207,7 @@ fun AccountIntegrationsScreen(
                     }
                     IconButton(
                         onClick = onSignOutYouTube,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Logout,
@@ -250,6 +248,7 @@ fun AccountIntegrationsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(SubCardBg)
+                        .border(0.75.dp, SubBorder, RoundedCornerShape(20.dp))
                         .clickable(onClick = onOpenSpotifySettings)
                         .padding(horizontal = 16.dp, vertical = 15.dp)
                 ) {
@@ -259,7 +258,7 @@ fun AccountIntegrationsScreen(
                         Text(
                             text = "Spotify",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White
+                            color = SubTextPrimary
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -305,6 +304,7 @@ fun AccountIntegrationsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(SubCardBg)
+                        .border(0.75.dp, SubBorder, RoundedCornerShape(20.dp))
                         .clickable(onClick = onOpenDiscordSettings)
                         .padding(horizontal = 16.dp, vertical = 15.dp)
                 ) {
@@ -314,7 +314,7 @@ fun AccountIntegrationsScreen(
                         Text(
                             text = "Discord",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White
+                            color = SubTextPrimary
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -359,6 +359,7 @@ fun AccountIntegrationsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(SubCardBg)
+                        .border(0.75.dp, SubBorder, RoundedCornerShape(20.dp))
                 ) {
                     // ListenBrainz Row
                     Row(
@@ -371,7 +372,7 @@ fun AccountIntegrationsScreen(
                         Icon(
                             imageVector = Icons.Rounded.CloudQueue,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = SubTextPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -379,7 +380,7 @@ fun AccountIntegrationsScreen(
                             Text(
                                 text = "ListenBrainz",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                                color = Color.White
+                                color = SubTextPrimary
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -416,7 +417,7 @@ fun AccountIntegrationsScreen(
                         Icon(
                             imageVector = Icons.Rounded.Radio,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = SubTextPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -424,7 +425,7 @@ fun AccountIntegrationsScreen(
                             Text(
                                 text = "Last.fm",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                                color = Color.White
+                                color = SubTextPrimary
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -460,7 +461,7 @@ fun AccountIntegrationsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Sync,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = SubTextPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(14.dp))
@@ -468,7 +469,7 @@ fun AccountIntegrationsScreen(
                                 Text(
                                     text = "Pending offline scrobbles",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = Color.White
+                                    color = SubTextPrimary
                                 )
                                 Text(
                                     text = "${settings.pendingScrobbleCount} listens queued • Tap to sync now",
@@ -498,11 +499,15 @@ fun AccountIntegrationsScreen(
 }
 
 @Composable
-internal fun SpotifyGlyphIcon(modifier: Modifier = Modifier) {
+internal fun SpotifyGlyphIcon(
+    modifier: Modifier = Modifier,
+    glyphColor: Color = LocalAudraPalette.current.textPrimary,
+    cutoutColor: Color = LocalAudraPalette.current.surfaceBg
+) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        drawCircle(color = Color.White, radius = w * 0.48f, center = Offset(w * 0.5f, h * 0.5f))
+        drawCircle(color = glyphColor, radius = w * 0.48f, center = Offset(w * 0.5f, h * 0.5f))
         val arcs = listOf(
             Triple(0.35f, 0.25f, 0.085f),
             Triple(0.50f, 0.29f, 0.075f),
@@ -515,7 +520,7 @@ internal fun SpotifyGlyphIcon(modifier: Modifier = Modifier) {
             }
             drawPath(
                 path = path,
-                color = SubCardBg,
+                color = cutoutColor,
                 style = Stroke(width = w * strokeFrac, cap = StrokeCap.Round)
             )
         }
@@ -523,24 +528,28 @@ internal fun SpotifyGlyphIcon(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun DiscordGlyphIcon(modifier: Modifier = Modifier) {
+internal fun DiscordGlyphIcon(
+    modifier: Modifier = Modifier,
+    glyphColor: Color = LocalAudraPalette.current.textPrimary,
+    cutoutColor: Color = LocalAudraPalette.current.surfaceBg
+) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         // Clean monochrome controller/visor glyph matching Discord's silhouette
         drawRoundRect(
-            color = Color.White,
+            color = glyphColor,
             topLeft = Offset(w * 0.08f, h * 0.20f),
             size = Size(w * 0.84f, h * 0.60f),
             cornerRadius = CornerRadius(w * 0.26f, w * 0.26f)
         )
         drawCircle(
-            color = SubCardBg,
+            color = cutoutColor,
             radius = w * 0.095f,
             center = Offset(w * 0.36f, h * 0.50f)
         )
         drawCircle(
-            color = SubCardBg,
+            color = cutoutColor,
             radius = w * 0.095f,
             center = Offset(w * 0.64f, h * 0.50f)
         )

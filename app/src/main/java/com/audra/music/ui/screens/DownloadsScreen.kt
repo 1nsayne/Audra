@@ -49,7 +49,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +68,7 @@ import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.LocalAudraPalette
@@ -94,6 +97,49 @@ fun DownloadsScreen(
     val primaryBtnFg = if (isLight) Color.White else Color(0xFF0E0E11)
 
     val downloadedTracks = uiState.downloadedTracks
+    var trackPendingDelete by remember { mutableStateOf<Track?>(null) }
+
+    trackPendingDelete?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { trackPendingDelete = null },
+            containerColor = palette.elevatedBg,
+            titleContentColor = textPrimary,
+            textContentColor = textSecondary,
+            shape = RoundedCornerShape(22.dp),
+            title = {
+                Text(
+                    text = "Delete downloaded song?",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = "Remove \"${pending.title}\" from Music/Audra and offline storage?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = textSecondary
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { trackPendingDelete = null }) {
+                    Text("Cancel", color = textSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        trackPendingDelete = null
+                        onRemoveDownload(pending)
+                    }
+                ) {
+                    Text(
+                        text = "Delete",
+                        color = if (isLight) Color(0xFFDC2626) else Color(0xFFFF6B7A),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        )
+    }
 
     val spinTransition = rememberInfiniteTransition(label = "downloadsRescanSpin")
     val spinAngle by spinTransition.animateFloat(
@@ -135,22 +181,7 @@ fun DownloadsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(cardBg)
-                            .border(0.75.dp, palette.borderColor, CircleShape)
-                            .clickable(onClick = onBack)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = "Back",
-                            tint = textPrimary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+                    AudraBackButton(onClick = onBack)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -212,6 +243,7 @@ fun DownloadsScreen(
                         .padding(horizontal = 16.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(cardBg)
+                        .border(0.75.dp, palette.borderColor, RoundedCornerShape(18.dp))
                         .clickable(onClick = onRequestPermission)
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
@@ -460,6 +492,7 @@ fun DownloadsScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .background(cardBg)
+                            .border(0.75.dp, palette.borderColor, RoundedCornerShape(18.dp))
                     ) {
                         downloadedTracks.forEachIndexed { idx, track ->
                             val isActive = uiState.hasActiveTrack && uiState.currentTrack.id == track.id
@@ -537,26 +570,28 @@ fun DownloadsScreen(
                                 }
 
                                 IconButton(
-                                    onClick = { onRemoveDownload(track) },
-                                    modifier = Modifier.size(34.dp)
+                                    onClick = { trackPendingDelete = track },
+                                    modifier = Modifier.size(40.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
                                         contentDescription = "Remove download",
                                         tint = textSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
 
+                                Spacer(modifier = Modifier.width(4.dp))
+
                                 IconButton(
                                     onClick = { onTrackMore(track) },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(40.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.MoreVert,
                                         contentDescription = "More options",
                                         tint = textSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                             }
@@ -582,6 +617,7 @@ fun DownloadsScreen(
                         .padding(horizontal = 24.dp, vertical = 28.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(cardBg)
+                        .border(0.75.dp, palette.borderColor, RoundedCornerShape(20.dp))
                         .padding(horizontal = 24.dp, vertical = 32.dp)
                 ) {
                     Box(

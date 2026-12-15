@@ -49,13 +49,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.ListenTogetherState
-import com.audra.music.ui.theme.AudraAccentCyan
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.theme.AudraAccentEmerald
 import com.audra.music.ui.theme.AudraAccentYtRed
+import com.audra.music.ui.theme.LocalAudraPalette
 
-private val LtBg = Color(0xFF000000)
-private val LtCardBg = Color(0xFF161618)
-private val LtGray = Color(0xFF8E8E93)
+private val LtBg: Color
+    @Composable get() = LocalAudraPalette.current.baseBg
+private val LtCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val LtChipBg: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val LtBorder: Color
+    @Composable get() = LocalAudraPalette.current.borderColor
+private val LtTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val LtGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
 
 @Composable
 fun ListenTogetherScreen(
@@ -67,6 +77,10 @@ fun ListenTogetherScreen(
     onLeaveRoom: () -> Unit,
     onCopiedNotice: (String) -> Unit
 ) {
+    val palette = LocalAudraPalette.current
+    val primaryBtnBg = if (palette.isLight) Color(0xFF111114) else Color.White
+    val primaryBtnFg = if (palette.isLight) Color.White else Color.Black
+    val liveGreen = if (palette.isLight) Color(0xFF137A37) else AudraAccentEmerald
     var joinCode by remember { mutableStateOf("") }
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -83,22 +97,7 @@ fun ListenTogetherScreen(
         // Header
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF141416))
-                        .border(0.75.dp, Color(0xFF28282C), CircleShape)
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+                AudraBackButton(onClick = onBack)
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -109,7 +108,7 @@ fun ListenTogetherScreen(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.6).sp
                     ),
-                    color = Color.White
+                    color = LtTextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -129,7 +128,7 @@ fun ListenTogetherScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
                         .background(LtCardBg)
-                        .border(0.85.dp, AudraAccentEmerald.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
+                        .border(0.85.dp, liveGreen.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -143,13 +142,13 @@ fun ListenTogetherScreen(
                                 modifier = Modifier
                                     .size(9.dp)
                                     .clip(CircleShape)
-                                    .background(AudraAccentEmerald)
+                                    .background(liveGreen)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (state.isHost) "HOSTING LIVE" else "SYNCED LISTENER",
                                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.9.sp),
-                                color = AudraAccentEmerald
+                                color = liveGreen
                             )
                         }
                         Text(
@@ -165,7 +164,7 @@ fun ListenTogetherScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF212125))
+                            .background(LtChipBg)
                             .padding(vertical = 18.dp)
                     ) {
                         Text(
@@ -181,7 +180,7 @@ fun ListenTogetherScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 3.sp
                             ),
-                            color = Color.White
+                            color = LtTextPrimary
                         )
                     }
 
@@ -194,15 +193,15 @@ fun ListenTogetherScreen(
                                 .weight(1f)
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(13.dp))
-                                .background(Color.White)
+                                .background(primaryBtnBg)
                                 .clickable {
                                     clipboard.setText(AnnotatedString(state.roomCode))
                                     onCopiedNotice("Copied room code ${state.roomCode}")
                                 }
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = Color.Black, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = primaryBtnFg, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy code", style = MaterialTheme.typography.labelLarge, color = Color.Black)
+                            Text("Copy code", style = MaterialTheme.typography.labelLarge, color = primaryBtnFg)
                         }
 
                         Row(
@@ -212,7 +211,8 @@ fun ListenTogetherScreen(
                                 .weight(1f)
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(13.dp))
-                                .background(Color(0xFF28282D))
+                                .background(LtChipBg)
+                                .border(0.75.dp, LtBorder, RoundedCornerShape(13.dp))
                                 .clickable {
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
@@ -224,9 +224,9 @@ fun ListenTogetherScreen(
                                     context.startActivity(Intent.createChooser(shareIntent, "Share Audra room code"))
                                 }
                         ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = LtTextPrimary, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            Text("Share", style = MaterialTheme.typography.labelLarge, color = LtTextPrimary)
                         }
                     }
 
@@ -235,14 +235,14 @@ fun ListenTogetherScreen(
                         Icon(
                             imageVector = Icons.Rounded.MusicNote,
                             contentDescription = null,
-                            tint = AudraAccentCyan,
+                            tint = LtTextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = state.statusText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White
+                            color = LtTextPrimary
                         )
                     }
 
@@ -253,14 +253,14 @@ fun ListenTogetherScreen(
                             .fillMaxWidth()
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(AudraAccentYtRed.copy(alpha = 0.16f))
-                            .border(0.75.dp, AudraAccentYtRed.copy(alpha = 0.4f), RoundedCornerShape(13.dp))
+                            .background(AudraAccentYtRed.copy(alpha = 0.14f))
+                            .border(0.75.dp, AudraAccentYtRed.copy(alpha = 0.35f), RoundedCornerShape(13.dp))
                             .clickable(onClick = onLeaveRoom)
                     ) {
                         Text(
                             text = if (state.isHost) "End Session" else "Leave Room",
                             style = MaterialTheme.typography.labelLarge,
-                            color = AudraAccentYtRed
+                            color = if (palette.isLight) Color(0xFFDC2626) else AudraAccentYtRed
                         )
                     }
                 }
@@ -274,6 +274,7 @@ fun ListenTogetherScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(LtCardBg)
+                        .border(0.75.dp, LtBorder, RoundedCornerShape(20.dp))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -281,7 +282,7 @@ fun ListenTogetherScreen(
                         Icon(
                             imageVector = Icons.Rounded.Groups,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = LtTextPrimary,
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -289,7 +290,7 @@ fun ListenTogetherScreen(
                             Text(
                                 text = "Host a room",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = LtTextPrimary
                             )
                             Text(
                                 text = "Start playing any song and friends with your code stay synced in time.",
@@ -304,13 +305,13 @@ fun ListenTogetherScreen(
                             .fillMaxWidth()
                             .height(46.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White)
+                            .background(primaryBtnBg)
                             .clickable(onClick = onCreateRoom)
                     ) {
                         Text(
                             text = "Create room",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color.Black
+                            color = primaryBtnFg
                         )
                     }
                 }
@@ -324,13 +325,14 @@ fun ListenTogetherScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(LtCardBg)
+                        .border(0.75.dp, LtBorder, RoundedCornerShape(20.dp))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = "Join with a code",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White
+                        color = LtTextPrimary
                     )
                     OutlinedTextField(
                         value = joinCode,
@@ -338,11 +340,11 @@ fun ListenTogetherScreen(
                         label = { Text("Enter 6-character code (e.g. K7M4P9)") },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color.White,
-                            unfocusedBorderColor = Color(0xFF323236),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedLabelColor = Color.White,
+                            focusedBorderColor = LtTextPrimary,
+                            unfocusedBorderColor = LtBorder,
+                            focusedTextColor = LtTextPrimary,
+                            unfocusedTextColor = LtTextPrimary,
+                            focusedLabelColor = LtTextPrimary,
                             unfocusedLabelColor = LtGray
                         ),
                         modifier = Modifier.fillMaxWidth()
@@ -354,13 +356,13 @@ fun ListenTogetherScreen(
                             .fillMaxWidth()
                             .height(46.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (canJoin) AudraAccentCyan else Color(0xFF28282D))
+                            .background(if (canJoin) primaryBtnBg else LtChipBg)
                             .clickable(enabled = canJoin) { onJoinRoom(joinCode) }
                     ) {
                         Text(
                             text = "Join room",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = if (canJoin) Color.Black else LtGray
+                            color = if (canJoin) primaryBtnFg else LtGray
                         )
                     }
                 }
