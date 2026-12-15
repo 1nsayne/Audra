@@ -6,6 +6,20 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.17 — *Simple What's New & Combined Live Updates*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Redesigned **What's New** into a calm, simple, user-friendly layout, combined intermediate patches cleanly into live releases, and made the in-app update dialog smoothly scrollable across multi-version jumps.
+
+### UI / UX Fixes (`UI / UX`)
+- **Simple, User-Friendly What's New Screen:** Replaced bordered gold cards, rainbow badges, and duplicate filter bars with a clean matte dark layout grouped simply into **New**, **Improvements**, **Fixes**, and **Privacy & security**, written in plain everyday English.
+- **Scrollable In-App Update Notes:** Made the **What's New** card inside the update popup smoothly scrollable with a subtle fade & edge scroll indicator so users can easily read every combined update without cutoff.
+
+### Improvements (`BUFFED`)
+- **Combined Multi-Version Updates:** Updating from any older live version (such as `v1.1.0` to `v1.2.1`) automatically combines every release in between into one unified, deduplicated What's New list, and live GitHub Releases roll all intermediate patches cleanly into the target live version without internal test-build noise.
+
+---
+
 ## Patch 1.1.16 — *Complete Artist Songs & Show All*
 **Date:** December 15, 2026
 
