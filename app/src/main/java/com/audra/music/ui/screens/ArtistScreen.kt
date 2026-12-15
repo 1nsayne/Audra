@@ -1,6 +1,7 @@
 package com.audra.music.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,15 +67,22 @@ import com.audra.music.data.model.SearchArtistResult
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.components.AudraShelfSkeletonRow
 import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.LocalAudraPalette
 
-private val ArtistSubtleGray = Color(0xFF9A9AA2)
-private val ArtistCardBg = Color(0xFF1A1A1D)
-private val ArtistPillBg = Color(0xFF232328)
-private val ArtistDivider = Color.White.copy(alpha = 0.06f)
+private val ArtistTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val ArtistSubtleGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
+private val ArtistCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val ArtistPillBg: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val ArtistDivider: Color
+    @Composable get() = LocalAudraPalette.current.dividerColor
 
 private val GENERIC_ARTIST_LABELS = setOf(
     "youtube music", "unknown artist", "unknown", "spotify artist", "song", "artist", "various artists"
@@ -135,13 +143,13 @@ fun ArtistScreen(
         ) {
             // 1. YouTube Music–style Full-Bleed Artist Hero Banner
             item {
+                val heroImage = profile.bannerUrl ?: profile.avatarUrl
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(300.dp)
-                        .background(Color(0xFF16161A))
+                        .background(if (palette.isLight) Color(0xFFE6E6EC) else Color(0xFF16161A))
                 ) {
-                    val heroImage = profile.bannerUrl ?: profile.avatarUrl
                     if (!heroImage.isNullOrBlank()) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current)
@@ -154,29 +162,31 @@ fun ArtistScreen(
                         )
                     }
 
-                    // Top subtle scrim for status bar & back button legibility
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(100.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent)
+                    // Top subtle scrim for status bar & back button legibility over hero artwork
+                    if (!heroImage.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(100.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Black.copy(alpha = 0.54f), Color.Transparent)
+                                    )
                                 )
-                            )
-                    )
+                        )
+                    }
 
-                    // Smooth bottom fade into dark background
+                    // Smooth bottom fade into active theme background (Light / Dark / AMOLED)
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(185.dp)
+                            .height(195.dp)
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        baseBg.copy(alpha = 0.72f),
+                                        baseBg.copy(alpha = 0.80f),
                                         baseBg
                                     )
                                 )
@@ -184,22 +194,32 @@ fun ArtistScreen(
                     )
 
                     // Back Button
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .statusBarsPadding()
-                            .padding(start = 14.dp, top = 10.dp)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .clickable(onClick = onBack)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = "Back",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
+                    if (!heroImage.isNullOrBlank()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .padding(start = 14.dp, top = 10.dp)
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.48f))
+                                .clickable(onClick = onBack)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = "Back",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .padding(start = 14.dp, top = 10.dp)
+                        ) {
+                            AudraBackButton(onClick = onBack)
+                        }
                     }
 
                     // Artist Title & Monthly Audience
@@ -216,7 +236,7 @@ fun ArtistScreen(
                                 fontSize = 34.sp,
                                 letterSpacing = (-0.8).sp
                             ),
-                            color = Color.White,
+                            color = ArtistTextPrimary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -225,7 +245,7 @@ fun ArtistScreen(
                             Text(
                                 text = profile.subtitle,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.74f),
+                                color = ArtistSubtleGray,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -237,6 +257,8 @@ fun ArtistScreen(
             // 2. YouTube Music Action Pills (Play | Shuffle | Radio)
             item {
                 val hasSongs = profile.topSongs.isNotEmpty()
+                val primaryFill = if (palette.isLight) Color(0xFF111114) else Color.White
+                val primaryContent = if (palette.isLight) Color.White else Color.Black
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -251,7 +273,7 @@ fun ArtistScreen(
                             .weight(1f)
                             .height(42.dp)
                             .clip(CircleShape)
-                            .background(if (hasSongs) Color.White else Color.White.copy(alpha = 0.25f))
+                            .background(if (hasSongs) primaryFill else primaryFill.copy(alpha = 0.25f))
                             .clickable(enabled = hasSongs) {
                                 profile.topSongs.firstOrNull()?.let { first ->
                                     onPlayTrack(first, profile.topSongs)
@@ -261,14 +283,14 @@ fun ArtistScreen(
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = "Play",
-                            tint = Color.Black,
+                            tint = primaryContent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Play",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color.Black
+                            color = primaryContent
                         )
                     }
 
@@ -280,6 +302,7 @@ fun ArtistScreen(
                             .height(42.dp)
                             .clip(CircleShape)
                             .background(ArtistPillBg)
+                            .border(0.75.dp, palette.borderColor, CircleShape)
                             .clickable(enabled = hasSongs) {
                                 val shuffled = profile.topSongs.shuffled()
                                 shuffled.firstOrNull()?.let { first ->
@@ -290,14 +313,14 @@ fun ArtistScreen(
                         Icon(
                             imageVector = Icons.Rounded.Shuffle,
                             contentDescription = "Shuffle",
-                            tint = Color.White,
+                            tint = ArtistTextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Shuffle",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White
+                            color = ArtistTextPrimary
                         )
                     }
 
@@ -308,6 +331,7 @@ fun ArtistScreen(
                             .height(42.dp)
                             .clip(CircleShape)
                             .background(ArtistPillBg)
+                            .border(0.75.dp, palette.borderColor, CircleShape)
                             .clickable(enabled = hasSongs) {
                                 profile.topSongs.firstOrNull()?.let { first -> onStartRadio(first) }
                             }
@@ -316,14 +340,14 @@ fun ArtistScreen(
                         Icon(
                             imageVector = Icons.Rounded.Radio,
                             contentDescription = "Radio",
-                            tint = Color.White,
+                            tint = ArtistTextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Radio",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White
+                            color = ArtistTextPrimary
                         )
                     }
                 }
@@ -354,7 +378,7 @@ fun ArtistScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp
                         ),
-                        color = Color.White,
+                        color = ArtistTextPrimary,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp)
@@ -402,9 +426,11 @@ fun ArtistScreen(
                                 text = track.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
                                 ),
-                                color = if (isActive) Color(0xFF1DB954) else Color.White,
+                                color = if (isActive) {
+                                    if (palette.isLight) Color(0xFF137A37) else Color(0xFF1DB954)
+                                } else ArtistTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -426,7 +452,7 @@ fun ArtistScreen(
                         }
                         IconButton(
                             onClick = { onTrackMore(track) },
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
@@ -449,7 +475,7 @@ fun ArtistScreen(
                                 .padding(horizontal = 18.dp, vertical = 12.dp)
                         ) {
                             CircularProgressIndicator(
-                                color = Color.White,
+                                color = ArtistTextPrimary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -471,6 +497,7 @@ fun ArtistScreen(
                                 .height(40.dp)
                                 .clip(CircleShape)
                                 .background(ArtistPillBg)
+                                .border(0.75.dp, palette.borderColor, CircleShape)
                                 .clickable {
                                     if (showAllSongs) onCollapseAllSongs() else onExpandAllSongs()
                                 }
@@ -478,7 +505,7 @@ fun ArtistScreen(
                             Text(
                                 text = if (showAllSongs) "Show less" else "Show all",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = ArtistTextPrimary
                             )
                         }
                     }
@@ -517,7 +544,7 @@ fun ArtistScreen(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 20.sp
                             ),
-                            color = Color.White,
+                            color = ArtistTextPrimary,
                             modifier = Modifier.padding(horizontal = 18.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
@@ -547,7 +574,7 @@ fun ArtistScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 13.sp
                                         ),
-                                        color = Color.White,
+                                        color = ArtistTextPrimary,
                                         textAlign = TextAlign.Center,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
@@ -569,13 +596,14 @@ fun ArtistScreen(
                             .padding(top = 26.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(ArtistCardBg)
+                            .border(0.75.dp, palette.borderColor, RoundedCornerShape(16.dp))
                             .clickable { bioExpanded = !bioExpanded }
                             .padding(16.dp)
                     ) {
                         Text(
                             text = "About",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
+                            color = ArtistTextPrimary
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
@@ -605,7 +633,7 @@ private fun ArtistCollectionShelf(
                 fontWeight = FontWeight.Bold,
                 fontSize = 20.sp
             ),
-            color = Color.White,
+            color = ArtistTextPrimary,
             modifier = Modifier.padding(horizontal = 18.dp)
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -633,7 +661,7 @@ private fun ArtistCollectionShelf(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         ),
-                        color = Color.White,
+                        color = ArtistTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -661,12 +689,13 @@ fun ArtistPickerBottomSheet(
     onDismiss: () -> Unit,
     onSelectArtist: (String) -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF111113),
-        contentColor = Color.White,
+        containerColor = palette.elevatedBg,
+        contentColor = palette.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
@@ -680,13 +709,14 @@ fun ArtistPickerBottomSheet(
             Text(
                 text = "Go to artist",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
+                color = palette.textPrimary
             )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(ArtistCardBg)
+                    .border(0.75.dp, palette.borderColor, RoundedCornerShape(16.dp))
             ) {
                 artists.forEachIndexed { idx, artistName ->
                     if (idx > 0) {
@@ -716,7 +746,7 @@ fun ArtistPickerBottomSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Person,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = palette.textPrimary.copy(alpha = 0.85f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -724,7 +754,7 @@ fun ArtistPickerBottomSheet(
                         Text(
                             text = artistName,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White,
+                            color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)

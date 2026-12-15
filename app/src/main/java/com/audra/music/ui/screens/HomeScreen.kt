@@ -211,7 +211,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
+            contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         // 1. Clean Top Header: Brand Logo + Wordmark on left | Borderless Search + Compact Profile Avatar on right
@@ -235,7 +235,7 @@ fun HomeScreen(
                     text = "Audra",
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 23.sp,
+                        fontSize = 25.sp,
                         letterSpacing = (-0.5).sp
                     ),
                     color = AudraTextPrimary,
@@ -300,7 +300,7 @@ fun HomeScreen(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onOpenSearch)
                 ) {
@@ -312,12 +312,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(HomeChipSurface)
                         .border(
@@ -1156,12 +1156,15 @@ private fun SpotifyShortcutTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAudraPalette.current
+    val activeGreen = if (palette.isLight) Color(0xFF137A37) else Color(0xFF1DB954)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .height(54.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(HomeTileSurface)
+            .border(0.5.dp, AudraGlassBorder, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
     ) {
         AudraArtwork(
@@ -1178,7 +1181,7 @@ private fun SpotifyShortcutTile(
                 fontSize = 13.sp,
                 lineHeight = 16.sp
             ),
-            color = if (isActive) Color(0xFF1DB954) else AudraTextPrimary,
+            color = if (isActive) activeGreen else AudraTextPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -1188,7 +1191,7 @@ private fun SpotifyShortcutTile(
         if (isActive) {
             AnimatedEqualizerBars(
                 isPlaying = isPlaying,
-                color = Color(0xFF1DB954),
+                color = activeGreen,
                 maxHeight = 14.dp,
                 modifier = Modifier.padding(end = 10.dp)
             )
@@ -1204,6 +1207,7 @@ private fun QuickPickCompactRow(
     onPlay: () -> Unit,
     onMore: () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1237,9 +1241,11 @@ private fun QuickPickCompactRow(
                 text = track.title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
                 ),
-                color = if (isActive) track.artwork.accentColor else AudraTextPrimary,
+                color = if (isActive) {
+                    if (palette.isLight) AudraTextPrimary else track.artwork.accentColor
+                } else AudraTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1254,7 +1260,7 @@ private fun QuickPickCompactRow(
         }
         IconButton(
             onClick = onMore,
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier.size(40.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,

@@ -46,14 +46,19 @@ import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.audra.music.data.model.ArtworkSpec
+import com.audra.music.ui.theme.LocalAudraPalette
 
 private val ShimmerDarkBase = Color(0xFF0E0F12)
 private val ShimmerDarkHighlight = Color(0xFF1F2128)
+private val ShimmerLightBase = Color(0xFFE4E4EA)
+private val ShimmerLightHighlight = Color(0xFFF3F3F7)
 private val ArtworkMatteBlack = Color(0xFF121318)
 private val ArtworkMatteDeep = Color(0xFF0A0B0E)
+private val ArtworkLightTop = Color(0xFFE8E8EE)
+private val ArtworkLightBottom = Color(0xFFDCDCE4)
 
 /**
- * Smooth dark obsidian shimmer block used while song icons, album covers, playlists,
+ * Smooth theme-adaptive shimmer block used while song icons, album covers, playlists,
  * and remote feeds are loading.
  */
 @Composable
@@ -61,6 +66,9 @@ fun AudraShimmerBox(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(10.dp)
 ) {
+    val isLight = LocalAudraPalette.current.isLight
+    val base = if (isLight) ShimmerLightBase else ShimmerDarkBase
+    val highlight = if (isLight) ShimmerLightHighlight else ShimmerDarkHighlight
     val transition = rememberInfiniteTransition(label = "audraShimmer")
     val shift by transition.animateFloat(
         initialValue = -300f,
@@ -72,7 +80,7 @@ fun AudraShimmerBox(
         label = "shimmerOffset"
     )
     val brush = Brush.linearGradient(
-        colors = listOf(ShimmerDarkBase, ShimmerDarkHighlight, ShimmerDarkBase),
+        colors = listOf(base, highlight, base),
         start = Offset(shift, shift * 0.4f),
         end = Offset(shift + 280f, shift * 0.4f + 220f)
     )
@@ -84,8 +92,8 @@ fun AudraShimmerBox(
 }
 
 /**
- * Renders album/playlist/song artwork with a sleek black shimmer while the image loads
- * and a clean matte-black note tile if no image is available or loading fails.
+ * Renders album/playlist/song artwork with a theme-adaptive shimmer while loading
+ * and a clean matte placeholder tile if no image is available or loading fails.
  */
 @Composable
 fun AudraArtwork(
@@ -95,6 +103,7 @@ fun AudraArtwork(
     shape: Shape = RoundedCornerShape(cornerRadius),
     showGlassRim: Boolean = true
 ) {
+    val isLight = LocalAudraPalette.current.isLight
     val hasUri = !spec.imageUri.isNullOrBlank()
     var imageState by remember(spec.imageUri) {
         mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
@@ -106,21 +115,24 @@ fun AudraArtwork(
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    colors = listOf(ArtworkMatteBlack, ArtworkMatteDeep)
+                    colors = if (isLight) {
+                        listOf(ArtworkLightTop, ArtworkLightBottom)
+                    } else {
+                        listOf(ArtworkMatteBlack, ArtworkMatteDeep)
+                    }
                 )
             )
             .then(
                 if (showGlassRim) {
                     Modifier.border(
                         width = 0.75.dp,
-                        color = Color.White.copy(alpha = 0.12f),
+                        color = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f),
                         shape = shape
                     )
                 } else Modifier
             )
     ) {
         if (hasUri) {
-            // Show smooth dark black shimmer underneath until Coil delivers the real cover image
             if (imageState is AsyncImagePainter.State.Empty || imageState is AsyncImagePainter.State.Loading) {
                 AudraShimmerBox(
                     modifier = Modifier.fillMaxSize(),
@@ -130,7 +142,7 @@ fun AudraArtwork(
                 Icon(
                     imageVector = Icons.Rounded.MusicNote,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.24f),
+                    tint = if (isLight) Color.Black.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.24f),
                     modifier = Modifier.fillMaxSize(0.42f)
                 )
             }
@@ -149,7 +161,7 @@ fun AudraArtwork(
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.24f),
+                tint = if (isLight) Color.Black.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.24f),
                 modifier = Modifier.fillMaxSize(0.42f)
             )
         }

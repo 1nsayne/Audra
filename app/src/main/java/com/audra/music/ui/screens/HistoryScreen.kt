@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.history.HistoryEntry
 import com.audra.music.data.model.Track
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.components.TrackRow
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraGlassBorder
@@ -118,7 +119,10 @@ fun HistoryScreen(
     onTrackMore: (Track) -> Unit,
     onClearHistory: () -> Unit
 ) {
-    val accent = LocalAudraPalette.current.primaryGlow
+    val palette = LocalAudraPalette.current
+    val primaryBtnBg = if (palette.isLight) Color(0xFF111114) else Color.White
+    val primaryBtnFg = if (palette.isLight) Color.White else Color.Black
+    val destructiveRed = if (palette.isLight) Color(0xFFDC2626) else Color(0xFFFF6B7A)
     var showClearConfirm by remember { mutableStateOf(false) }
 
     val groups = remember(uiState.historyEntries, uiState.history) {
@@ -131,7 +135,7 @@ fun HistoryScreen(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            containerColor = AudraSurface,
+            containerColor = palette.elevatedBg,
             titleContentColor = AudraTextPrimary,
             textContentColor = AudraTextSecondary,
             title = { Text("Clear listening history?") },
@@ -143,7 +147,7 @@ fun HistoryScreen(
                         onClearHistory()
                     }
                 ) {
-                    Text("Clear", color = Color(0xFFFF6B7A), fontWeight = FontWeight.SemiBold)
+                    Text("Clear", color = destructiveRed, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -161,7 +165,7 @@ fun HistoryScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // YouTube Music–style top header: Back + History + Clear + Search
+        // Top header: Back + History + Clear + Search
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -169,21 +173,7 @@ fun HistoryScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = AudraTextPrimary,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
+                AudraBackButton(onClick = onBack)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -203,7 +193,7 @@ fun HistoryScreen(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .clickable { showClearConfirm = true }
                     ) {
@@ -219,7 +209,7 @@ fun HistoryScreen(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onOpenSearch)
                 ) {
@@ -285,13 +275,13 @@ fun HistoryScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(accent)
+                            .clip(CircleShape)
+                            .background(primaryBtnBg)
                             .clickable { onPlayTrack(allHistoryTracks.first(), allHistoryTracks) }
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = primaryBtnFg, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Play All", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                        Text("Play All", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = primaryBtnFg)
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -299,9 +289,9 @@ fun HistoryScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(AudraSurfaceElevated)
-                            .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
+                            .clip(CircleShape)
+                            .background(AudraSurface)
+                            .border(0.75.dp, AudraGlassBorder, CircleShape)
                             .clickable {
                                 val shuffled = allHistoryTracks.shuffled()
                                 onPlayTrack(shuffled.first(), shuffled)
@@ -309,7 +299,7 @@ fun HistoryScreen(
                     ) {
                         Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = AudraTextPrimary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Shuffle", style = MaterialTheme.typography.labelLarge, color = AudraTextPrimary)
+                        Text("Shuffle", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = AudraTextPrimary)
                     }
                 }
             }

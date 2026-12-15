@@ -56,12 +56,27 @@ import com.audra.music.BuildConfig
 import com.audra.music.data.update.AppUpdateManager
 import com.audra.music.data.update.AppUpdateState
 import com.audra.music.data.update.AppUpdateStatus
+import com.audra.music.ui.theme.LocalAudraPalette
 import kotlin.math.roundToInt
 
-private val UpdateDialogBg = Color(0xFF141417)
-private val UpdateCardBg = Color(0xFF1C1C20)
-private val UpdateSecondaryBtnBg = Color(0xFF25252A)
-private val UpdateMutedText = Color(0xFF9A9AA2)
+private val UpdateDialogBg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFFFFFFFF) else Color(0xFF141417)
+private val UpdateCardBg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFFF4F4F6) else Color(0xFF1C1C20)
+private val UpdateSecondaryBtnBg: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val UpdatePrimaryText: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val UpdateBodyText: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF27272A) else Color(0xFFE4E4E9)
+private val UpdateMutedText: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
+private val UpdateDetailText: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF52525B) else Color(0xFFA8A8B2)
+private val UpdatePrimaryBtnBg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF111114) else Color.White
+private val UpdatePrimaryBtnFg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color.White else Color.Black
 private val UpdateReadyGreen = Color(0xFF34C759)
 
 @Composable
@@ -112,7 +127,7 @@ fun AppUpdateDialog(
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp
                         ),
-                        color = Color.White
+                        color = UpdatePrimaryText
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     val sizeText = AppUpdateManager.formatMegabytes(info.apkSizeBytes)
@@ -131,7 +146,7 @@ fun AppUpdateDialog(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(UpdateSecondaryBtnBg)
                             .clickable(onClick = onMinimize)
@@ -139,7 +154,7 @@ fun AppUpdateDialog(
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "Minimize",
-                            tint = Color.White,
+                            tint = UpdatePrimaryText,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -147,7 +162,7 @@ fun AppUpdateDialog(
                     Icon(
                         imageVector = Icons.Rounded.SystemUpdate,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = UpdatePrimaryText.copy(alpha = 0.85f),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -155,15 +170,16 @@ fun AppUpdateDialog(
 
             // Simple, User-Friendly & Smoothly Scrollable What's New Card
             val whatsNewScrollState = rememberScrollState()
+            val scrollThumbColor = UpdatePrimaryText.copy(alpha = 0.24f)
+            val cardSurface = UpdateCardBg
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 110.dp, max = 300.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(UpdateCardBg)
+                    .background(cardSurface)
                     .drawWithContent {
                         drawContent()
-                        // Subtle native right-edge scrollbar thumb when content overflows
                         val maxScroll = whatsNewScrollState.maxValue
                         if (maxScroll > 0) {
                             val totalContentHeight = size.height + maxScroll
@@ -175,7 +191,7 @@ fun AppUpdateDialog(
                             val thumbTop = paddingV + availableTrack * scrollFraction
                             val thumbWidth = 2.5.dp.toPx()
                             drawRoundRect(
-                                color = Color.White.copy(alpha = 0.24f),
+                                color = scrollThumbColor,
                                 topLeft = Offset(size.width - thumbWidth - 5.dp.toPx(), thumbTop),
                                 size = Size(thumbWidth, thumbHeight),
                                 cornerRadius = CornerRadius(thumbWidth, thumbWidth)
@@ -205,12 +221,12 @@ fun AppUpdateDialog(
                             fontWeight = FontWeight.Normal,
                             lineHeight = 20.sp
                         ),
-                        color = Color(0xFFE4E4E9)
+                        color = UpdateBodyText
                     )
 
                     if (info.whatsNewItems.isNotEmpty()) {
                         HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.07f),
+                            color = LocalAudraPalette.current.dividerColor,
                             thickness = 0.6.dp
                         )
 
@@ -224,7 +240,7 @@ fun AppUpdateDialog(
                                             fontSize = 13.5.sp,
                                             lineHeight = 18.sp
                                         ),
-                                        color = Color.White
+                                        color = UpdatePrimaryText
                                     )
                                     if (entry.detail.isNotBlank()) {
                                         Text(
@@ -233,7 +249,7 @@ fun AppUpdateDialog(
                                                 lineHeight = 18.sp,
                                                 fontSize = 12.5.sp
                                             ),
-                                            color = Color(0xFFA8A8B2)
+                                            color = UpdateDetailText
                                         )
                                     }
                                 }
@@ -251,7 +267,7 @@ fun AppUpdateDialog(
                             .height(26.dp)
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, UpdateCardBg)
+                                    colors = listOf(Color.Transparent, cardSurface)
                                 )
                             )
                     )
@@ -280,14 +296,14 @@ fun AppUpdateDialog(
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = Color.White
+                                color = UpdatePrimaryText
                             )
                         }
                         if (state.totalBytes > 0L) {
                             LinearProgressIndicator(
                                 progress = { state.progress.coerceIn(0f, 1f) },
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = 0.14f),
+                                color = UpdatePrimaryText,
+                                trackColor = UpdatePrimaryText.copy(alpha = 0.14f),
                                 strokeCap = StrokeCap.Round,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -296,8 +312,8 @@ fun AppUpdateDialog(
                             )
                         } else {
                             LinearProgressIndicator(
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = 0.14f),
+                                color = UpdatePrimaryText,
+                                trackColor = UpdatePrimaryText.copy(alpha = 0.14f),
                                 strokeCap = StrokeCap.Round,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -316,8 +332,8 @@ fun AppUpdateDialog(
                             color = UpdateMutedText
                         )
                         LinearProgressIndicator(
-                            color = Color.White,
-                            trackColor = Color.White.copy(alpha = 0.14f),
+                            color = UpdatePrimaryText,
+                            trackColor = UpdatePrimaryText.copy(alpha = 0.14f),
                             strokeCap = StrokeCap.Round,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -341,7 +357,7 @@ fun AppUpdateDialog(
                         Text(
                             text = "Update verified and ready to install.",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White
+                            color = UpdatePrimaryText
                         )
                     }
                 }
@@ -354,13 +370,13 @@ fun AppUpdateDialog(
                         Icon(
                             imageVector = Icons.Rounded.ErrorOutline,
                             contentDescription = null,
-                            tint = Color(0xFFFF6B6B),
+                            tint = Color(0xFFEF4444),
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = state.errorMessage ?: "Download failed. Please try again.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFFF8E8E)
+                            color = if (LocalAudraPalette.current.isLight) Color(0xFFDC2626) else Color(0xFFFF8E8E)
                         )
                     }
                 }
@@ -396,13 +412,13 @@ fun AppUpdateDialog(
                                 .weight(1.4f)
                                 .height(44.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(UpdatePrimaryBtnBg)
                                 .clickable(onClick = onMinimize)
                         ) {
                             Text(
                                 text = "Minimize",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.Black
+                                color = UpdatePrimaryBtnFg
                             )
                         }
                     }
@@ -425,7 +441,7 @@ fun AppUpdateDialog(
                             Text(
                                 text = "Minimize",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                color = Color.White
+                                color = UpdatePrimaryText
                             )
                         }
                         Box(
@@ -434,13 +450,13 @@ fun AppUpdateDialog(
                                 .weight(1.4f)
                                 .height(44.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(UpdatePrimaryBtnBg)
                                 .clickable(onClick = onInstallNow)
                         ) {
                             Text(
                                 text = "Install now",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.Black
+                                color = UpdatePrimaryBtnFg
                             )
                         }
                     }
@@ -472,13 +488,13 @@ fun AppUpdateDialog(
                                 .weight(1.4f)
                                 .height(44.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(UpdatePrimaryBtnBg)
                                 .clickable(onClick = onStartDownload)
                         ) {
                             Text(
                                 text = if (state.status == AppUpdateStatus.ERROR) "Try again" else "Update now",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.Black
+                                color = UpdatePrimaryBtnFg
                             )
                         }
                     }
@@ -509,22 +525,27 @@ fun MinimizedUpdatePill(
             AppUpdateStatus.ERROR
         )
 
+    val isLight = LocalAudraPalette.current.isLight
+    val pillBg = if (isLight) Color(0xF8FFFFFF) else Color(0xF01C1C21)
+    val pillFg = UpdatePrimaryText
     AnimatedVisibility(
         visible = showPill,
         enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
         exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-        modifier = modifier
-            .statusBarsPadding()
-            .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+        modifier = modifier.padding(horizontal = 16.dp)
     ) {
         if (info != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
-                    .shadow(14.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.65f))
+                    .shadow(
+                        elevation = if (isLight) 8.dp else 14.dp,
+                        shape = CircleShape,
+                        spotColor = Color.Black.copy(alpha = if (isLight) 0.16f else 0.65f)
+                    )
                     .clip(CircleShape)
-                    .background(Color(0xF01C1C21))
+                    .background(pillBg)
                     .clickable(onClick = onExpandOrInstall)
                     .padding(horizontal = 14.dp, vertical = 9.dp)
             ) {
@@ -533,14 +554,14 @@ fun MinimizedUpdatePill(
                         if (state.totalBytes > 0L) {
                             CircularProgressIndicator(
                                 progress = { state.progress.coerceIn(0f, 1f) },
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = 0.18f),
+                                color = pillFg,
+                                trackColor = pillFg.copy(alpha = 0.18f),
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                         } else {
                             CircularProgressIndicator(
-                                color = Color.White,
+                                color = pillFg,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -552,7 +573,7 @@ fun MinimizedUpdatePill(
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = Color.White,
+                            color = pillFg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -560,14 +581,14 @@ fun MinimizedUpdatePill(
 
                     AppUpdateStatus.VERIFYING -> {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = pillFg,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "Verifying v${info.latestVersion}…",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                            color = pillFg,
                             maxLines = 1
                         )
                     }
@@ -582,7 +603,7 @@ fun MinimizedUpdatePill(
                         Text(
                             text = "v${info.latestVersion} ready • Tap to install",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                            color = pillFg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -592,13 +613,13 @@ fun MinimizedUpdatePill(
                         Icon(
                             imageVector = Icons.Rounded.ErrorOutline,
                             contentDescription = null,
-                            tint = Color(0xFFFF6B6B),
+                            tint = Color(0xFFEF4444),
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "Update failed • Tap to retry",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                            color = pillFg,
                             maxLines = 1
                         )
                     }

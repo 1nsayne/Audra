@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.SdStorage
@@ -199,6 +200,31 @@ fun AnimatedEqualizerBars(
 }
 
 @Composable
+fun AudraBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "Back"
+) {
+    val palette = LocalAudraPalette.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(palette.surfaceBg)
+            .border(0.75.dp, palette.borderColor, CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+            contentDescription = contentDescription,
+            tint = palette.textPrimary,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+@Composable
 fun AudraFilterChip(
     label: String,
     selected: Boolean,
@@ -206,33 +232,24 @@ fun AudraFilterChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAudraPalette.current
+    val selectedBg = if (palette.isLight) Color(0xFF111114) else Color.White
+    val selectedText = if (palette.isLight) Color.White else Color.Black
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .clip(CircleShape)
-            .background(
-                if (selected) {
-                    Brush.horizontalGradient(
-                        listOf(accentColor.copy(alpha = 0.9f), accentColor.copy(alpha = 0.65f))
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.05f))
-                    )
-                }
-            )
-            .border(
-                width = 0.75.dp,
-                color = if (selected) Color.White.copy(alpha = 0.35f) else AudraGlassBorder,
-                shape = CircleShape
-            )
+            .background(if (selected) selectedBg else palette.chipBg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .padding(horizontal = 15.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) Color.White else AudraTextSecondary
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (selected) selectedText else palette.textPrimary.copy(alpha = 0.84f)
         )
     }
 }

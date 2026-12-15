@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.LibraryCategoryTab
@@ -89,14 +90,18 @@ fun LibraryScreen(
     onClearHistory: () -> Unit = {},
     onOpenArtist: (String, String?) -> Unit = { _, _ -> }
 ) {
-    val accent = LocalAudraPalette.current.primaryGlow
+    val palette = LocalAudraPalette.current
+    val accent = palette.primaryGlow
+    val primaryBtnBg = if (palette.isLight) Color(0xFF111114) else Color.White
+    val primaryBtnFg = if (palette.isLight) Color.White else Color.Black
+    val destructiveRed = if (palette.isLight) Color(0xFFDC2626) else Color(0xFFFF6B7A)
     val layout = LocalAudraLayout.current
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            containerColor = AudraSurface,
+            containerColor = palette.elevatedBg,
             titleContentColor = AudraTextPrimary,
             textContentColor = AudraTextSecondary,
             title = { Text("Clear listening history?") },
@@ -108,7 +113,7 @@ fun LibraryScreen(
                         onClearHistory()
                     }
                 ) {
-                    Text("Clear", color = Color(0xFFFF6B7A), fontWeight = FontWeight.SemiBold)
+                    Text("Clear", color = destructiveRed, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -141,24 +146,28 @@ fun LibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 16.dp, bottom = bottomContentPadding),
+        contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header
+        // Unified Top Header (matches Home & Explore metrics)
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 18.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Library",
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 25.sp,
+                            letterSpacing = (-0.5).sp
+                        ),
                         color = AudraTextPrimary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = if (uiState.isDeviceLibraryLoaded) {
                             "${filteredTracks.size} tracks • ${uiState.localTrackCount} scanned from device"
@@ -170,19 +179,27 @@ fun LibraryScreen(
                     )
                 }
                 if (uiState.hasAudioPermission) {
-                    IconButton(onClick = onRescanLibrary) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onRescanLibrary)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Rescan local music",
-                            tint = AudraAccentCyan
+                            tint = AudraTextPrimary.copy(alpha = 0.85f),
+                            modifier = Modifier.size(21.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.width(2.dp))
                 }
                 // YouTube Music–style History clock icon next to Search
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onOpenHistory)
                 ) {
@@ -197,7 +214,7 @@ fun LibraryScreen(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onOpenSearch)
                 ) {
@@ -216,34 +233,53 @@ fun LibraryScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 18.dp)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(AudraSurfaceElevated)
-                        .border(0.85.dp, AudraAccentCyan.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(AudraSurface)
+                        .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
                         .clickable(onClick = onRequestAudioPermission)
                         .padding(14.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AudraAccentCyan.copy(alpha = 0.16f))
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(palette.chipBg)
                     ) {
-                        Icon(Icons.Rounded.SdStorage, contentDescription = null, tint = AudraAccentCyan)
+                        Icon(
+                            Icons.Rounded.SdStorage,
+                            contentDescription = null,
+                            tint = AudraTextPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Scan Your Phone's Music",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "Scan your phone's music",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = AudraTextPrimary
                         )
                         Text(
-                            text = "Tap to grant audio permission and load local FLAC, WAV & MP3 files.",
+                            text = "Grant audio access to load local FLAC, WAV & MP3 files.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = AudraTextSecondary
+                            color = AudraTextSecondary,
+                            maxLines = 2
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(primaryBtnBg)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Allow",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = primaryBtnFg
                         )
                     }
                 }
@@ -294,7 +330,7 @@ fun LibraryScreen(
                                 .width(28.dp)
                                 .height(2.5.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) accent else Color.Transparent)
+                                .background(if (selected) AudraTextPrimary else Color.Transparent)
                         )
                     }
                 }
@@ -317,13 +353,13 @@ fun LibraryScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(accent)
+                                    .clip(CircleShape)
+                                    .background(primaryBtnBg)
                                     .clickable { onPlayTrack(filteredTracks.first(), filteredTracks) }
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = primaryBtnFg, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Play All", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                Text("Play All", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = primaryBtnFg)
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -331,9 +367,9 @@ fun LibraryScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(AudraSurfaceElevated)
-                                    .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
+                                    .clip(CircleShape)
+                                    .background(AudraSurface)
+                                    .border(0.75.dp, AudraGlassBorder, CircleShape)
                                     .clickable {
                                         val shuffled = filteredTracks.shuffled()
                                         onPlayTrack(shuffled.first(), shuffled)
@@ -341,7 +377,7 @@ fun LibraryScreen(
                             ) {
                                 Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = AudraTextPrimary, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Shuffle", style = MaterialTheme.typography.labelLarge, color = AudraTextPrimary)
+                                Text("Shuffle", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = AudraTextPrimary)
                             }
                         }
                     }
@@ -391,8 +427,8 @@ fun LibraryScreen(
                             .padding(horizontal = 20.dp)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(AudraAccentCyan.copy(alpha = 0.14f))
-                            .border(0.85.dp, AudraAccentCyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                            .background(AudraSurface)
+                            .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
                             .clickable(onClick = onCreatePlaylist)
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
@@ -400,10 +436,10 @@ fun LibraryScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(AudraAccentCyan.copy(alpha = 0.22f))
+                                .clip(CircleShape)
+                                .background(palette.chipBg)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = AudraAccentCyan)
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = AudraTextPrimary)
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -425,12 +461,8 @@ fun LibraryScreen(
                             .padding(horizontal = 20.dp)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(AudraSurfaceElevated.copy(alpha = 0.85f))
-                            .border(
-                                0.75.dp,
-                                if (playlist.isCustomEditable) AudraAccentCyan.copy(alpha = 0.35f) else AudraGlassBorder,
-                                RoundedCornerShape(16.dp)
-                            )
+                            .background(AudraSurface)
+                            .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
                             .clickable { onOpenCollection(playlist) }
                             .padding(10.dp)
                     ) {
@@ -451,11 +483,18 @@ fun LibraryScreen(
                             )
                         }
                         if (playlist.isCustomEditable) {
-                            Text(
-                                text = "CUSTOM",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AudraAccentCyan
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(palette.chipBg)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "Custom",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = AudraTextSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -567,13 +606,13 @@ fun LibraryScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(accent)
+                                    .clip(CircleShape)
+                                    .background(primaryBtnBg)
                                     .clickable { onPlayTrack(allHistoryTracks.first(), allHistoryTracks) }
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = primaryBtnFg, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Play All", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                Text("Play All", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = primaryBtnFg)
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -581,9 +620,9 @@ fun LibraryScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(AudraSurfaceElevated)
-                                    .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
+                                    .clip(CircleShape)
+                                    .background(AudraSurface)
+                                    .border(0.75.dp, AudraGlassBorder, CircleShape)
                                     .clickable {
                                         val shuffled = allHistoryTracks.shuffled()
                                         onPlayTrack(shuffled.first(), shuffled)
@@ -591,15 +630,15 @@ fun LibraryScreen(
                             ) {
                                 Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = AudraTextPrimary, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Shuffle", style = MaterialTheme.typography.labelLarge, color = AudraTextPrimary)
+                                Text("Shuffle", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = AudraTextPrimary)
                             }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(AudraSurfaceElevated)
-                                    .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
+                                    .clip(CircleShape)
+                                    .background(AudraSurface)
+                                    .border(0.75.dp, AudraGlassBorder, CircleShape)
                                     .clickable { showClearHistoryDialog = true }
                             ) {
                                 Icon(
@@ -665,12 +704,12 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(AudraAccentGold.copy(alpha = 0.16f))
+                                .background(palette.chipBg)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Folder,
                                 contentDescription = null,
-                                tint = AudraAccentGold,
+                                tint = AudraTextPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -682,7 +721,7 @@ fun LibraryScreen(
                                 color = AudraTextPrimary
                             )
                             Text(
-                                text = "$path • $count hi-res files",
+                                text = "$path • $count audio files",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AudraTextSecondary,
                                 maxLines = 1,
@@ -690,9 +729,9 @@ fun LibraryScreen(
                             )
                         }
                         Text(
-                            text = "FLAC/WAV",
+                            text = "LOCAL",
                             style = MaterialTheme.typography.labelSmall,
-                            color = AudraAccentCyan
+                            color = AudraTextSecondary
                         )
                     }
                 }

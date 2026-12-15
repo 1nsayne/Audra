@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.AudioSource
@@ -33,6 +34,7 @@ import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
+import com.audra.music.ui.theme.LocalAudraPalette
 
 @Composable
 fun TrackRow(
@@ -46,15 +48,18 @@ fun TrackRow(
     onMoreClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAudraPalette.current
+    val isLight = palette.isLight
+    val activeBg = if (isLight) Color(0xFFE8E8EE) else track.artwork.primaryColor.copy(alpha = 0.14f)
+    val activeTitleColor = if (isLight) palette.textPrimary else track.artwork.accentColor
+    val downloadTint = if (isLight) Color(0xFF0284C7) else AudraAccentCyan
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (isActive) track.artwork.primaryColor.copy(alpha = 0.14f)
-                else Color.Transparent
-            )
+            .background(if (isActive) activeBg else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
@@ -66,7 +71,7 @@ fun TrackRow(
                 if (isActive) {
                     AnimatedEqualizerBars(
                         isPlaying = isPlaying,
-                        color = track.artwork.primaryColor
+                        color = if (isLight) palette.textPrimary else track.artwork.primaryColor
                     )
                 } else {
                     Text(
@@ -104,8 +109,10 @@ fun TrackRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isActive) track.artwork.accentColor else AudraTextPrimary,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (isActive) activeTitleColor else AudraTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -115,7 +122,7 @@ fun TrackRow(
                     Icon(
                         imageVector = Icons.Rounded.DownloadDone,
                         contentDescription = "Downloaded",
-                        tint = AudraAccentCyan,
+                        tint = downloadTint,
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -150,13 +157,13 @@ fun TrackRow(
         if (onMoreClick != null) {
             IconButton(
                 onClick = onMoreClick,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "More",
                     tint = AudraTextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

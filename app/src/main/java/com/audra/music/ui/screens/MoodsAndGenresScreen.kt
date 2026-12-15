@@ -53,6 +53,7 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.components.AudraShelfSkeletonRow
 import com.audra.music.ui.components.AudraShimmerBox
 import com.audra.music.ui.components.AudraTrackRowSkeleton
@@ -103,6 +104,7 @@ fun MoodsAndGenresScreen(
     onSelectCategory: (MoodGenreItem) -> Unit,
     onRefresh: () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     var selectedFilter by remember { mutableStateOf(MoodFilterTab.ALL) }
     val countryLabel = uiState.countryName.ifBlank { uiState.countryCode }
 
@@ -135,21 +137,7 @@ fun MoodsAndGenresScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                AudraBackButton(onClick = onBack)
 
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -161,7 +149,7 @@ fun MoodsAndGenresScreen(
                             fontSize = 23.sp,
                             letterSpacing = (-0.4).sp
                         ),
-                        color = Color.White
+                        color = palette.textPrimary
                     )
                     Text(
                         text = countryLabel,
@@ -172,7 +160,7 @@ fun MoodsAndGenresScreen(
 
                 if (uiState.isLoadingExplore) {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = palette.textPrimary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(18.dp)
                     )
@@ -180,14 +168,14 @@ fun MoodsAndGenresScreen(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onRefresh)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Refresh",
-                            tint = Color.White.copy(alpha = 0.85f),
+                            tint = palette.textPrimary.copy(alpha = 0.85f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -197,6 +185,8 @@ fun MoodsAndGenresScreen(
 
         // Filter Pills
         item {
+            val activeBg = if (palette.isLight) Color(0xFF111114) else Color.White
+            val activeFg = if (palette.isLight) Color.White else Color.Black
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -206,7 +196,11 @@ fun MoodsAndGenresScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(if (active) Color.White else MoodCardSurface)
+                            .background(if (active) activeBg else MoodCardSurface)
+                            .then(
+                                if (active) Modifier
+                                else Modifier.border(0.75.dp, palette.borderColor, RoundedCornerShape(20.dp))
+                            )
                             .clickable { selectedFilter = tab }
                             .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
@@ -216,7 +210,7 @@ fun MoodsAndGenresScreen(
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp
                             ),
-                            color = if (active) Color.Black else Color.White
+                            color = if (active) activeFg else palette.textPrimary
                         )
                     }
                 }
@@ -289,7 +283,7 @@ private fun MoodGenreGridSection(
                 fontWeight = FontWeight.Bold,
                 fontSize = 20.sp
             ),
-            color = Color.White
+            color = AudraTextPrimary
         )
         Spacer(modifier = Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -323,12 +317,14 @@ internal fun MoodStripeTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAudraPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .height(50.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MoodCardSurface)
+            .border(0.5.dp, palette.borderColor, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -363,6 +359,7 @@ fun MoodCategoryDetailScreen(
     onPlayAllTracks: (List<Track>, String) -> Unit,
     onTrackMore: (Track) -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     val countryLabel = uiState.countryName.ifBlank { uiState.countryCode }
 
     Box(
@@ -371,9 +368,9 @@ fun MoodCategoryDetailScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        category.stripeColor.copy(alpha = 0.28f),
-                        Color(0xFF141418),
-                        AudraObsidian
+                        category.stripeColor.copy(alpha = if (palette.isLight) 0.14f else 0.24f),
+                        palette.baseBg,
+                        palette.baseBg
                     )
                 )
             )
@@ -388,21 +385,7 @@ fun MoodCategoryDetailScreen(
             // Top bar + big category header
             item {
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.35f))
-                            .clickable(onClick = onBack)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = "Back",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    AudraBackButton(onClick = onBack)
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -425,7 +408,7 @@ fun MoodCategoryDetailScreen(
                                     letterSpacing = 0.8.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
-                                color = Color.White.copy(alpha = 0.72f)
+                                color = palette.textSecondary
                             )
                             Text(
                                 text = category.title,
@@ -434,7 +417,7 @@ fun MoodCategoryDetailScreen(
                                     fontSize = 28.sp,
                                     letterSpacing = (-0.6).sp
                                 ),
-                                color = Color.White
+                                color = palette.textPrimary
                             )
                         }
                     }
@@ -474,7 +457,7 @@ fun MoodCategoryDetailScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp
                         ),
-                        color = Color.White,
+                        color = palette.textPrimary,
                         modifier = Modifier.padding(horizontal = 18.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -512,12 +495,12 @@ fun MoodCategoryDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 20.sp
                                 ),
-                                color = Color.White
+                                color = palette.textPrimary
                             )
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                    .border(0.75.dp, palette.borderColor, CircleShape)
                                     .clickable {
                                         onPlayAllTracks(uiState.moodCategoryTracks, category.title)
                                     }
@@ -526,7 +509,7 @@ fun MoodCategoryDetailScreen(
                                 Text(
                                     text = "Play all",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White
+                                    color = palette.textPrimary
                                 )
                             }
                         }
@@ -582,9 +565,11 @@ fun MoodCategoryDetailScreen(
                                                     text = track.title,
                                                     style = MaterialTheme.typography.titleMedium.copy(
                                                         fontSize = 15.sp,
-                                                        fontWeight = FontWeight.SemiBold
+                                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
                                                     ),
-                                                    color = if (isActive) Color(0xFF1DB954) else Color.White,
+                                                    color = if (isActive) {
+                                                        if (palette.isLight) Color(0xFF137A37) else Color(0xFF1DB954)
+                                                    } else palette.textPrimary,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -596,7 +581,7 @@ fun MoodCategoryDetailScreen(
                                                         Icon(
                                                             imageVector = Icons.Rounded.DownloadDone,
                                                             contentDescription = "Offline",
-                                                            tint = AudraAccentCyan,
+                                                            tint = if (palette.isLight) Color(0xFF0284C7) else AudraAccentCyan,
                                                             modifier = Modifier.size(13.dp)
                                                         )
                                                     }
@@ -611,7 +596,7 @@ fun MoodCategoryDetailScreen(
                                             }
                                             IconButton(
                                                 onClick = { onTrackMore(track) },
-                                                modifier = Modifier.size(34.dp)
+                                                modifier = Modifier.size(40.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.MoreVert,

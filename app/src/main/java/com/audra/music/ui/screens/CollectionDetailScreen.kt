@@ -87,17 +87,18 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraAccentGold
 import com.audra.music.ui.theme.AudraAccentYtRed
-import com.audra.music.ui.theme.AudraObsidian
 import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.LocalAudraLayout
+import com.audra.music.ui.theme.LocalAudraPalette
 import com.audra.music.ui.theme.AudraTextTertiary
 
 private enum class PlaylistSortOrder(val label: String) {
@@ -109,10 +110,14 @@ private enum class PlaylistSortOrder(val label: String) {
     DURATION("Duration")
 }
 
-private val MenuGlassBg = Color(0xFF1A1B1F)
-private val MenuGlassBorder = Color(0xFF303238)
-private val MenuDividerColor = Color(0xFF2B2D33)
-private val PillSurface = Color(0xFF141416)
+private val MenuGlassBg: Color
+    @Composable get() = LocalAudraPalette.current.elevatedBg
+private val MenuGlassBorder: Color
+    @Composable get() = LocalAudraPalette.current.borderColor
+private val MenuDividerColor: Color
+    @Composable get() = LocalAudraPalette.current.dividerColor
+private val PillSurface: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
 
 @Composable
 fun CollectionDetailScreen(
@@ -141,6 +146,11 @@ fun CollectionDetailScreen(
     onRemoveTrack: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val palette = LocalAudraPalette.current
+    val isLight = palette.isLight
+    val activeAccent = if (isLight) Color(0xFF0284C7) else AudraAccentCyan
+    val primaryBtnBg = if (isLight) Color(0xFF111114) else Color.White
+    val primaryBtnFg = if (isLight) Color.White else Color.Black
     val liveCollection = uiState.collections.find { it.id == collection.id }
         ?: uiState.exploreNewReleases.find { it.id == collection.id }
         ?: uiState.exploreCharts.find { it.id == collection.id }
@@ -190,10 +200,9 @@ fun CollectionDetailScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        primary.copy(alpha = 0.28f),
-                        Color(0xFF141416),
-                        Color(0xFF111113),
-                        AudraObsidian
+                        primary.copy(alpha = if (isLight) 0.14f else 0.28f),
+                        palette.baseBg,
+                        palette.baseBg
                     )
                 )
             )
@@ -212,33 +221,18 @@ fun CollectionDetailScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(PillSurface.copy(alpha = 0.88f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-                            .clickable(onClick = onBack)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = "Back",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+                    AudraBackButton(onClick = onBack)
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    // Unified Dark Pill: Search | Order/Sort | More (...)
+                    // Unified Theme-Adaptive Pill: Search | Order/Sort | More (...)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .height(42.dp)
                             .clip(CircleShape)
-                            .background(PillSurface.copy(alpha = 0.90f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                            .background(PillSurface.copy(alpha = if (isLight) 0.96f else 0.90f))
+                            .border(0.75.dp, palette.borderColor, CircleShape)
                             .padding(horizontal = 6.dp)
                     ) {
                         // 1. Search toggle (Search <-> X)
@@ -252,7 +246,7 @@ fun CollectionDetailScreen(
                             Icon(
                                 imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
                                 contentDescription = "Search in playlist",
-                                tint = Color.White,
+                                tint = palette.textPrimary,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -266,7 +260,7 @@ fun CollectionDetailScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Sort,
                                     contentDescription = "Sort order",
-                                    tint = if (sortOrder != PlaylistSortOrder.DEFAULT) AudraAccentCyan else Color.White,
+                                    tint = if (sortOrder != PlaylistSortOrder.DEFAULT) activeAccent else palette.textPrimary,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
@@ -275,7 +269,7 @@ fun CollectionDetailScreen(
                                 expanded = showSortMenu,
                                 onDismissRequest = { showSortMenu = false },
                                 shape = RoundedCornerShape(22.dp),
-                                containerColor = MenuGlassBg.copy(alpha = 0.96f),
+                                containerColor = MenuGlassBg.copy(alpha = 0.98f),
                                 modifier = Modifier
                                     .widthIn(min = 210.dp)
                                     .border(0.75.dp, MenuGlassBorder, RoundedCornerShape(22.dp))
@@ -297,7 +291,7 @@ fun CollectionDetailScreen(
                                             style = MaterialTheme.typography.bodyLarge.copy(
                                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                             ),
-                                            color = Color.White,
+                                            color = palette.textPrimary,
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (selected) {
@@ -305,7 +299,7 @@ fun CollectionDetailScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
                                                 contentDescription = null,
-                                                tint = Color.White,
+                                                tint = palette.textPrimary,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -323,7 +317,7 @@ fun CollectionDetailScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.MoreHoriz,
                                     contentDescription = "Playlist options",
-                                    tint = Color.White,
+                                    tint = palette.textPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -332,7 +326,7 @@ fun CollectionDetailScreen(
                                 expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false },
                                 shape = RoundedCornerShape(22.dp),
-                                containerColor = MenuGlassBg.copy(alpha = 0.96f),
+                                containerColor = MenuGlassBg.copy(alpha = 0.98f),
                                 modifier = Modifier
                                     .widthIn(min = 230.dp)
                                     .border(0.75.dp, MenuGlassBorder, RoundedCornerShape(22.dp))
@@ -382,7 +376,7 @@ fun CollectionDetailScreen(
                                 GlassMenuActionRow(
                                     icon = Icons.Rounded.PushPin,
                                     label = if (isPinned) "Unpin" else "Pin",
-                                    tint = if (isPinned) AudraAccentCyan else Color.White,
+                                    tint = if (isPinned) activeAccent else palette.textPrimary,
                                     onClick = {
                                         showMoreMenu = false
                                         onTogglePinCollection(liveCollection.id)
@@ -400,7 +394,7 @@ fun CollectionDetailScreen(
                                     GlassMenuActionRow(
                                         icon = Icons.Rounded.SwapVert,
                                         label = if (reorderMode) "Done reordering" else "Reorder songs",
-                                        tint = if (reorderMode) AudraAccentCyan else Color.White,
+                                        tint = if (reorderMode) activeAccent else palette.textPrimary,
                                         onClick = {
                                             showMoreMenu = false
                                             reorderMode = !reorderMode
@@ -434,7 +428,11 @@ fun CollectionDetailScreen(
                         spec = liveCollection.artwork,
                         modifier = Modifier
                             .size(LocalAudraLayout.current.collectionHeroArtSize)
-                            .shadow(24.dp, RoundedCornerShape(18.dp), spotColor = Color.Black.copy(alpha = 0.7f)),
+                            .shadow(
+                                elevation = if (isLight) 14.dp else 24.dp,
+                                shape = RoundedCornerShape(18.dp),
+                                spotColor = Color.Black.copy(alpha = if (isLight) 0.22f else 0.7f)
+                            ),
                         cornerRadius = 18.dp
                     )
                     Spacer(modifier = Modifier.height(20.dp))
@@ -444,7 +442,7 @@ fun CollectionDetailScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 22.sp
                         ),
-                        color = Color.White,
+                        color = palette.textPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -456,7 +454,7 @@ fun CollectionDetailScreen(
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = if (isAlbumArtistClickable) FontWeight.Medium else FontWeight.Normal
                         ),
-                        color = if (isAlbumArtistClickable) Color.White.copy(alpha = 0.88f) else Color(0xFFB5B5BC),
+                        color = if (isAlbumArtistClickable) palette.textPrimary.copy(alpha = 0.88f) else palette.textSecondary,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -474,13 +472,13 @@ fun CollectionDetailScreen(
                     Text(
                         text = "${liveCollection.type.name.lowercase().replaceFirstChar { it.uppercase() }} · ${liveCollection.year} · ${baseTracks.size} $trackWord · $totalMin min",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF8E8E93),
+                        color = palette.textTertiary,
                         textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Play & Shuffle Full-Width Pill Buttons (matching Screenshot 1)
+                    // Play & Shuffle Full-Width Pill Buttons
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -492,20 +490,20 @@ fun CollectionDetailScreen(
                                 .weight(1f)
                                 .height(48.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(primaryBtnBg)
                                 .clickable { onPlayCollection(false) }
                         ) {
                             Icon(
                                 Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = Color.Black,
+                                tint = primaryBtnFg,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 "Play",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.Black
+                                color = primaryBtnFg
                             )
                         }
 
@@ -516,26 +514,26 @@ fun CollectionDetailScreen(
                                 .weight(1f)
                                 .height(48.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                .background(palette.surfaceBg)
+                                .border(0.75.dp, palette.borderColor, CircleShape)
                                 .clickable { onPlayCollection(true) }
                         ) {
                             Icon(
                                 Icons.Rounded.Shuffle,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = palette.textPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 "Shuffle",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = palette.textPrimary
                             )
                         }
                     }
 
-                    // Inline Search-in-Playlist Bar (appears when top Search icon is tapped, like Screenshot 4!)
+                    // Inline Search-in-Playlist Bar
                     AnimatedVisibility(visible = searchOpen) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -544,14 +542,14 @@ fun CollectionDetailScreen(
                                 .fillMaxWidth()
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF1C1C20))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                .background(palette.surfaceBg)
+                                .border(0.75.dp, palette.borderColor, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
-                                tint = Color(0xFF8E8E93),
+                                tint = palette.textTertiary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -560,15 +558,15 @@ fun CollectionDetailScreen(
                                     Text(
                                         text = "Search this playlist",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFF8E8E93)
+                                        color = palette.textTertiary
                                     )
                                 }
                                 BasicTextField(
                                     value = searchQuery,
                                     onValueChange = { searchQuery = it },
                                     singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
-                                    cursorBrush = SolidColor(Color.White),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.textPrimary),
+                                    cursorBrush = SolidColor(palette.textPrimary),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -576,7 +574,7 @@ fun CollectionDetailScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Clear",
-                                    tint = Color(0xFF8E8E93),
+                                    tint = palette.textTertiary,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .clickable { searchQuery = "" }
@@ -627,16 +625,16 @@ fun CollectionDetailScreen(
                         Text(
                             text = "REORDER SONGS",
                             style = MaterialTheme.typography.labelSmall,
-                            color = AudraAccentCyan,
+                            color = activeAccent,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "Done",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
+                            color = palette.textPrimary,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(palette.chipBg)
                                 .clickable { reorderMode = false }
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         )
@@ -677,30 +675,30 @@ fun CollectionDetailScreen(
                         IconButton(
                             enabled = index > 0,
                             onClick = { onMoveTrack(liveCollection.id, index, index - 1) },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ArrowUpward,
                                 contentDescription = "Move up",
-                                tint = if (index > 0) AudraAccentCyan else AudraTextTertiary,
+                                tint = if (index > 0) activeAccent else AudraTextTertiary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         IconButton(
                             enabled = index < baseTracks.lastIndex,
                             onClick = { onMoveTrack(liveCollection.id, index, index + 1) },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ArrowDownward,
                                 contentDescription = "Move down",
-                                tint = if (index < baseTracks.lastIndex) AudraAccentCyan else AudraTextTertiary,
+                                tint = if (index < baseTracks.lastIndex) activeAccent else AudraTextTertiary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         IconButton(
                             onClick = { onRemoveTrack(liveCollection.id, track.id) },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -749,8 +747,8 @@ fun CollectionDetailScreen(
         AlertDialog(
             onDismissRequest = { trackInfoDialog = null },
             containerColor = MenuGlassBg,
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFB5B5BC),
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             shape = RoundedCornerShape(24.dp),
             title = { Text("Song Info", style = MaterialTheme.typography.titleLarge) },
             text = {
@@ -773,7 +771,7 @@ fun CollectionDetailScreen(
             },
             confirmButton = {
                 TextButton(onClick = { trackInfoDialog = null }) {
-                    Text("Close", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Close", color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
                 }
             }
         )
@@ -800,6 +798,7 @@ private fun PlaylistTrackRow(
     onOpenArtist: () -> Unit,
     onSongInfo: () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
@@ -833,8 +832,12 @@ private fun PlaylistTrackRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                color = if (isActive) track.artwork.accentColor else Color.White,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (isActive) {
+                    if (palette.isLight) palette.textPrimary else track.artwork.accentColor
+                } else palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -842,7 +845,7 @@ private fun PlaylistTrackRow(
             Text(
                 text = track.artist,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF9A9AA2),
+                color = palette.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -850,23 +853,23 @@ private fun PlaylistTrackRow(
 
         Spacer(modifier = Modifier.width(10.dp))
 
-        // Duration right beside the 3-dot icon (matching Screenshot 1!)
+        // Duration right beside the 3-dot icon
         Text(
             text = formatDuration(track.durationSec),
             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = Color(0xFF8E8E93)
+            color = palette.textTertiary
         )
 
-        // 3-Dot Track Menu (matching Screenshot 4!)
+        // 3-Dot Track Menu
         Box {
             IconButton(
                 onClick = { menuExpanded = true },
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "Song options",
-                    tint = Color(0xFFB5B5BC),
+                    tint = palette.textSecondary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -875,7 +878,7 @@ private fun PlaylistTrackRow(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
                 shape = RoundedCornerShape(24.dp),
-                containerColor = MenuGlassBg.copy(alpha = 0.96f),
+                containerColor = MenuGlassBg.copy(alpha = 0.98f),
                 modifier = Modifier
                     .widthIn(min = 264.dp)
                     .border(0.75.dp, MenuGlassBorder, RoundedCornerShape(24.dp))
@@ -890,7 +893,9 @@ private fun PlaylistTrackRow(
                     QuickMenuIconButton(
                         icon = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         label = if (track.isFavorite) "Liked" else "Like",
-                        tint = if (track.isFavorite) AudraAccentGold else Color.White,
+                        tint = if (track.isFavorite) {
+                            if (palette.isLight) Color(0xFFB45309) else AudraAccentGold
+                        } else palette.textPrimary,
                         onClick = {
                             menuExpanded = false
                             onLike()
@@ -899,7 +904,7 @@ private fun PlaylistTrackRow(
                     QuickMenuIconButton(
                         icon = Icons.Rounded.HeartBroken,
                         label = "Dislike",
-                        tint = Color.White,
+                        tint = palette.textPrimary,
                         onClick = {
                             menuExpanded = false
                             onDislike()
@@ -908,7 +913,7 @@ private fun PlaylistTrackRow(
                     QuickMenuIconButton(
                         icon = Icons.Rounded.IosShare,
                         label = "Share",
-                        tint = Color.White,
+                        tint = palette.textPrimary,
                         onClick = {
                             menuExpanded = false
                             onShare()
@@ -1042,7 +1047,7 @@ private fun QuickMenuIconButton(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFD1D1D6)
+            color = LocalAudraPalette.current.textSecondary
         )
     }
 }
@@ -1052,9 +1057,11 @@ private fun GlassMenuActionRow(
     icon: ImageVector,
     label: String,
     subtitle: String? = null,
-    tint: Color = Color.White,
+    tint: Color = Color.Unspecified,
     onClick: () -> Unit
 ) {
+    val palette = LocalAudraPalette.current
+    val resolvedTint = if (tint == Color.Unspecified) palette.textPrimary else tint
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1065,7 +1072,7 @@ private fun GlassMenuActionRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = tint,
+            tint = resolvedTint,
             modifier = Modifier.size(21.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -1073,7 +1080,7 @@ private fun GlassMenuActionRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                color = tint,
+                color = resolvedTint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1081,7 +1088,7 @@ private fun GlassMenuActionRow(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF8E8E93),
+                    color = palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1092,6 +1099,7 @@ private fun GlassMenuActionRow(
 
 @Composable
 private fun SongInfoRow(label: String, value: String) {
+    val palette = LocalAudraPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
@@ -1099,13 +1107,13 @@ private fun SongInfoRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF8E8E93)
+            color = palette.textSecondary
         )
         Spacer(modifier = Modifier.width(16.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-            color = Color.White,
+            color = palette.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,

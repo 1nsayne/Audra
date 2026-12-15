@@ -128,6 +128,7 @@ fun ExploreScreen(
     onOpenSearch: () -> Unit = {}
 ) {
     val ytTracks = uiState.exploreTracks
+    val palette = LocalAudraPalette.current
     val layout = LocalAudraLayout.current
     val countryLabel = uiState.countryName.ifBlank { uiState.countryCode }
     val pullRefreshState = rememberPullToRefreshState()
@@ -153,10 +154,10 @@ fun ExploreScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
+            contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-        // 1. Clean Top Header (matching Home!)
+        // 1. Clean Top Header (matching Home & Library)
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -187,7 +188,7 @@ fun ExploreScreen(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onRefreshExplore)
                     ) {
@@ -205,7 +206,7 @@ fun ExploreScreen(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onOpenSearch)
                 ) {
@@ -265,25 +266,23 @@ fun ExploreScreen(
         // 3. Compact YouTube Music Connect Prompt (only if not signed in)
         if (!uiState.settings.ytMusicSignedIn) {
             item {
+                val signInBg = if (palette.isLight) Color(0xFF111114) else Color.White
+                val signInFg = if (palette.isLight) Color.White else Color.Black
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .padding(horizontal = 18.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF28121B), Color(0xFF1A1826))
-                            )
-                        )
-                        .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                        .background(ExpSurface)
+                        .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
                         .clickable(onClick = onSignInYouTube)
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = Color(0xFFFF4D6D),
+                        tint = Color(0xFFE11D48),
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -291,7 +290,7 @@ fun ExploreScreen(
                         Text(
                             text = "Personalize Explore",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White
+                            color = AudraTextPrimary
                         )
                         Text(
                             text = "Sign in to sync YouTube Music picks & Liked Songs",
@@ -305,13 +304,13 @@ fun ExploreScreen(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(signInBg)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "Sign in",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.Black
+                            color = signInFg
                         )
                     }
                 }
@@ -415,10 +414,11 @@ fun ExploreScreen(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier.width(26.dp)
                                         ) {
+                                            val activeGreen = if (palette.isLight) Color(0xFF137A37) else Color(0xFF1DB954)
                                             if (isActive) {
                                                 AnimatedEqualizerBars(
                                                     isPlaying = uiState.isPlaying,
-                                                    color = Color(0xFF1DB954),
+                                                    color = activeGreen,
                                                     maxHeight = 14.dp
                                                 )
                                             } else {
@@ -445,14 +445,17 @@ fun ExploreScreen(
 
                                         Spacer(modifier = Modifier.width(12.dp))
 
+                                        val dlTint = if (palette.isLight) Color(0xFF0284C7) else AudraAccentCyan
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = track.title,
                                                 style = MaterialTheme.typography.titleMedium.copy(
                                                     fontSize = 15.sp,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
                                                 ),
-                                                color = if (isActive) Color(0xFF1DB954) else AudraTextPrimary,
+                                                color = if (isActive) {
+                                                    if (palette.isLight) Color(0xFF137A37) else Color(0xFF1DB954)
+                                                } else AudraTextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -465,7 +468,7 @@ fun ExploreScreen(
                                                     Icon(
                                                         imageVector = Icons.Rounded.DownloadDone,
                                                         contentDescription = "Offline",
-                                                        tint = AudraAccentCyan,
+                                                        tint = dlTint,
                                                         modifier = Modifier.size(13.dp)
                                                     )
                                                 }
@@ -486,7 +489,7 @@ fun ExploreScreen(
                                             ) {
                                                 CircularProgressIndicator(
                                                     progress = { dlProgress },
-                                                    color = AudraAccentCyan,
+                                                    color = dlTint,
                                                     strokeWidth = 2.dp,
                                                     modifier = Modifier.size(16.dp)
                                                 )
@@ -495,7 +498,7 @@ fun ExploreScreen(
 
                                         IconButton(
                                             onClick = { onTrackMore(track) },
-                                            modifier = Modifier.size(34.dp)
+                                            modifier = Modifier.size(40.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.MoreVert,
@@ -812,6 +815,7 @@ private fun ExploreShortcutCard(
             .height(98.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(ExpSurface)
+            .border(0.5.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp)
     ) {
