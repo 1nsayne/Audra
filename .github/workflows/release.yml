@@ -62,7 +62,7 @@ jobs:
             yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           fi
 
-      - name: Configure release signing keystore
+      - name: Configure permanent release signing keystore
         id: signing
         shell: bash
         env:
@@ -71,29 +71,21 @@ jobs:
           KEY_ALIAS_SECRET: ${{ secrets.AUDRA_KEY_ALIAS }}
           KEY_PASS_SECRET: ${{ secrets.AUDRA_KEY_PASSWORD }}
         run: |
-          KS_PATH="${RUNNER_TEMP}/audra-release.jks"
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > "$KS_PATH"
-            echo "AUDRA_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
-            echo "AUDRA_KEYSTORE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
-            echo "AUDRA_KEY_ALIAS=${KEY_ALIAS_SECRET:-audra}" >> "$GITHUB_ENV"
-            echo "AUDRA_KEY_PASSWORD=${KEY_PASS_SECRET:-$KEYSTORE_PASS}" >> "$GITHUB_ENV"
-          else
-            keytool -genkeypair -v \
-              -keystore "$KS_PATH" \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -alias audra \
-              -storepass audra-release-key \
-              -keypass audra-release-key \
-              -dname "CN=Audra, OU=Mobile, O=Audra, L=Manila, C=PH"
-            echo "AUDRA_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
-            echo "AUDRA_KEYSTORE_PASSWORD=audra-release-key" >> "$GITHUB_ENV"
-            echo "AUDRA_KEY_ALIAS=audra" >> "$GITHUB_ENV"
-            echo "AUDRA_KEY_PASSWORD=audra-release-key" >> "$GITHUB_ENV"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ]; then
+            echo "::error::Missing permanent release signing secrets (AUDRA_KEYSTORE_BASE64 / AUDRA_KEYSTORE_PASSWORD)."
+            echo "Refusing to generate a throwaway keystore because that breaks in-place Android APK updates."
+            echo "Add AUDRA_KEYSTORE_BASE64, AUDRA_KEYSTORE_PASSWORD, AUDRA_KEY_ALIAS, and AUDRA_KEY_PASSWORD in Repository Settings -> Secrets and variables -> Actions."
+            exit 1
           fi
+          KS_PATH="${RUNNER_TEMP}/audra-release.jks"
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$KS_PATH"
+          ALIAS="${KEY_ALIAS_SECRET:-audra}"
+          KEY_PASS="${KEY_PASS_SECRET:-$KEYSTORE_PASS}"
+          keytool -list -keystore "$KS_PATH" -storepass "$KEYSTORE_PASS" -alias "$ALIAS" | grep -E "Alias name|SHA-256|SHA256" || true
+          echo "AUDRA_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
+          echo "AUDRA_KEYSTORE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
+          echo "AUDRA_KEY_ALIAS=${ALIAS}" >> "$GITHUB_ENV"
+          echo "AUDRA_KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
 
       - name: Build Release APK
         env:
@@ -143,6 +135,7 @@ jobs:
           name: Audra ${{ steps.version.outputs.tag }}
           body_path: dist/RELEASE_NOTES.md
           generate_release_notes: false
+          make_latest: true
           files: |
             dist/Audra-${{ steps.version.outputs.tag }}.apk
             dist/Audra-${{ steps.version.outputs.tag }}.apk.sha256

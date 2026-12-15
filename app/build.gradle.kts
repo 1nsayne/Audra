@@ -92,12 +92,37 @@ android {
 
     signingConfigs {
         create("release") {
-            val ksPath = System.getenv("AUDRA_KEYSTORE_PATH")
-            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
-                storeFile = file(ksPath)
-                storePassword = System.getenv("AUDRA_KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("AUDRA_KEY_ALIAS") ?: "audra"
-                keyPassword = System.getenv("AUDRA_KEY_PASSWORD") ?: ""
+            val localKeystorePropsFile = rootProject.file("keystore.properties")
+            val localKeystoreProps = Properties().apply {
+                if (localKeystorePropsFile.exists()) {
+                    localKeystorePropsFile.inputStream().use { load(it) }
+                }
+            }
+
+            val envKsPath = System.getenv("AUDRA_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+            val localKsPath = localKeystoreProps.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+
+            val resolvedKsFile = when {
+                envKsPath != null && file(envKsPath).exists() -> file(envKsPath)
+                localKsPath != null && rootProject.file(localKsPath).exists() -> rootProject.file(localKsPath)
+                localKsPath != null && file(localKsPath).exists() -> file(localKsPath)
+                else -> null
+            }
+
+            if (resolvedKsFile != null) {
+                storeFile = resolvedKsFile
+                storePassword = System.getenv("AUDRA_KEYSTORE_PASSWORD")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: localKeystoreProps.getProperty("storePassword", "")
+                keyAlias = System.getenv("AUDRA_KEY_ALIAS")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: localKeystoreProps.getProperty("keyAlias", "audra")
+                keyPassword = System.getenv("AUDRA_KEY_PASSWORD")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: localKeystoreProps.getProperty("keyPassword", "")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -106,6 +131,11 @@ android {
         release {
             isMinifyEnabled = false
             val releaseKs = signingConfigs.getByName("release")
+            if (isReleaseBuild && System.getenv("CI").equals("true", ignoreCase = true) && releaseKs.storeFile == null) {
+                throw GradleException(
+                    "Permanent release signing keystore is required for CI releases so users can update in-place without uninstalling."
+                )
+            }
             signingConfig = if (releaseKs.storeFile != null) releaseKs else signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
