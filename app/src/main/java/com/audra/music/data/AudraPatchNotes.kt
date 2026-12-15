@@ -150,6 +150,11 @@ object AudraPatchNotes {
                     // Fixes
                     PatchChangeItem(
                         type = PatchChangeType.BUGFIX,
+                        title = "Fixed phantom \"Audra\" playlist appearing on Home",
+                        details = "Downloading music no longer creates a duplicate \"Audra\" album tile on Home or leaves an empty tile behind after deleting downloaded songs."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
                         title = "Back from Lyrics returns to Music Player",
                         details = "Pressing Back or tapping the top-left Back arrow while reading Synced Lyrics now returns smoothly to Now Playing instead of closing back to Home."
                     ),

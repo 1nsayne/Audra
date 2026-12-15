@@ -49,7 +49,8 @@
 | | Highlight | What You Get |
 | :---: | --- | --- |
 | **Playback** | **Instant Start + Silent Offline Queue** | ~240ms stream resolution with up to 5 upcoming queued songs silently pre-cached on disk for gapless, unstable-network continuity. |
-| **Visuals** | **Appearance Studio (6 Visualizers)** | Spinning **Vinyl Turntable** (4 finishes + progress-tracking tonearm), **Retro Cassette Deck**, **40-Bar Pulse Ring**, **Holographic CD**, **Wavy Seek Bar**, 4 dark themes & 7 accents. |
+| **Visuals** | **Appearance Studio (Themes, Fonts & Visualizers)** | **System, Light, Dark & AMOLED** themes, selectable fonts (*YT Music*, *Apple Music*, *Spotify*), spinning **Vinyl Turntable**, **Clear CD Sleeve**, **Retro Cassette**, **Real-Time Audio-Reactive Visualizer** (512-pt FFT), and live inline lyrics in Now Playing. |
+| **Offline** | **Complete Offline Downloads** | Saves songs directly into `Music/Audra` on your phone with bundled cover artwork, title/artist metadata, synced `.lrc` lyrics, and a dedicated **Downloads** manager. |
 | **Audio** | **Audiophile DSP & Local Hi-Res** | Float32 audio pipeline, 10-band graphic EQ with presets, peak limiter, loudness normalization, USB DAC awareness, and `FLAC` / `WAV` / `ALAC` playback. |
 | **Discovery** | **Spotify + YouTube Music Hybrid** | Live mood filters, country-localized **Top 20 Hits**, **New Releases**, **Moods & Genres**, real Song Radio autoplay, and instant multi-category search. |
 | **Security** | **Encrypted On-Device Credentials** | Android Keystore **AES-256-GCM** encrypted auth cookies & tokens, HTTPS-only network policy, and `allowBackup="false"`. |
@@ -59,9 +60,9 @@
 ## Features
 
 ### Appearance Studio & Player Visualizers
-- **6 Now Playing Visualizers:** Switch freely between **Classic Card**, spinning **Vinyl Turntable** (center album art label + animated metallic tonearm that drops on Play, tracks song progress, and lifts on Pause), **Retro Cassette Deck** (dual spinning tape reels winding with track progress), **40-Bar Radial Pulse Ring**, **Holographic CD / SACD Disc**, and **Full-Bleed Editorial**.
+- **6 Now Playing Visualizers:** Switch freely between **Classic Card**, spinning **Vinyl Turntable** (center album art label + animated metallic tonearm that drops on Play, tracks song progress, and lifts on Pause), **Retro Cassette Deck** (dual spinning tape reels winding with track progress), **Real-Time Audio-Reactive Visualizer** (64 symmetrical FFT bars synced directly to bass, vocals & treble), **Clear CD Sleeve Disc**, and **Full-Bleed Editorial**.
 - **4 Vinyl Hardware Finishes:** Customize the turntable deck between **Studio Silver**, **Stealth Black**, **Walnut Wood**, and **Obsidian Gold**.
-- **Deep UI Customization:** Live interactive preview in **Settings → Appearance** for **App Theme** (*AMOLED Black*, *Obsidian Dark*, *Midnight Navy*, *Warm Charcoal*), **7 Accent Colors**, **4 Now Playing Backdrops**, **3 Seek Bar Styles** (*Smooth*, *Animated Wavy*, *Minimal*), **3 Bottom Nav Styles** (*Floating Pill*, *Docked Bar*, *Minimal*), **3 MiniPlayer Styles** (*Color Glass*, *Clean Dark*, *Capsule Pill*), artwork corner radius, and a global **Show `Hi-Fi · OPUS 160 KBPS` Badge** toggle.
+- **Deep UI Customization:** Live interactive preview in **Settings → Appearance** for **System, Light, Dark & AMOLED** themes, dropdown **Font Picker** (*System*, *Plus Jakarta Sans*, *Inter*, *DM Sans*), **Keep Screen On** (*Off*, *Now Playing*, *Always*), **Current Lyrics Above Title** toggle, **3 Seek Bar Styles** (*Smooth*, *Animated Wavy*, *Minimal*), **3 Bottom Nav Styles**, **3 MiniPlayer Styles**, artwork corner radius, and a global **Show `Hi-Fi · OPUS 160 KBPS` Badge** toggle.
 
 ### Home & Discovery
 - **Hybrid Spotify + YouTube Music Home:** Quick shortcut tiles, **Listen again** carousel, horizontally swipeable 4-song **Quick picks**, **Your playlists & albums**, **Top charts**, and **New releases**.

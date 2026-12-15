@@ -136,6 +136,17 @@ class LocalMusicRepository(private val context: Context) {
                         else -> "/Music"
                     }
 
+                    // Files saved into Music/Audra are managed directly by OfflineDownloadManager
+                    // (Downloads screen & Library → Downloads). Skipping them here prevents
+                    // Android MediaStore from double-indexing downloads as a phantom "Audra" album on Home.
+                    val normalizedFolder = folder.trimEnd('/').lowercase()
+                    if (normalizedFolder == "/music/audra" ||
+                        normalizedFolder.endsWith("/music/audra") ||
+                        normalizedFolder.contains("/music/audra/")
+                    ) {
+                        continue
+                    }
+
                     val contentUri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         mediaId
@@ -361,7 +372,7 @@ class LocalMusicRepository(private val context: Context) {
             normAlbum in setOf(
                 "singles", "download", "downloads", "music", "audio", "songs",
                 "unknown", "<unknown>", "recordings", "snaptube", "telegram",
-                "whatsapp audio", "bluetooth", "media", "mp3"
+                "whatsapp audio", "bluetooth", "media", "mp3", "audra", "audra downloads"
             )
         return if (!isGenericBucket && albumLongId > 0L) {
             ContentUris.withAppendedId(albumArtBase, albumLongId).toString()

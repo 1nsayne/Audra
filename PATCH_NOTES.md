@@ -6,6 +6,17 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.2.05 — *Fix Phantom "Audra" Playlist from Downloads on Home*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Fixed a bug where downloading songs into `Music/Audra` automatically created a duplicate **"Audra"** playlist/album tile on **Home** that stayed behind even after deleting the downloaded songs.
+
+### Bugfixes (`BUGFIX`)
+- **No More Phantom "Audra" Playlist on Home:** Excluded Audra's managed `Music/Audra` downloads folder from the device's local album scanner so downloaded songs stay cleanly inside **Downloads** (and your phone's Files/Music apps) instead of spawning an extra **"Audra"** album tile on Home.
+- **Pruned Empty Local Collections Automatically:** Local collections now drop tracks that are deleted and remove themselves immediately if no tracks remain, preventing empty ghost tiles from lingering on Home or in Library.
+
+---
+
 ## Patch 1.2.04 — *Full Light Mode Parity, Unified UI & Tactile Polish*
 **Date:** December 15, 2026
 

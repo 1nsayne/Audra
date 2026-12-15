@@ -79,10 +79,12 @@ class SemVer:
     # Stable releases sort higher than pre-releases of the same numeric tuple.
     is_stable: int = 1
     prerelease: str = ""
+    raw_clean: str = field(default="", compare=False)
 
     @classmethod
     def parse(cls, raw: str) -> Optional["SemVer"]:
-        match = SEMVER_RE.match(raw.strip())
+        stripped = raw.strip()
+        match = SEMVER_RE.match(stripped)
         if not match:
             return None
         pre = match.group("pre") or ""
@@ -92,10 +94,13 @@ class SemVer:
             patch=int(match.group("patch")),
             is_stable=0 if pre else 1,
             prerelease=pre,
+            raw_clean=stripped.lstrip("vV"),
         )
 
     @property
     def clean(self) -> str:
+        if self.raw_clean:
+            return self.raw_clean
         base = f"{self.major}.{self.minor}.{self.patch}"
         return f"{base}-{self.prerelease}" if self.prerelease else base
 
@@ -155,8 +160,9 @@ def read_version_properties(repo_root: Path) -> Optional[SemVer]:
         key, val = line.split("=", 1)
         values[key.strip()] = val.strip()
     if all(k in values for k in ("VERSION_MAJOR", "VERSION_MINOR", "VERSION_PATCH")):
+        patch_num = int(values["VERSION_PATCH"])
         return SemVer.parse(
-            f"{values['VERSION_MAJOR']}.{values['VERSION_MINOR']}.{values['VERSION_PATCH']}"
+            f"{values['VERSION_MAJOR']}.{values['VERSION_MINOR']}.{patch_num:02d}"
         )
     return None
 

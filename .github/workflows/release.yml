@@ -39,7 +39,8 @@ jobs:
             MAJ=$(grep '^VERSION_MAJOR=' version.properties | cut -d'=' -f2 | tr -d '\r')
             MIN=$(grep '^VERSION_MINOR=' version.properties | cut -d'=' -f2 | tr -d '\r')
             PAT=$(grep '^VERSION_PATCH=' version.properties | cut -d'=' -f2 | tr -d '\r')
-            RAW_TAG="v${MAJ}.${MIN}.${PAT}"
+            PAT_PAD=$(printf "%02d" "$PAT")
+            RAW_TAG="v${MAJ}.${MIN}.${PAT_PAD}"
           fi
           CLEAN_VER="${RAW_TAG#v}"
           echo "tag=v${CLEAN_VER}" >> "$GITHUB_OUTPUT"

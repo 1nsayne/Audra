@@ -813,7 +813,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 addAll(customCollections)
             }
             if (hasRealLocal) {
-                addAll(cachedLocalCollections)
+                addAll(
+                    cachedLocalCollections.mapNotNull { col ->
+                        val liveIds = col.trackIds.filter { it in mergedById }
+                        if (liveIds.isEmpty()) null else col.copy(trackIds = liveIds)
+                    }
+                )
             }
             if (cachedYtLikedTracks.isNotEmpty()) {
                 add(
@@ -2579,6 +2584,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             _uiState.update { state ->
                 state.copy(
+                    artists = emptyList(),
+                    localFolders = emptyList(),
                     isScanningLocal = false,
                     isDeviceLibraryLoaded = false,
                     localTrackCount = 0,
@@ -3450,8 +3457,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             val removed = downloadManager.removeDownload(track)
             val removedUris = listOfNotNull(removed?.mediaUri, track.mediaUri).toSet()
             if (removedUris.isNotEmpty()) {
-                cachedLocalTracks = cachedLocalTracks.filterNot {
-                    !it.mediaUri.isNullOrBlank() && it.mediaUri in removedUris
+                val removedLocalIds = cachedLocalTracks
+                    .filter { !it.mediaUri.isNullOrBlank() && it.mediaUri in removedUris }
+                    .map { it.id }
+                    .toSet()
+                if (removedLocalIds.isNotEmpty()) {
+                    cachedLocalTracks = cachedLocalTracks.filterNot { it.id in removedLocalIds }
+                    cachedLocalCollections = cachedLocalCollections.mapNotNull { col ->
+                        val remainingIds = col.trackIds.filterNot { it in removedLocalIds }
+                        if (remainingIds.isEmpty()) null else col.copy(trackIds = remainingIds)
+                    }
                 }
             }
             rebuildMergedLibrary()
