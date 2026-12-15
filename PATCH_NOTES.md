@@ -6,6 +6,17 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.23 — *Clean Flat Home & Full Light Mode Player*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Removed the colored background gradient behind **Home** for a crisp, simple, user-friendly look across Light, Dark, and AMOLED themes, and adapted the **Now Playing** screen, **Lyrics**, **DSP / EQ**, **Queue**, **Audio Output**, and **Sleep Timer** sheets to follow **Light**, **Dark**, and **AMOLED** seamlessly.
+
+### UI / UX Fixes (`UI / UX`)
+- **Clean, Gradient-Free Home:** Removed the top artwork gradient wash behind Home and replaced Home banner gradients and dark-only text colors with flat, high-contrast theme cards so Light Mode looks crisp and uncluttered.
+- **Full Light Mode for Music Player & Sheets:** Adapted **Now Playing**, **Synced Lyrics**, **Equalizer (DSP / EQ)**, **Queue**, **Audio Output**, **Sleep Timer**, and quality/source badges so every player panel matches your selected **System**, **Light**, **Dark**, or **AMOLED** theme with clear text and status-bar contrast.
+
+---
+
 ## Patch 1.1.22 — *Bigger Now Playing Title & Simple Sleep Timer*
 **Date:** December 15, 2026
 

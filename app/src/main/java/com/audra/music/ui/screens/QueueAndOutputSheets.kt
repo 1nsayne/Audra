@@ -79,6 +79,7 @@ import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
 import com.audra.music.ui.theme.LocalAudraLayout
+import com.audra.music.ui.theme.LocalAudraPalette
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,8 +125,8 @@ fun QueueBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AudraSurface,
-        contentColor = AudraTextPrimary,
+        containerColor = PlayerSheetBg,
+        contentColor = PlayerSheetTextPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -142,24 +143,21 @@ fun QueueBottomSheet(
             ) {
                 Text(
                     text = "Queue",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = AudraTextPrimary
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = PlayerSheetTextPrimary
                 )
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(uiState.currentTrack.artwork.primaryColor.copy(alpha = 0.18f))
-                        .border(
-                            0.8.dp,
-                            uiState.currentTrack.artwork.primaryColor.copy(alpha = 0.45f),
-                            CircleShape
-                        )
+                        .background(PlayerSheetPillBg)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "Up Next ($upcomingCount)",
                         style = MaterialTheme.typography.labelMedium,
-                        color = AudraTextPrimary
+                        color = PlayerSheetTextPrimary
                     )
                 }
             }
@@ -219,16 +217,16 @@ fun QueueBottomSheet(
                         ) {
                             Text(
                                 text = "NEXT IN QUEUE (${uiState.userQueue.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AudraAccentCyan
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = PlayerSheetTextPrimary
                             )
                             Text(
                                 text = "Clear queue",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = AudraTextSecondary,
+                                color = PlayerSheetMuted,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .background(PlayerSheetPillBg)
                                     .clickable(onClick = onClearUserQueue)
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             )
@@ -359,6 +357,7 @@ private fun QueueTrackCard(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val palette = LocalAudraPalette.current
     var measuredHeightPx by remember { mutableFloatStateOf(defaultRowHeightPx) }
     val latestIndex by rememberUpdatedState(index)
     val latestListSize by rememberUpdatedState(listSize)
@@ -383,13 +382,13 @@ private fun QueueTrackCard(
             .clip(RoundedCornerShape(14.dp))
             .background(
                 when {
-                    isDragging -> Color(0xFF282A33)
-                    isCurrent -> track.artwork.primaryColor.copy(alpha = 0.16f)
-                    else -> AudraSurfaceElevated.copy(alpha = 0.6f)
+                    isDragging -> PlayerSheetPillBg
+                    isCurrent -> if (palette.isLight) Color(0xFFE8E8EE) else track.artwork.primaryColor.copy(alpha = 0.16f)
+                    else -> PlayerSheetCardBg
                 }
             )
             .then(
-                if (isDragging) Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                if (isDragging) Modifier.border(1.dp, palette.borderColor, RoundedCornerShape(14.dp))
                 else Modifier
             )
             .clickable(enabled = !isCurrent && !isDragging, onClick = onClick)
@@ -430,7 +429,7 @@ private fun QueueTrackCard(
                 Icon(
                     imageVector = Icons.Rounded.DragHandle,
                     contentDescription = "Drag to reorder",
-                    tint = if (isDragging) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.24f),
+                    tint = PlayerSheetTextPrimary.copy(alpha = if (isDragging) 0.85f else 0.28f),
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -461,8 +460,10 @@ private fun QueueTrackCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrent) track.artwork.accentColor else AudraTextPrimary,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (isCurrent && !palette.isLight) track.artwork.accentColor else PlayerSheetTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -501,11 +502,28 @@ private fun QueueTrackCard(
     }
 }
 
-private val PlayerSheetBg = Color(0xFF111113)
-private val PlayerSheetCardBg = Color(0xFF1A1A1D)
-private val PlayerSheetPillBg = Color(0xFF26262B)
-private val PlayerSheetDivider = Color.White.copy(alpha = 0.06f)
-private val PlayerSheetMuted = Color(0xFF8E8E93)
+private val PlayerSheetBg: Color
+    @Composable get() = when {
+        LocalAudraPalette.current.isLight -> Color(0xFFF4F4F6)
+        LocalAudraPalette.current.amoledPureBlack -> Color(0xFF0A0A0C)
+        else -> Color(0xFF121216)
+    }
+private val PlayerSheetCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val PlayerSheetPillBg: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val PlayerSheetDivider: Color
+    @Composable get() = LocalAudraPalette.current.dividerColor
+private val PlayerSheetTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val PlayerSheetMuted: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
+private val PlayerSheetPrimaryBtnBg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF111114) else Color.White
+private val PlayerSheetPrimaryBtnFg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color.White else Color(0xFF0E0E11)
+private val PlayerSheetSubtleIconBg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.08f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -536,7 +554,7 @@ fun SleepTimerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = PlayerSheetBg,
-        contentColor = Color.White,
+        contentColor = PlayerSheetTextPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -556,7 +574,7 @@ fun SleepTimerSheet(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.3).sp
                     ),
-                    color = Color.White
+                    color = PlayerSheetTextPrimary
                 )
                 Text(
                     text = "Pause playback automatically",
@@ -606,7 +624,7 @@ fun SleepTimerSheet(
                                 fontFeatureSettings = "tnum"
                             )
                         },
-                        color = Color.White
+                        color = PlayerSheetTextPrimary
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(
@@ -628,7 +646,7 @@ fun SleepTimerSheet(
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = Color.White
+                                    color = PlayerSheetTextPrimary
                                 )
                             }
                         }
@@ -638,7 +656,7 @@ fun SleepTimerSheet(
                                 .weight(1f)
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White)
+                                .background(PlayerSheetPrimaryBtnBg)
                                 .clickable {
                                     onTurnOff()
                                     onDismiss()
@@ -649,7 +667,7 @@ fun SleepTimerSheet(
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = Color(0xFF0E0E11)
+                                color = PlayerSheetPrimaryBtnFg
                             )
                         }
                     }
@@ -711,14 +729,14 @@ private fun SleepTimerOptionRow(
                 fontSize = 15.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
             ),
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.88f),
+            color = if (selected) PlayerSheetTextPrimary else PlayerSheetTextPrimary.copy(alpha = 0.86f),
             modifier = Modifier.weight(1f)
         )
         if (selected) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = "Selected",
-                tint = Color.White,
+                tint = PlayerSheetTextPrimary,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -751,7 +769,7 @@ fun AudioOutputSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = PlayerSheetBg,
-        contentColor = Color.White,
+        contentColor = PlayerSheetTextPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -771,7 +789,7 @@ fun AudioOutputSheet(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.3).sp
                     ),
-                    color = Color.White
+                    color = PlayerSheetTextPrimary
                 )
                 Text(
                     text = "Choose where your music plays",
@@ -810,13 +828,13 @@ fun AudioOutputSheet(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (selected) Color.White else Color.White.copy(alpha = 0.08f)
+                                    if (selected) PlayerSheetPrimaryBtnBg else PlayerSheetSubtleIconBg
                                 )
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = if (selected) Color(0xFF0E0E11) else Color.White,
+                                tint = if (selected) PlayerSheetPrimaryBtnFg else PlayerSheetTextPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -827,7 +845,7 @@ fun AudioOutputSheet(
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = Color.White,
+                                color = PlayerSheetTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -844,7 +862,7 @@ fun AudioOutputSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = "Selected",
-                                tint = Color.White,
+                                tint = PlayerSheetTextPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }

@@ -63,16 +63,35 @@ import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.AudioEngineState
 import com.audra.music.data.model.Track
 import com.audra.music.data.repository.SampleCatalog
+import com.audra.music.ui.theme.AudraTextTertiary
+import com.audra.music.ui.theme.LocalAudraPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val EqSheetBg = Color(0xFF111113)
-private val EqCardBg = Color(0xFF1A1A1D)
-private val EqPillOffBg = Color(0xFF222226)
-private val EqDivider = Color.White.copy(alpha = 0.06f)
-private val EqTextPrimary = Color.White
-private val EqTextMuted = Color(0xFF8E8E93)
-private val EqTextSubtle = Color(0xFF636368)
+private val EqSheetBg: Color
+    @Composable get() = when {
+        LocalAudraPalette.current.isLight -> Color(0xFFF4F4F6)
+        LocalAudraPalette.current.amoledPureBlack -> Color(0xFF0A0A0C)
+        else -> Color(0xFF121216)
+    }
+private val EqCardBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val EqPillOffBg: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val EqPillOnBg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF111114) else Color.White
+private val EqPillOnText: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color.White else Color.Black
+private val EqPillOffText: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF52525B) else Color(0xFFB4B4BA)
+private val EqDivider: Color
+    @Composable get() = LocalAudraPalette.current.dividerColor
+private val EqTextPrimary: Color
+    @Composable get() = LocalAudraPalette.current.textPrimary
+private val EqTextMuted: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
+private val EqTextSubtle: Color
+    @Composable get() = AudraTextTertiary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,7 +195,7 @@ fun AudioEngineBottomSheet(
                         modifier = Modifier
                             .height(34.dp)
                             .clip(CircleShape)
-                            .background(if (selected) Color.White else EqPillOffBg)
+                            .background(if (selected) EqPillOnBg else EqPillOffBg)
                             .clickable { onSelectPreset(preset.name) }
                             .padding(horizontal = 15.dp)
                     ) {
@@ -185,7 +204,7 @@ fun AudioEngineBottomSheet(
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                             ),
-                            color = if (selected) Color.Black else Color(0xFFB4B4BA)
+                            color = if (selected) EqPillOnText else EqPillOffText
                         )
                     }
                 }
@@ -551,6 +570,9 @@ private fun MinimalHorizontalSlider(
     val zeroFraction = ((0f - min) / span).coerceIn(0f, 1f)
 
     val latestOnChange by rememberUpdatedState(onValueChange)
+    val sliderActive = EqTextPrimary
+    val sliderRail = sliderActive.copy(alpha = 0.14f)
+    val sliderTick = sliderActive.copy(alpha = 0.28f)
 
     Box(
         modifier = Modifier
@@ -582,7 +604,7 @@ private fun MinimalHorizontalSlider(
 
             // Background rail
             drawLine(
-                color = Color.White.copy(alpha = 0.14f),
+                color = sliderRail,
                 start = Offset(startX, centerY),
                 end = Offset(endX, centerY),
                 strokeWidth = trackHeight,
@@ -593,7 +615,7 @@ private fun MinimalHorizontalSlider(
             if (centerZero) {
                 val zeroX = startX + zeroFraction * usableW
                 drawLine(
-                    color = Color.White.copy(alpha = 0.28f),
+                    color = sliderTick,
                     start = Offset(zeroX, centerY - 5.dp.toPx()),
                     end = Offset(zeroX, centerY + 5.dp.toPx()),
                     strokeWidth = 1.5.dp.toPx(),
@@ -605,7 +627,7 @@ private fun MinimalHorizontalSlider(
             val thumbX = startX + fraction * usableW
             val fillStartX = if (centerZero) startX + zeroFraction * usableW else startX
             drawLine(
-                color = Color.White,
+                color = sliderActive,
                 start = Offset(fillStartX, centerY),
                 end = Offset(thumbX, centerY),
                 strokeWidth = trackHeight,
@@ -614,7 +636,7 @@ private fun MinimalHorizontalSlider(
 
             // Crisp round thumb
             drawCircle(
-                color = Color.White,
+                color = sliderActive,
                 radius = thumbRadius,
                 center = Offset(thumbX, centerY)
             )
@@ -634,6 +656,9 @@ private fun EqBandFader(
     val fraction = ((clamped + 12f) / 24f).coerceIn(0f, 1f)
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestValue by rememberUpdatedState(clamped)
+    val faderActive = EqTextPrimary
+    val faderRail = faderActive.copy(alpha = 0.14f)
+    val faderNotch = faderActive.copy(alpha = 0.25f)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -686,7 +711,7 @@ private fun EqBandFader(
 
                 // Background rail
                 drawLine(
-                    color = Color.White.copy(alpha = 0.14f),
+                    color = faderRail,
                     start = Offset(centerX, topY),
                     end = Offset(centerX, bottomY),
                     strokeWidth = trackW,
@@ -695,7 +720,7 @@ private fun EqBandFader(
 
                 // Center 0 dB notch
                 drawLine(
-                    color = Color.White.copy(alpha = 0.25f),
+                    color = faderNotch,
                     start = Offset(centerX - 5.dp.toPx(), zeroY),
                     end = Offset(centerX + 5.dp.toPx(), zeroY),
                     strokeWidth = 1.dp.toPx()
@@ -703,7 +728,7 @@ private fun EqBandFader(
 
                 // Center-outward active fill
                 drawLine(
-                    color = Color.White,
+                    color = faderActive,
                     start = Offset(centerX, zeroY),
                     end = Offset(centerX, thumbY),
                     strokeWidth = trackW,
@@ -712,7 +737,7 @@ private fun EqBandFader(
 
                 // Crisp circular fader thumb
                 drawCircle(
-                    color = Color.White,
+                    color = faderActive,
                     radius = thumbRadius,
                     center = Offset(centerX, thumbY)
                 )

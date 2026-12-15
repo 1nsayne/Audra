@@ -93,6 +93,11 @@ object AudraPatchNotes {
                     // Improvements
                     PatchChangeItem(
                         type = PatchChangeType.IMPROVED,
+                        title = "Clean flat Home & full Light Mode player",
+                        details = "Removed the background gradient on Home for a simpler Light UI, and updated Now Playing, Lyrics, DSP / EQ, Queue, Output, and Sleep Timer to follow Light, Dark, and AMOLED themes cleanly."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.IMPROVED,
                         title = "Bigger Now Playing title & simple Sleep Timer",
                         details = "Enlarged the Now Playing song title, placed Sleep Timer right beside Output at the top with a live countdown pill, and redesigned the Sleep Timer sheet with +5 min, Turn off, and End of current song."
                     ),

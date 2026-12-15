@@ -48,6 +48,7 @@ import com.audra.music.ui.theme.AudraAccentYtRed
 import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.LocalAudraPalette
 
 fun formatDuration(totalSeconds: Int): String {
     val safe = totalSeconds.coerceAtLeast(0)
@@ -63,10 +64,11 @@ fun QualityBadge(
     compact: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
+    val isLight = LocalAudraPalette.current.isLight
     val accent = when (format.qualityTier) {
-        QualityTier.HI_RES_LOSSLESS -> AudraAccentGold
-        QualityTier.LOSSLESS -> AudraAccentCyan
-        QualityTier.HIGH_RES_STREAM -> AudraAccentYtRed
+        QualityTier.HI_RES_LOSSLESS -> if (isLight) Color(0xFFB45309) else AudraAccentGold
+        QualityTier.LOSSLESS -> if (isLight) Color(0xFF0284C7) else AudraAccentCyan
+        QualityTier.HIGH_RES_STREAM -> if (isLight) Color(0xFFDC2626) else AudraAccentYtRed
         QualityTier.STANDARD -> AudraTextSecondary
     }
 
@@ -112,18 +114,19 @@ fun SourcePill(
     modifier: Modifier = Modifier,
     extraText: String? = null
 ) {
+    val isLight = LocalAudraPalette.current.isLight
     val (tint, icon) = when (source) {
-        AudioSource.LOCAL -> AudraAccentEmerald to Icons.Rounded.SdStorage
-        AudioSource.YOUTUBE_MUSIC -> AudraAccentYtRed to Icons.Rounded.Stream
-        AudioSource.DOWNLOADED -> AudraAccentCyan to Icons.Rounded.CloudDone
+        AudioSource.LOCAL -> (if (isLight) Color(0xFF059669) else AudraAccentEmerald) to Icons.Rounded.SdStorage
+        AudioSource.YOUTUBE_MUSIC -> (if (isLight) Color(0xFFDC2626) else AudraAccentYtRed) to Icons.Rounded.Stream
+        AudioSource.DOWNLOADED -> (if (isLight) Color(0xFF0284C7) else AudraAccentCyan) to Icons.Rounded.CloudDone
     }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.75.dp, tint.copy(alpha = 0.45f), CircleShape)
+            .background(if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.08f))
+            .border(0.75.dp, tint.copy(alpha = if (isLight) 0.35f else 0.45f), CircleShape)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Icon(

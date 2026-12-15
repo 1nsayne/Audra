@@ -124,9 +124,14 @@ fun NowPlayingScreen(
     val track = uiState.currentTrack
     val layout = LocalAudraLayout.current
     val themePalette = LocalAudraPalette.current
-    val playerDarkBase = if (themePalette.isLight) Color(0xFF0B0B0F) else themePalette.baseBg
-    val playerDarkSurface = if (themePalette.isLight) Color(0xFF15151C) else themePalette.surfaceBg
-    val playerDarkElevated = if (themePalette.isLight) Color(0xFF1D1D26) else themePalette.elevatedBg
+    val isLight = themePalette.isLight
+    val playerBase = themePalette.baseBg
+    val playerSurface = themePalette.surfaceBg
+    val playerElevated = themePalette.elevatedBg
+    val npOnBg = if (isLight) Color(0xFF111114) else Color.White
+    val npChipBg = if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.12f)
+    val npPrimaryPillBg = if (isLight) Color(0xFF111114) else Color.White
+    val npPrimaryPillFg = if (isLight) Color.White else Color(0xFF0E0E11)
     val isTightVertical = layout.isShortHeight || layout.useTwoPanePlayer
 
     val bgPrimary by animateColorAsState(
@@ -155,29 +160,75 @@ fun NowPlayingScreen(
         contentAlignment = Alignment.TopCenter,
         modifier = Modifier
             .fillMaxSize()
-            .background(playerDarkBase)
+            .background(playerBase)
             .then(
                 if (uiState.showLyricsInPlayer) {
-                    Modifier
-                        .background(Color(0xFF07080C))
-                        .background(
+                    if (isLight) {
+                        Modifier
+                            .background(Color(0xFFF6F6F9))
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        bgSecondary.copy(alpha = 0.09f),
+                                        Color(0xFFF6F6F9),
+                                        playerBase
+                                    )
+                                )
+                            )
+                    } else {
+                        Modifier
+                            .background(playerBase)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        bgSecondary.copy(alpha = 0.42f),
+                                        bgPrimary.copy(alpha = 0.14f),
+                                        playerSurface,
+                                        playerBase
+                                    )
+                                )
+                            )
+                    }
+                } else if (isLight) {
+                    when (uiState.settings.nowPlayingBgStyle) {
+                        NowPlayingBgStyle.PURE_DARK -> Modifier.background(playerBase)
+                        NowPlayingBgStyle.SUBTLE_TINT -> Modifier.background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    bgSecondary.copy(alpha = 0.45f),
-                                    bgPrimary.copy(alpha = 0.16f),
-                                    Color(0xFF090A0F),
-                                    Color(0xFF050608)
+                                    bgSecondary.copy(alpha = 0.12f),
+                                    Color(0xFFF6F6F9),
+                                    playerBase
                                 )
                             )
                         )
+                        NowPlayingBgStyle.SPOTLIGHT -> Modifier.background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    bgPrimary.copy(alpha = 0.16f),
+                                    bgSecondary.copy(alpha = 0.07f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        NowPlayingBgStyle.AMBIENT_WASH -> Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    bgSecondary.copy(alpha = 0.22f),
+                                    bgPrimary.copy(alpha = 0.09f),
+                                    Color(0xFFF6F6F9),
+                                    playerBase
+                                )
+                            )
+                        )
+                    }
                 } else {
                     when (uiState.settings.nowPlayingBgStyle) {
                         NowPlayingBgStyle.PURE_DARK -> Modifier.background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    playerDarkElevated,
-                                    playerDarkBase,
-                                    playerDarkBase
+                                    playerElevated,
+                                    playerBase,
+                                    playerBase
                                 )
                             )
                         )
@@ -185,8 +236,8 @@ fun NowPlayingScreen(
                             Brush.verticalGradient(
                                 colors = listOf(
                                     bgSecondary.copy(alpha = 0.42f),
-                                    playerDarkSurface,
-                                    playerDarkBase
+                                    playerSurface,
+                                    playerBase
                                 )
                             )
                         )
@@ -204,8 +255,8 @@ fun NowPlayingScreen(
                                 colors = listOf(
                                     bgSecondary.copy(alpha = 0.88f),
                                     bgPrimary.copy(alpha = 0.42f),
-                                    playerDarkSurface,
-                                    playerDarkBase
+                                    playerSurface,
+                                    playerBase
                                 )
                             )
                         )
@@ -241,7 +292,7 @@ fun NowPlayingScreen(
                         .width(40.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.34f))
+                        .background(npOnBg.copy(alpha = if (isLight) 0.22f else 0.34f))
                         .clickable(onClick = onCollapse)
                 )
             }
@@ -257,7 +308,7 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Collapse",
-                        tint = Color.White,
+                        tint = npOnBg,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -293,14 +344,14 @@ fun NowPlayingScreen(
                             modifier = Modifier
                                 .height(40.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(npPrimaryPillBg)
                                 .clickable(onClick = onOpenSleepTimer)
                                 .padding(horizontal = 12.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Bedtime,
                                 contentDescription = "Sleep timer active",
-                                tint = Color(0xFF0E0E11),
+                                tint = npPrimaryPillFg,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
@@ -310,7 +361,7 @@ fun NowPlayingScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = Color(0xFF0E0E11),
+                                color = npPrimaryPillFg,
                                 maxLines = 1
                             )
                         }
@@ -320,13 +371,13 @@ fun NowPlayingScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .background(npChipBg)
                                 .clickable(onClick = onOpenSleepTimer)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Bedtime,
                                 contentDescription = "Sleep timer",
-                                tint = Color.White,
+                                tint = npOnBg,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -338,13 +389,13 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
+                            .background(npChipBg)
                             .clickable(onClick = onOpenOutput)
                     ) {
                         Icon(
                             imageVector = if (uiState.audioEngine.bitPerfectEnabled) Icons.Rounded.Usb else Icons.Rounded.SpeakerGroup,
                             contentDescription = "Output route",
-                            tint = Color.White,
+                            tint = npOnBg,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -647,6 +698,16 @@ private fun NowPlayingControlsSection(
 ) {
     val track = uiState.currentTrack
     val layout = LocalAudraLayout.current
+    val isLight = LocalAudraPalette.current.isLight
+    val npOnBg = if (isLight) Color(0xFF111114) else Color.White
+    val npMuted = npOnBg.copy(alpha = if (isLight) 0.62f else 0.72f)
+    val npSubtle = npOnBg.copy(alpha = if (isLight) 0.50f else 0.56f)
+    val npTrackInactive = if (isLight) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.22f)
+    val npPlayBg = if (isLight) Color(0xFF111114) else Color.White
+    val npPlayFg = if (isLight) Color.White else Color.Black
+    val npDownloadActive = if (isLight) Color(0xFF0284C7) else AudraAccentCyan
+    val npDockBg = if (isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f)
+    val npDockBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
     val playBtnSize = if (isTightVertical) 60.dp else 72.dp
     val playIconSize = if (isTightVertical) 32.dp else 38.dp
     val skipBtnSize = if (isTightVertical) 46.dp else 52.dp
@@ -677,7 +738,7 @@ private fun NowPlayingControlsSection(
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-0.5).sp
                             ),
-                            color = Color.White,
+                            color = npOnBg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.basicMarquee(
@@ -698,7 +759,7 @@ private fun NowPlayingControlsSection(
                                 style = (if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge).copy(
                                     fontWeight = FontWeight.Medium
                                 ),
-                                color = Color.White.copy(alpha = 0.88f),
+                                color = npOnBg.copy(alpha = if (isLight) 0.78f else 0.88f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
@@ -711,7 +772,7 @@ private fun NowPlayingControlsSection(
                                 Text(
                                     text = "  •  ${track.album}",
                                     style = if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                                    color = Color.White.copy(alpha = 0.56f),
+                                    color = npSubtle,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
@@ -730,7 +791,7 @@ private fun NowPlayingControlsSection(
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(actionBtnSize)) {
                                 CircularProgressIndicator(
                                     progress = { dlProg },
-                                    color = AudraAccentCyan,
+                                    color = npDownloadActive,
                                     strokeWidth = 2.5.dp,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -743,7 +804,7 @@ private fun NowPlayingControlsSection(
                                 Icon(
                                     imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                                     contentDescription = "Download offline",
-                                    tint = if (track.isDownloaded) AudraAccentCyan else Color.White.copy(alpha = 0.78f)
+                                    tint = if (track.isDownloaded) npDownloadActive else npOnBg.copy(alpha = 0.78f)
                                 )
                             }
                         }
@@ -756,7 +817,7 @@ private fun NowPlayingControlsSection(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                             contentDescription = "Add to playlist",
-                            tint = Color.White.copy(alpha = 0.82f)
+                            tint = npOnBg.copy(alpha = 0.82f)
                         )
                     }
 
@@ -767,7 +828,7 @@ private fun NowPlayingControlsSection(
                         Icon(
                             imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = "Favorite",
-                            tint = if (track.isFavorite) AudraAccentRose else Color.White.copy(alpha = 0.8f)
+                            tint = if (track.isFavorite) AudraAccentRose else npOnBg.copy(alpha = 0.8f)
                         )
                     }
                 }
@@ -788,7 +849,7 @@ private fun NowPlayingControlsSection(
                         Text(
                             text = uiState.audioEngine.activeOutputDevice.name.substringBefore(" "),
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.58f),
+                            color = npSubtle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable(onClick = onOpenOutput)
@@ -810,8 +871,8 @@ private fun NowPlayingControlsSection(
                     WavyAudioScrubber(
                         progress = uiState.progress,
                         isPlaying = uiState.isPlaying,
-                        activeColor = Color.White,
-                        inactiveColor = Color.White.copy(alpha = 0.22f),
+                        activeColor = npOnBg,
+                        inactiveColor = npTrackInactive,
                         onSeek = onSeek
                     )
                 }
@@ -819,8 +880,8 @@ private fun NowPlayingControlsSection(
                 ProgressBarStyle.MINIMAL -> {
                     MinimalAudioScrubber(
                         progress = uiState.progress,
-                        activeColor = Color.White,
-                        inactiveColor = Color.White.copy(alpha = 0.22f),
+                        activeColor = npOnBg,
+                        inactiveColor = npTrackInactive,
                         onSeek = onSeek
                     )
                 }
@@ -830,9 +891,9 @@ private fun NowPlayingControlsSection(
                         value = uiState.progress,
                         onValueChange = onSeek,
                         colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                            thumbColor = npOnBg,
+                            activeTrackColor = npOnBg,
+                            inactiveTrackColor = npTrackInactive
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -847,12 +908,12 @@ private fun NowPlayingControlsSection(
                 Text(
                     text = formatDuration(uiState.positionSec),
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = npMuted
                 )
                 Text(
                     text = formatDuration(track.durationSec.coerceAtLeast(0)),
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = npMuted
                 )
             }
         }
@@ -879,7 +940,7 @@ private fun NowPlayingControlsSection(
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
                     contentDescription = if (uiState.shuffleEnabled) "Shuffle on" else "Shuffle",
-                    tint = if (uiState.shuffleEnabled) Color.White else Color.White.copy(alpha = 0.56f),
+                    tint = if (uiState.shuffleEnabled) npOnBg else npSubtle,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.height(3.dp))
@@ -889,7 +950,7 @@ private fun NowPlayingControlsSection(
                         fontSize = 10.sp,
                         fontWeight = if (uiState.shuffleEnabled) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    color = if (uiState.shuffleEnabled) Color.White else Color.White.copy(alpha = 0.50f),
+                    color = if (uiState.shuffleEnabled) npOnBg else npSubtle,
                     maxLines = 1
                 )
             }
@@ -901,24 +962,28 @@ private fun NowPlayingControlsSection(
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Previous",
-                    tint = Color.White,
+                    tint = npOnBg,
                     modifier = Modifier.size(skipIconSize)
                 )
             }
 
-            // Sculptural Glass Play/Pause Button
+            // Sculptural Play/Pause Button
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(playBtnSize)
-                    .shadow(20.dp, CircleShape, spotColor = bgPrimary.copy(alpha = 0.75f))
+                    .shadow(
+                        elevation = if (isLight) 10.dp else 20.dp,
+                        shape = CircleShape,
+                        spotColor = if (isLight) Color.Black.copy(alpha = 0.22f) else bgPrimary.copy(alpha = 0.75f)
+                    )
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(npPlayBg)
                     .clickable(onClick = onTogglePlayPause)
             ) {
                 if (uiState.isResolvingStream) {
                     CircularProgressIndicator(
-                        color = Color.Black,
+                        color = npPlayFg,
                         strokeWidth = 3.dp,
                         modifier = Modifier.size(if (isTightVertical) 24.dp else 30.dp)
                     )
@@ -926,7 +991,7 @@ private fun NowPlayingControlsSection(
                     Icon(
                         imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                        tint = Color.Black,
+                        tint = npPlayFg,
                         modifier = Modifier.size(playIconSize)
                     )
                 }
@@ -939,7 +1004,7 @@ private fun NowPlayingControlsSection(
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Next",
-                    tint = Color.White,
+                    tint = npOnBg,
                     modifier = Modifier.size(skipIconSize)
                 )
             }
@@ -962,7 +1027,7 @@ private fun NowPlayingControlsSection(
                 Icon(
                     imageVector = if (uiState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = repeatLabel,
-                    tint = if (repeatActive) Color.White else Color.White.copy(alpha = 0.56f),
+                    tint = if (repeatActive) npOnBg else npSubtle,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.height(3.dp))
@@ -972,7 +1037,7 @@ private fun NowPlayingControlsSection(
                         fontSize = 10.sp,
                         fontWeight = if (repeatActive) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    color = if (repeatActive) Color.White else Color.White.copy(alpha = 0.50f),
+                    color = if (repeatActive) npOnBg else npSubtle,
                     maxLines = 1
                 )
             }
@@ -980,7 +1045,7 @@ private fun NowPlayingControlsSection(
 
         Spacer(modifier = Modifier.height(if (isTightVertical) 8.dp else 18.dp))
 
-        // Bottom Utility Dock: Lyrics • Audio Engine / EQ • Queue • Output/Timer
+        // Bottom Utility Dock: Lyrics • Audio Engine / EQ • Queue • Output
         Row(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -988,15 +1053,16 @@ private fun NowPlayingControlsSection(
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPadding)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.08f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                .background(npDockBg)
+                .border(0.75.dp, npDockBorder, RoundedCornerShape(20.dp))
                 .padding(vertical = if (isTightVertical) 6.dp else 8.dp)
         ) {
             PlayerDockAction(
                 icon = Icons.Rounded.Lyrics,
                 label = "Lyrics",
                 active = uiState.showLyricsInPlayer,
-                accent = Color.White,
+                accent = npOnBg,
+                inactiveColor = npOnBg.copy(alpha = if (isLight) 0.58f else 0.72f),
                 compact = layout.isCompactWidth,
                 onClick = onToggleLyrics
             )
@@ -1004,7 +1070,8 @@ private fun NowPlayingControlsSection(
                 icon = Icons.Rounded.Equalizer,
                 label = if (uiState.audioEngine.bitPerfectEnabled) "Bit-Perfect" else "DSP / EQ",
                 active = false,
-                accent = Color.White,
+                accent = npOnBg,
+                inactiveColor = npOnBg.copy(alpha = if (isLight) 0.58f else 0.72f),
                 compact = layout.isCompactWidth,
                 onClick = onOpenAudioEngine
             )
@@ -1012,7 +1079,8 @@ private fun NowPlayingControlsSection(
                 icon = Icons.AutoMirrored.Rounded.QueueMusic,
                 label = "Queue",
                 active = false,
-                accent = Color.White,
+                accent = npOnBg,
+                inactiveColor = npOnBg.copy(alpha = if (isLight) 0.58f else 0.72f),
                 compact = layout.isCompactWidth,
                 onClick = onOpenQueue
             )
@@ -1020,7 +1088,8 @@ private fun NowPlayingControlsSection(
                 icon = Icons.Rounded.SpeakerGroup,
                 label = "Output",
                 active = false,
-                accent = Color.White,
+                accent = npOnBg,
+                inactiveColor = npOnBg.copy(alpha = if (isLight) 0.58f else 0.72f),
                 compact = layout.isCompactWidth,
                 onClick = onOpenOutput
             )
@@ -1048,6 +1117,7 @@ private fun PlayerDockAction(
     label: String,
     active: Boolean,
     accent: Color,
+    inactiveColor: Color = Color.White.copy(alpha = 0.72f),
     compact: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -1061,14 +1131,16 @@ private fun PlayerDockAction(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (active) accent else Color.White.copy(alpha = 0.72f),
+            tint = if (active) accent else inactiveColor,
             modifier = Modifier.size(if (compact) 20.dp else 22.dp)
         )
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (active) accent else Color.White.copy(alpha = 0.65f),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+            ),
+            color = if (active) accent else inactiveColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

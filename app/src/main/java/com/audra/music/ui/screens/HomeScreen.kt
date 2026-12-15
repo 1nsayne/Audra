@@ -401,15 +401,8 @@ fun HomeScreen(
                         .padding(horizontal = 18.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    activeMood.stripeColor.copy(alpha = 0.24f),
-                                    HomeTileSurface
-                                )
-                            )
-                        )
-                        .border(0.75.dp, activeMood.stripeColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .background(HomeTileSurface)
+                        .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
                         .padding(horizontal = 14.dp, vertical = 11.dp)
                 ) {
                     Box(
@@ -424,7 +417,7 @@ fun HomeScreen(
                         Text(
                             text = "${activeMood.title} vibe",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
+                            color = AudraTextPrimary
                         )
                         Text(
                             text = "Curated playlists & picks · $countryLabel",
@@ -437,13 +430,13 @@ fun HomeScreen(
                         modifier = Modifier
                             .size(30.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
+                            .background(HomeChipSurface)
                             .clickable { onSelectHomeMood(null) }
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Clear mood filter",
-                            tint = Color.White,
+                            tint = AudraTextPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -548,12 +541,8 @@ fun HomeScreen(
                             .padding(horizontal = 18.dp)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFF1A1D28), Color(0xFF211726))
-                                )
-                            )
-                            .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                            .background(HomeTileSurface)
+                            .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
                             .clickable(onClick = onSignInYouTube)
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
@@ -562,12 +551,12 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
+                                .background(HomeChipSurface)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AccountCircle,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = AudraTextPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -576,7 +565,7 @@ fun HomeScreen(
                             Text(
                                 text = "Connect YouTube Music",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                             Text(
                                 text = "Sync playlists, Liked Songs & picks",
@@ -590,13 +579,13 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(HomeSelectedPillBg)
                                 .padding(horizontal = 13.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = "Sign in",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.Black
+                                color = HomeSelectedPillText
                             )
                         }
                     }
@@ -618,7 +607,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.FolderOpen,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = AudraTextPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -626,7 +615,7 @@ fun HomeScreen(
                             Text(
                                 text = "Allow local music access",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                             Text(
                                 text = "Play FLAC, WAV & MP3 stored on your phone",
@@ -666,7 +655,7 @@ fun HomeScreen(
                             Text(
                                 text = if (localTracks.isNotEmpty()) "${localTracks.size} local songs on device" else "No local audio files found",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                             Text(
                                 text = if (localTracks.isNotEmpty()) {
@@ -682,7 +671,7 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                .border(0.75.dp, AudraGlassBorder, CircleShape)
                                 .clickable(onClick = onRescanLocal)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
@@ -693,13 +682,13 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "Rescan",
-                                    tint = Color.White,
+                                    tint = AudraTextPrimary,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = "Scan",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White
+                                    color = AudraTextPrimary
                                 )
                             }
                         }
@@ -978,7 +967,7 @@ fun HomeScreen(
                             Text(
                                 text = "No personal playlists yet",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                             Text(
                                 text = "Create one in Library, sync YouTube Music, or paste a Spotify link",

@@ -52,6 +52,7 @@ import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.LocalAudraPalette
 
 @Composable
 fun SyncedLyricsPane(
@@ -64,6 +65,9 @@ fun SyncedLyricsPane(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val isLight = LocalAudraPalette.current.isLight
+    val lyricFg = if (isLight) Color(0xFF111114) else Color.White
+    val lyricSpinnerColor = if (isLight) Color(0xFF111114) else track.artwork.accentColor
 
     LaunchedEffect(activeIndex, track.id) {
         if (activeIndex >= 0 && track.lyrics.isNotEmpty()) {
@@ -92,14 +96,14 @@ fun SyncedLyricsPane(
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = lyricFg,
                     maxLines = 1
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = track.artist,
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = lyricFg.copy(alpha = if (isLight) 0.78f else 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -110,7 +114,7 @@ fun SyncedLyricsPane(
                     Text(
                         text = "  •  LRCLIB Synced",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = lyricFg.copy(alpha = if (isLight) 0.54f else 0.65f),
                         maxLines = 1
                     )
                 }
@@ -122,7 +126,7 @@ fun SyncedLyricsPane(
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Refresh synced lyrics",
-                    tint = Color.White.copy(alpha = 0.72f),
+                    tint = lyricFg.copy(alpha = 0.72f),
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -137,7 +141,7 @@ fun SyncedLyricsPane(
                 modifier = Modifier.fillMaxSize()
             ) {
                 CircularProgressIndicator(
-                    color = track.artwork.accentColor,
+                    color = lyricSpinnerColor,
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.size(32.dp)
                 )
@@ -145,7 +149,7 @@ fun SyncedLyricsPane(
                 Text(
                     text = "Fetching synced lyrics from LRCLIB...",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = lyricFg.copy(alpha = 0.72f)
                 )
             }
         } else if (track.lyrics.isEmpty()) {
@@ -157,20 +161,20 @@ fun SyncedLyricsPane(
                 Text(
                     text = "No synced lyrics found for this track.",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = lyricFg.copy(alpha = 0.72f)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
+                        .background(if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f))
                         .clickable(onClick = onRetryLyrics)
                         .padding(horizontal = 18.dp, vertical = 9.dp)
                 ) {
                     Text(
                         text = "Retry LRCLIB",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
+                        color = lyricFg
                     )
                 }
             }
@@ -218,11 +222,14 @@ private fun LyricLineItem(
     accentColor: Color,
     onClick: () -> Unit
 ) {
+    val isLight = LocalAudraPalette.current.isLight
+    val baseFg = if (isLight) Color(0xFF111114) else Color.White
+    val activeAccent = if (isLight) Color(0xFF111114) else accentColor
     val textColor by animateColorAsState(
         targetValue = when {
-            isActive -> Color.White
-            isPast -> Color.White.copy(alpha = 0.45f)
-            else -> Color.White.copy(alpha = 0.64f)
+            isActive -> baseFg
+            isPast -> baseFg.copy(alpha = if (isLight) 0.30f else 0.45f)
+            else -> baseFg.copy(alpha = if (isLight) 0.46f else 0.64f)
         },
         animationSpec = tween(280),
         label = "lyricColor"
@@ -255,7 +262,7 @@ private fun LyricLineItem(
                         modifier = Modifier
                             .size(if (isActive) 8.dp else 6.dp)
                             .clip(CircleShape)
-                            .background(if (isActive) accentColor else textColor)
+                            .background(if (isActive) activeAccent else textColor)
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -265,7 +272,7 @@ private fun LyricLineItem(
                         fontStyle = FontStyle.Italic,
                         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
                     ),
-                    color = if (isActive) accentColor else textColor
+                    color = if (isActive) activeAccent else textColor
                 )
             }
         } else {

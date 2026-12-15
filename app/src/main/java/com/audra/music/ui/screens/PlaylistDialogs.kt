@@ -233,7 +233,7 @@ fun TrackActionsAndPlaylistSheet(
                         Text(
                             text = track.artist,
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White.copy(alpha = 0.80f),
+                            color = AudraTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier

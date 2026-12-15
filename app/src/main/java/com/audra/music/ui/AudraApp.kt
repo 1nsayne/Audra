@@ -284,7 +284,7 @@ fun AudraApp(
         hostView.keepScreenOn = shouldKeepScreenOn
         onDispose { hostView.keepScreenOn = false }
     }
-    val useLightSystemBars = isLightTheme && !uiState.isNowPlayingExpanded && !showYouTubeLogin
+    val useLightSystemBars = isLightTheme && !showYouTubeLogin
     SideEffect {
         val window = (hostView.context as? Activity)?.window ?: return@SideEffect
         val insets = WindowInsetsControllerCompat(window, hostView)
@@ -318,15 +318,7 @@ fun AudraApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            animatedSecondary.copy(alpha = if (uiState.settings.amoledPureBlack) 0.14f else 0.28f),
-                            baseBg,
-                            baseBg
-                        )
-                    )
-                )
+                .background(baseBg)
         ) {
             val openCollectionAction: (MusicCollection) -> Unit = { col ->
                 activeCollection = col
