@@ -468,8 +468,12 @@ fun AudraApp(
                                 viewModel.playTrack(ordered.first(), ordered, sourceLabel = "Downloads")
                             }
                         },
-                        onRemoveDownload = viewModel::toggleDownload,
+                        onRemoveDownload = viewModel::removeDownloadedTrack,
                         onTrackMore = { actionSheetTrack = it },
+                        onRescanDownloads = {
+                            if (uiState.hasAudioPermission) viewModel.rescanDownloadsAndLocal()
+                            else permissionLauncher.launch(requiredPermissions)
+                        },
                         onRequestPermission = { permissionLauncher.launch(requiredPermissions) }
                     )
                 }

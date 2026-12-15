@@ -435,12 +435,8 @@ fun SettingsScreen(
                         SettingsRowDivider()
                     }
 
-                    if (matches("download", "offline", "quality", "music", "saved")) {
-                        val downloadedCount = remember(uiState.tracks) {
-                            uiState.tracks.count {
-                                it.source == com.audra.music.data.model.AudioSource.DOWNLOADED || it.isDownloaded
-                            }
-                        }
+                    if (matches("download", "offline", "quality", "music", "saved", "local", "library", "folder", "rescan", "storage")) {
+                        val downloadedCount = uiState.downloadedTracks.size
                         val activeDlCount = uiState.downloadProgress.size
                         SettingsNavRow(
                             icon = Icons.Rounded.CloudDownload,
@@ -455,25 +451,6 @@ fun SettingsScreen(
                             onClick = onOpenDownloads
                         )
                     }
-                }
-            }
-        }
-
-        // LOCAL LIBRARY Card
-        if (matches("local", "library", "folder", "rescan", "flac", "storage")) {
-            item {
-                SettingsCardContainer(sectionLabel = "LOCAL LIBRARY") {
-                    SettingsNavRow(
-                        icon = Icons.Rounded.FolderOpen,
-                        title = "Rescan device audio",
-                        subtitle = if (uiState.isDeviceLibraryLoaded) {
-                            settings.localScanFolders.joinToString(" • ")
-                        } else {
-                            "Scan MediaStore for FLAC, WAV, ALAC & MP3"
-                        },
-                        trailingValue = if (uiState.isDeviceLibraryLoaded) "${uiState.localTrackCount}" else "Scan",
-                        onClick = onRescanLibrary
-                    )
                 }
             }
         }

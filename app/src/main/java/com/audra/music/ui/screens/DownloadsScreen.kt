@@ -1,6 +1,12 @@
 package com.audra.music.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,6 +37,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -41,10 +48,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +79,7 @@ fun DownloadsScreen(
     onPlayAll: (List<Track>, Boolean) -> Unit,
     onRemoveDownload: (Track) -> Unit,
     onTrackMore: (Track) -> Unit,
+    onRescanDownloads: () -> Unit,
     onRequestPermission: () -> Unit
 ) {
     val palette = LocalAudraPalette.current
@@ -83,11 +93,18 @@ fun DownloadsScreen(
     val primaryBtnBg = if (isLight) Color(0xFF111114) else Color.White
     val primaryBtnFg = if (isLight) Color.White else Color(0xFF0E0E11)
 
-    val downloadedTracks = remember(uiState.tracks) {
-        uiState.tracks
-            .filter { it.source == AudioSource.DOWNLOADED || it.isDownloaded }
-            .distinctBy { it.id }
-    }
+    val downloadedTracks = uiState.downloadedTracks
+
+    val spinTransition = rememberInfiniteTransition(label = "downloadsRescanSpin")
+    val spinAngle by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "rescanDeg"
+    )
 
     val activeDownloadItems = remember(uiState.downloadProgress, uiState.activeDownloadTracks, uiState.tracks) {
         uiState.downloadProgress.entries.map { (trackId, progress) ->
@@ -113,21 +130,53 @@ fun DownloadsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(cardBg)
-                        .border(0.75.dp, palette.borderColor, CircleShape)
-                        .clickable(onClick = onBack)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = textPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(cardBg)
+                            .border(0.75.dp, palette.borderColor, CircleShape)
+                            .clickable(onClick = onBack)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = "Back",
+                            tint = textPrimary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(cardBg)
+                            .border(0.75.dp, palette.borderColor, CircleShape)
+                            .clickable(enabled = !uiState.isScanningLocal, onClick = onRescanDownloads)
+                            .padding(horizontal = 14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Rescan downloads & device audio",
+                            tint = textPrimary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .rotate(if (uiState.isScanningLocal) spinAngle else 0f)
+                        )
+                        Text(
+                            text = if (uiState.isScanningLocal) "Rescanning..." else "Rescan",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = textPrimary
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -464,6 +513,9 @@ fun DownloadsScreen(
                                         if (uiState.settings.showBitrateBadges && track.format.compactSpec.isNotBlank()) {
                                             append(" · ")
                                             append(track.format.compactSpec)
+                                        }
+                                        if (track.lyrics.isNotEmpty()) {
+                                            append(" · Lyrics")
                                         }
                                     }
                                     Text(

@@ -106,6 +106,7 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class AudraUiState(
     val tracks: List<Track> = emptyList(),
@@ -140,6 +141,7 @@ data class AudraUiState(
     val searchSuggestions: List<String> = emptyList(),
     val searchCategoryTab: SearchCategoryTab = SearchCategoryTab.ALL,
     val isSearchingYt: Boolean = false,
+    val downloadedTracks: List<Track> = emptyList(),
     val downloadProgress: Map<String, Float> = emptyMap(),
     val activeDownloadTracks: Map<String, Track> = emptyMap(),
     val pendingDownloadPermissionTrack: Track? = null,
@@ -623,33 +625,39 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val downloadedIds = downloads.map { it.id }.toSet()
                 val byId = downloads.associateBy { it.id }
 
+                fun reconcileTrack(t: Track): Track {
+                    val dl = byId[t.id]
+                    if (dl != null) {
+                        val keepColors = dl.artwork.imageUri == t.artwork.imageUri
+                        return dl.copy(
+                            lyrics = dl.lyrics.ifEmpty { t.lyrics },
+                            isFavorite = t.id in currentFavoriteIds,
+                            artwork = if (keepColors) {
+                                dl.artwork.copy(
+                                    primaryColor = t.artwork.primaryColor,
+                                    secondaryColor = t.artwork.secondaryColor,
+                                    accentColor = t.artwork.accentColor
+                                )
+                            } else dl.artwork
+                        )
+                    }
+                    return if (t.source == AudioSource.DOWNLOADED || t.isDownloaded) {
+                        t.copy(
+                            isDownloaded = false,
+                            source = if (!t.youtubeVideoId.isNullOrBlank()) AudioSource.YOUTUBE_MUSIC else t.source,
+                            mediaUri = if (!t.youtubeVideoId.isNullOrBlank()) null else t.mediaUri
+                        )
+                    } else t
+                }
+
                 _uiState.update { state ->
                     state.copy(
-                        exploreTracks = state.exploreTracks.map { t ->
-                            byId[t.id] ?: t.copy(
-                                isDownloaded = t.id in downloadedIds,
-                                source = if (t.id in downloadedIds) AudioSource.DOWNLOADED else AudioSource.YOUTUBE_MUSIC
-                            )
-                        },
-                        ytSearchResults = state.ytSearchResults.map { t ->
-                            byId[t.id] ?: t.copy(
-                                isDownloaded = t.id in downloadedIds,
-                                source = if (t.id in downloadedIds) AudioSource.DOWNLOADED else AudioSource.YOUTUBE_MUSIC
-                            )
-                        },
-                        currentTrack = byId[state.currentTrack.id]?.let { dl ->
-                            val keepColors = dl.artwork.imageUri == state.currentTrack.artwork.imageUri
-                            dl.copy(
-                                lyrics = state.currentTrack.lyrics,
-                                artwork = if (keepColors) {
-                                    dl.artwork.copy(
-                                        primaryColor = state.currentTrack.artwork.primaryColor,
-                                        secondaryColor = state.currentTrack.artwork.secondaryColor,
-                                        accentColor = state.currentTrack.artwork.accentColor
-                                    )
-                                } else dl.artwork
-                            )
-                        } ?: state.currentTrack
+                        downloadedTracks = downloads,
+                        exploreTracks = state.exploreTracks.map { reconcileTrack(it) },
+                        ytSearchResults = state.ytSearchResults.map { reconcileTrack(it) },
+                        userQueue = state.userQueue.map { reconcileTrack(it) },
+                        contextQueue = state.contextQueue.map { reconcileTrack(it) },
+                        currentTrack = if (state.hasActiveTrack) reconcileTrack(state.currentTrack) else state.currentTrack
                     )
                 }
                 rebuildMergedLibrary()
@@ -763,9 +771,18 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         val mergedById = LinkedHashMap<String, Track>()
         fun absorb(candidate: Track) {
-            val normalized = downloadedById[candidate.id]?.let { dl ->
-                mergeBestTrack(dl, candidate)
-            } ?: candidate
+            val dlMatch = downloadedById[candidate.id]
+            val normalized = when {
+                dlMatch != null -> mergeBestTrack(dlMatch, candidate).copy(
+                    lyrics = dlMatch.lyrics.ifEmpty { candidate.lyrics }
+                )
+                candidate.source == AudioSource.DOWNLOADED || candidate.isDownloaded -> candidate.copy(
+                    isDownloaded = false,
+                    source = if (!candidate.youtubeVideoId.isNullOrBlank()) AudioSource.YOUTUBE_MUSIC else AudioSource.LOCAL,
+                    mediaUri = if (!candidate.youtubeVideoId.isNullOrBlank()) null else candidate.mediaUri
+                )
+                else -> candidate
+            }
             val existing = mergedById[normalized.id]
             mergedById[normalized.id] = if (existing == null) normalized else mergeBestTrack(existing, normalized)
         }
@@ -2511,6 +2528,30 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun rescanDownloadsAndLocal() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isScanningLocal = true) }
+            try {
+                downloadManager.loadSavedDownloads(currentFavoriteIds)
+                if (checkAudioPermission()) {
+                    scanLocalLibraryInternal(silent = true)
+                } else {
+                    rebuildMergedLibrary()
+                }
+                val dlCount = downloadManager.downloadedTracks.value.size
+                val localCount = cachedLocalTracks.size
+                _uiState.update {
+                    it.copy(
+                        isScanningLocal = false,
+                        snackbarMessage = "Refreshed · $dlCount downloads, $localCount local songs"
+                    )
+                }
+            } catch (_: Throwable) {
+                _uiState.update { it.copy(isScanningLocal = false) }
+            }
+        }
+    }
+
     private suspend fun scanLocalLibraryInternal(silent: Boolean) {
         _uiState.update { it.copy(isScanningLocal = true) }
         val result = localRepository.scanDeviceLibrary(currentFavoriteIds)
@@ -3404,15 +3445,28 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { preferences.saveFavorites(updatedSet) }
     }
 
+    fun removeDownloadedTrack(track: Track) {
+        viewModelScope.launch {
+            val removed = downloadManager.removeDownload(track)
+            val removedUris = listOfNotNull(removed?.mediaUri, track.mediaUri).toSet()
+            if (removedUris.isNotEmpty()) {
+                cachedLocalTracks = cachedLocalTracks.filterNot {
+                    !it.mediaUri.isNullOrBlank() && it.mediaUri in removedUris
+                }
+            }
+            rebuildMergedLibrary()
+            _uiState.update {
+                it.copy(snackbarMessage = "Deleted \"${track.title}\" from Downloads")
+            }
+        }
+    }
+
     fun toggleDownload(track: Track) {
-        if (track.source == AudioSource.LOCAL) return
+        if (track.source == AudioSource.LOCAL && !track.isDownloaded) return
         if (_uiState.value.downloadProgress.containsKey(track.id)) return
 
-        if (track.isDownloaded) {
-            viewModelScope.launch {
-                downloadManager.removeDownload(track.id)
-                _uiState.update { it.copy(snackbarMessage = "Removed offline download for \"${track.title}\"") }
-            }
+        if (track.isDownloaded || track.source == AudioSource.DOWNLOADED) {
+            removeDownloadedTrack(track)
             return
         }
 
@@ -3449,8 +3503,25 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
+                // Fetch synced lyrics in parallel so audio, cover logo, artist & lyrics all work 100% offline
+                val lyricsDeferred = async {
+                    if (track.lyrics.isNotEmpty()) track.lyrics
+                    else runCatching {
+                        withTimeoutOrNull(4_500L) {
+                            lrclibClient.fetchSyncedLyrics(
+                                trackId = track.id,
+                                title = track.title,
+                                artist = track.artist,
+                                album = track.album,
+                                durationSec = track.durationSec
+                            )
+                        }.orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+
                 val stream = ytMusicClient.resolveAudioStream(videoId, preferM4a = true)
                 if (stream == null) {
+                    lyricsDeferred.cancel()
                     downloadManager.clearProgress(track.id)
                     _uiState.update {
                         it.copy(
@@ -3460,12 +3531,24 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
-                val saved = downloadManager.downloadTrack(track, stream)
+
+                val offlineLyrics = runCatching { lyricsDeferred.await() }.getOrDefault(track.lyrics)
+                val saved = downloadManager.downloadTrack(
+                    track = track,
+                    resolved = stream,
+                    offlineLyrics = offlineLyrics
+                )
+                val extrasNote = buildString {
+                    if (saved != null && saved.lyrics.isNotEmpty()) append(" + lyrics")
+                }
                 _uiState.update {
                     it.copy(
                         activeDownloadTracks = it.activeDownloadTracks - track.id,
-                        snackbarMessage = if (saved != null) "Saved \"${track.title}\" to Music/Audra (${saved.format.compactSpec})"
-                        else "Download failed for \"${track.title}\""
+                        snackbarMessage = if (saved != null) {
+                            "Saved \"${track.title}\" to Music/Audra (${saved.format.compactSpec}$extrasNote)"
+                        } else {
+                            "Download failed for \"${track.title}\""
+                        }
                     )
                 }
             } finally {

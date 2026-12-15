@@ -46,6 +46,11 @@ object AudraPatchNotes {
                     // New
                     PatchChangeItem(
                         type = PatchChangeType.NEW,
+                        title = "Complete offline downloads (cover art, artist & lyrics)",
+                        details = "Downloaded songs now save local cover artwork, artist/title tags in Music/Audra, and synced lyrics so everything works offline, with a Rescan button and instant Delete right inside Downloads."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
                         title = "Downloads manager & live Home download button",
                         details = "Home now shows a live progress pill whenever songs are downloading, prompts for Music & Audio access before saving to Music/Audra, and Settings → Offline Downloads opens a full list of your downloaded songs."
                     ),

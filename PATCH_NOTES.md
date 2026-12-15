@@ -6,6 +6,20 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.2.03 — *Offline Cover Art & Lyrics, Fixed Delete & Downloads Rescan*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Downloads now bundle each song's **cover artwork (logo), artist/title metadata, and synced lyrics** for 100% offline playback, fixed the **Delete** button in Downloads so removed songs vanish immediately, removed the separate **Rescan device audio** card from Settings, and placed a clean **Rescan** button right inside **Downloads**.
+
+### New Features (`NEW`)
+- **Complete Offline Downloads (Artwork + Artist + Lyrics):** Downloading a track now saves a local copy of its album cover art, full title/artist/album tags in `Music/Audra`, and its synced lyrics (`.lrc` + offline index) so artwork, artist credits, and live lyrics all work without internet.
+- **Rescan Button Inside Downloads:** Removed the separate **Rescan device audio** section from Settings and added a spinning **Rescan** refresh button at the top of **Downloads** to refresh downloaded files and device audio in one tap.
+
+### Bugfixes (`BUGFIX`)
+- **Fixed Delete Button in Downloads:** Fixed deleted downloads lingering in the list by removing the audio file, cached cover art, offline lyrics, and stale cached playlist/library references immediately upon deletion.
+
+---
+
 ## Patch 1.2.02 — *Active Download Pill on Home, Storage Permission & Downloads Manager*
 **Date:** December 15, 2026
 

@@ -13,6 +13,7 @@ import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.ArtworkStyle
 import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
+import com.audra.music.data.model.LyricLine
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.Track
 import com.audra.music.data.remote.AudraNewPipeDownloader
@@ -41,6 +42,8 @@ class OfflineDownloadManager(
 ) {
     private val appContext = context.applicationContext
     private val downloadsDir = File(appContext.filesDir, "offline_audio").apply { mkdirs() }
+    private val artworkDir = File(downloadsDir, "artwork").apply { mkdirs() }
+    private val lyricsDir = File(downloadsDir, "lyrics").apply { mkdirs() }
     private val indexFile = File(downloadsDir, "index.json")
 
     private val _activeProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
@@ -98,8 +101,15 @@ class OfflineDownloadManager(
                     val codec = obj.optString("codec", "AAC")
                     val sampleRate = obj.optInt("sampleRateHz", 44100)
                     val bitrate = obj.optInt("bitrateKbps", 128)
-                    val artUri = obj.optString("imageUri").takeIf { it.isNotBlank() }
+                    val localArtPath = obj.optString("localArtworkPath").takeIf { it.isNotBlank() }
+                    val remoteArtUri = obj.optString("imageUri").takeIf { it.isNotBlank() }
+                    val resolvedArtUri = when {
+                        localArtPath != null && File(localArtPath).let { it.exists() && it.length() > 128L } ->
+                            Uri.fromFile(File(localArtPath)).toString()
+                        else -> remoteArtUri
+                    }
                     val folder = obj.optString("folderPath").ifBlank { "/Music/Audra" }
+                    val savedLyrics = parseLyricsArray(obj.optJSONArray("lyrics"))
 
                     add(
                         Track(
@@ -124,8 +134,9 @@ class OfflineDownloadManager(
                                 accentColor = Color(obj.optInt("accentColor", 0xFF9B7BFF.toInt())),
                                 style = ArtworkStyle.entries[abs(id.hashCode()) % ArtworkStyle.entries.size],
                                 monogram = obj.optString("title").take(2).uppercase(),
-                                imageUri = artUri
+                                imageUri = resolvedArtUri
                             ),
+                            lyrics = savedLyrics,
                             mediaUri = resolvedUriStr,
                             youtubeVideoId = videoId,
                             folderPath = folder,
@@ -144,9 +155,15 @@ class OfflineDownloadManager(
     /**
      * Downloads the audio stream directly into the phone's public Music library (`Music/Audra/`)
      * via Android MediaStore (API 29+) or public Music folder + MediaScanner (API 26–28) so
-     * downloaded songs appear as real music files in the phone's Files & Music apps.
+     * downloaded songs appear as real music files in the phone's Files & Music apps,
+     * while also saving a local offline copy of the cover artwork (music logo/icon),
+     * full title/artist/album metadata, and synced lyrics for 100% offline playback.
      */
-    suspend fun downloadTrack(track: Track, resolved: ResolvedAudioStream): Track? = withContext(Dispatchers.IO) {
+    suspend fun downloadTrack(
+        track: Track,
+        resolved: ResolvedAudioStream,
+        offlineLyrics: List<LyricLine> = track.lyrics
+    ): Track? = withContext(Dispatchers.IO) {
         val ext = resolved.fileExtension.ifBlank { "m4a" }.lowercase()
         val mimeType = when (ext) {
             "m4a", "mp4" -> "audio/mp4"
@@ -163,7 +180,7 @@ class OfflineDownloadManager(
             .takeIf { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) && !it.equals("Radio Mix", ignoreCase = true) }
             ?: "Audra Downloads"
 
-        _activeProgress.update { it + (track.id to 0.02f) }
+        _activeProgress.update { it + (track.id to 0.04f) }
 
         val savedResult: Pair<String, String>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             downloadToPublicMediaStore(
@@ -185,13 +202,34 @@ class OfflineDownloadManager(
             )
         }
 
+        val (savedUriStr, folderLabel) = savedResult ?: run {
+            _activeProgress.update { it - track.id }
+            return@withContext null
+        }
+
+        // Save cover artwork (music logo/icon) locally so it works 100% offline
+        val localArtFile = downloadOfflineArtwork(track.id, track.artwork.imageUri)
+        val offlineArtUri = if (localArtFile != null) {
+            Uri.fromFile(localArtFile).toString()
+        } else {
+            track.artwork.imageUri
+        }
+
+        // Save synced lyrics locally (.lrc + JSON index) so lyrics work 100% offline
+        val finalLyrics = offlineLyrics.ifEmpty { track.lyrics }
+        if (finalLyrics.isNotEmpty()) {
+            saveOfflineLrcFile(track.id, track.title, track.artist, finalLyrics)
+        }
+
         _activeProgress.update { it - track.id }
-        val (savedUriStr, folderLabel) = savedResult ?: return@withContext null
 
         val savedTrack = track.copy(
             source = AudioSource.DOWNLOADED,
+            album = albumName,
             format = resolved.formatInfo,
             durationSec = durationSec,
+            artwork = track.artwork.copy(imageUri = offlineArtUri),
+            lyrics = finalLyrics,
             mediaUri = savedUriStr,
             folderPath = folderLabel,
             isDownloaded = true
@@ -368,9 +406,79 @@ class OfflineDownloadManager(
         }
     }
 
-    suspend fun removeDownload(trackId: String): Boolean = withContext(Dispatchers.IO) {
-        val target = _downloadedTracks.value.find { it.id == trackId } ?: return@withContext false
-        target.mediaUri?.let { uriStr ->
+    private fun safeAssetKey(trackId: String): String {
+        return trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(80).ifBlank { "track" }
+    }
+
+    private fun downloadOfflineArtwork(trackId: String, imageUri: String?): File? {
+        if (imageUri.isNullOrBlank()) return null
+        val destFile = File(artworkDir, "${safeAssetKey(trackId)}.jpg")
+        if (imageUri.startsWith("file://")) {
+            val existing = Uri.parse(imageUri).path?.let { File(it) }
+            if (existing != null && existing.exists() && existing.length() > 128L) {
+                return existing
+            }
+        }
+        if (!imageUri.startsWith("http://") && !imageUri.startsWith("https://")) return null
+        return runCatching {
+            val req = Request.Builder()
+                .url(imageUri)
+                .header("User-Agent", AudraNewPipeDownloader.DEFAULT_USER_AGENT)
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val bytes = resp.body?.bytes() ?: return@use null
+                if (bytes.size <= 128) return@use null
+                FileOutputStream(destFile).use { it.write(bytes) }
+                destFile
+            }
+        }.getOrNull()
+    }
+
+    private fun saveOfflineLrcFile(trackId: String, title: String, artist: String, lyrics: List<LyricLine>) {
+        runCatching {
+            val lrcFile = File(lyricsDir, "${safeAssetKey(trackId)}.lrc")
+            val content = buildString {
+                appendLine("[ti:$title]")
+                appendLine("[ar:$artist]")
+                lyrics.forEach { line ->
+                    val mins = line.timeSec / 60
+                    val secs = line.timeSec % 60
+                    appendLine("[%02d:%02d.00]%s".format(java.util.Locale.US, mins, secs, line.text))
+                }
+            }
+            lrcFile.writeText(content)
+        }
+    }
+
+    private fun parseLyricsArray(arr: JSONArray?): List<LyricLine> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val text = item.optString("text")
+                if (text.isBlank()) continue
+                add(
+                    LyricLine(
+                        timeSec = item.optInt("timeSec", 0),
+                        text = text,
+                        isInstrumental = item.optBoolean("isInstrumental", false)
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun removeDownload(track: Track): Track? = withContext(Dispatchers.IO) {
+        val currentList = _downloadedTracks.value
+        val target = currentList.find {
+            it.id == track.id ||
+                (!track.youtubeVideoId.isNullOrBlank() && it.youtubeVideoId == track.youtubeVideoId) ||
+                (!track.mediaUri.isNullOrBlank() && it.mediaUri == track.mediaUri)
+        }
+
+        val urisToDelete = listOfNotNull(target?.mediaUri, track.mediaUri).distinct()
+        urisToDelete.forEach { uriStr ->
             runCatching {
                 val parsed = Uri.parse(uriStr)
                 if (parsed.scheme == "content") {
@@ -380,10 +488,32 @@ class OfflineDownloadManager(
                 }
             }
         }
-        val updated = _downloadedTracks.value.filterNot { it.id == trackId }
+
+        // Clean up offline artwork & offline lyrics files
+        val keysToClean = listOfNotNull(target?.id, track.id).distinct()
+        keysToClean.forEach { idKey ->
+            runCatching { File(artworkDir, "${safeAssetKey(idKey)}.jpg").delete() }
+            runCatching { File(lyricsDir, "${safeAssetKey(idKey)}.lrc").delete() }
+        }
+        target?.artwork?.imageUri?.takeIf { it.startsWith("file://") }?.let { artUri ->
+            runCatching { Uri.parse(artUri).path?.let { File(it).delete() } }
+        }
+
+        val removeId = target?.id ?: track.id
+        val updated = currentList.filterNot {
+            it.id == removeId ||
+                (!track.youtubeVideoId.isNullOrBlank() && it.youtubeVideoId == track.youtubeVideoId) ||
+                (!track.mediaUri.isNullOrBlank() && it.mediaUri == track.mediaUri)
+        }
         _downloadedTracks.value = updated
         persistIndex(updated)
-        true
+        target ?: track
+    }
+
+    suspend fun removeDownload(trackId: String): Boolean {
+        val target = _downloadedTracks.value.find { it.id == trackId } ?: return false
+        removeDownload(target)
+        return true
     }
 
     private fun sanitizeFileComponent(raw: String): String {
@@ -400,6 +530,24 @@ class OfflineDownloadManager(
             val arr = JSONArray()
             tracks.forEach { t ->
                 val uriStr = t.mediaUri ?: return@forEach
+                val artUriStr = t.artwork.imageUri.orEmpty()
+                val localArtPath = if (artUriStr.startsWith("file://")) {
+                    Uri.parse(artUriStr).path.orEmpty()
+                } else {
+                    val candidate = File(artworkDir, "${safeAssetKey(t.id)}.jpg")
+                    if (candidate.exists()) candidate.absolutePath else ""
+                }
+                val lyricsJson = JSONArray().apply {
+                    t.lyrics.forEach { line ->
+                        put(
+                            JSONObject().apply {
+                                put("timeSec", line.timeSec)
+                                put("text", line.text)
+                                put("isInstrumental", line.isInstrumental)
+                            }
+                        )
+                    }
+                }
                 arr.put(
                     JSONObject().apply {
                         put("id", t.id)
@@ -412,12 +560,14 @@ class OfflineDownloadManager(
                         put("codec", t.format.codec)
                         put("sampleRateHz", t.format.sampleRateHz)
                         put("bitrateKbps", t.format.bitrateKbps)
-                        put("imageUri", t.artwork.imageUri ?: "")
+                        put("imageUri", artUriStr)
+                        put("localArtworkPath", localArtPath)
                         put("primaryColor", t.artwork.primaryColor.toArgb())
                         put("secondaryColor", t.artwork.secondaryColor.toArgb())
                         put("accentColor", t.artwork.accentColor.toArgb())
                         put("mediaUri", uriStr)
                         put("folderPath", t.folderPath ?: "/Music/Audra")
+                        put("lyrics", lyricsJson)
                         if (uriStr.startsWith("file://")) {
                             Uri.parse(uriStr).path?.let { put("filePath", it) }
                         }
