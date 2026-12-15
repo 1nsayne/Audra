@@ -810,15 +810,15 @@ private fun NowPlayingControlsSection(
                 icon = Icons.Rounded.Lyrics,
                 label = "Lyrics",
                 active = uiState.showLyricsInPlayer,
-                accent = track.artwork.accentColor,
+                accent = Color.White,
                 compact = layout.isCompactWidth,
                 onClick = onToggleLyrics
             )
             PlayerDockAction(
                 icon = Icons.Rounded.Equalizer,
                 label = if (uiState.audioEngine.bitPerfectEnabled) "Bit-Perfect" else "DSP / EQ",
-                active = uiState.audioEngine.bitPerfectEnabled || uiState.audioEngine.eqEnabled,
-                accent = AudraAccentCyan,
+                active = false,
+                accent = Color.White,
                 compact = layout.isCompactWidth,
                 onClick = onOpenAudioEngine
             )
@@ -834,7 +834,7 @@ private fun NowPlayingControlsSection(
                 icon = Icons.Rounded.SpeakerGroup,
                 label = "Output",
                 active = uiState.settings.sleepTimerMinutes != null,
-                accent = AudraAccentCyan,
+                accent = Color.White,
                 compact = layout.isCompactWidth,
                 onClick = onOpenOutput
             )
