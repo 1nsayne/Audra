@@ -41,10 +41,34 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
+            version = "1.1.7",
+            codename = "Backdrop Polish & Release Automation",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Fixed translucent Now Playing backdrop bleed-through across all 4 player backgrounds, sanitized internal Bluetooth ROM labels, and added automated cumulative GitHub Release notes with What's New snapshots.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Opaque Now Playing Backdrop Base",
+                    details = "Added a solid theme base layer behind Ambient Wash and Subtle Tint gradients so Home or Settings never bleed through behind the Now Playing screen."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Clean Bluetooth Audio Output Labels",
+                    details = "Filtered internal Android/HyperOS ROM placeholder names (such as dontapplycevolumeBT) so wireless outputs display cleanly as Bluetooth Audio."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Automated Cumulative Release Notes & Snapshots",
+                    details = "GitHub Releases now automatically compile every Patch Notes entry since the previous release tag, embed What's New screenshots, and attach SHA-256 verification."
+                )
+            )
+        ),
+        PatchNoteRelease(
             version = "1.1.6",
             codename = "Studio Customization Suite",
             date = "December 15, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Expanded Settings → Appearance into a full customization studio with Retro Cassette & Pulse Ring visualizers, 4 Vinyl Deck finishes, an animated Wavy Seek Bar, 3 Bottom Nav & MiniPlayer styles, 4 Now Playing backdrops, and global show/hide control for the Hi-Fi · OPUS 160 KBPS badge.",
             changes = listOf(
                 PatchChangeItem(

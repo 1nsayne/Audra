@@ -28,13 +28,21 @@
 <table align="center">
   <tr>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/home.png" alt="Audra Home Screen" width="260" />
-      <br /><sub><b>Hybrid Home, MiniPlayer Controls &amp; Frosted Dock</b></sub>
+      <img src="./docs/screenshots/home.png" alt="Audra Home Screen" width="235" />
+      <br /><sub><b>Hybrid Home &amp; MiniPlayer</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/now_playing_vinyl.png" alt="Now Playing Vinyl Turntable" width="235" />
+      <br /><sub><b>Vinyl Turntable Player</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/lyrics.png" alt="Synced LRCLIB Lyrics" width="235" />
+      <br /><sub><b>Synced LRCLIB Lyrics</b></sub>
     </td>
   </tr>
 </table>
 
-> **More snapshots coming as screens are added to [`docs/screenshots/`](./docs/screenshots/)** — every image placed there is also embedded automatically into each GitHub Release's **What's New** gallery.
+> Every screenshot in [`docs/screenshots/`](./docs/screenshots/) is also embedded automatically into each GitHub Release's **What's New** gallery.
 
 ### Why Audra?
 

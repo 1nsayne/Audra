@@ -146,6 +146,7 @@ fun NowPlayingScreen(
         contentAlignment = Alignment.TopCenter,
         modifier = Modifier
             .fillMaxSize()
+            .background(themePalette.baseBg)
             .then(
                 if (uiState.showLyricsInPlayer) {
                     Modifier
@@ -180,21 +181,19 @@ fun NowPlayingScreen(
                                 )
                             )
                         )
-                        NowPlayingBgStyle.SPOTLIGHT -> Modifier
-                            .background(themePalette.baseBg)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        bgPrimary.copy(alpha = 0.46f),
-                                        bgSecondary.copy(alpha = 0.22f),
-                                        Color.Transparent
-                                    )
+                        NowPlayingBgStyle.SPOTLIGHT -> Modifier.background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    bgPrimary.copy(alpha = 0.46f),
+                                    bgSecondary.copy(alpha = 0.22f),
+                                    Color.Transparent
                                 )
                             )
+                        )
                         NowPlayingBgStyle.AMBIENT_WASH -> Modifier.background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    bgSecondary.copy(alpha = 0.92f),
+                                    bgSecondary.copy(alpha = 0.88f),
                                     bgPrimary.copy(alpha = 0.42f),
                                     themePalette.surfaceBg,
                                     themePalette.baseBg

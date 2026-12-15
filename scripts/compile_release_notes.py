@@ -238,7 +238,7 @@ def extract_images_from_line(line: str, repo_root: Path) -> List[Snapshot]:
         src = attrs.get("src", "")
         norm = normalize_local_image_path(src, repo_root)
         if norm:
-            alt = attrs.get("alt", "").strip() or friendly_caption(Path(norm).stem)
+            alt = html.unescape(attrs.get("alt", "").strip()) or friendly_caption(Path(norm).stem)
             found.append(Snapshot(rel_path=norm, caption=alt))
     return found
 

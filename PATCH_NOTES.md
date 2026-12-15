@@ -6,21 +6,43 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
-## Patch 1.1.6 — *Studio Customization Suite*
+## Patch 1.1.7 — *Backdrop Polish & Release Automation*
 **Date:** December 15, 2026
 
-> **Patch Highlights:** Expanded **Settings → Appearance** into a full UI customization studio with **Retro Cassette** & **Pulse Ring** visualizers, **4 Vinyl Deck Finishes**, an **Animated Wavy Seek Bar**, **3 Bottom Nav & MiniPlayer styles**, **4 Now Playing backdrops**, and global show/hide control for the **`Hi-Fi · OPUS 160 KBPS`** badge.
+> **Patch Highlights:** Fixed translucent Now Playing background bleed-through across all 4 backdrop styles, sanitized internal HyperOS Bluetooth output labels, and added automated cumulative GitHub Release notes with **What's New** visual snapshots.
 
 ### What's New — Snapshots
 
 <table align="center">
   <tr>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/home.png" alt="Home & Quick Picks" width="240" />
-      <br /><sub><b>Home, MiniPlayer Controls &amp; Frosted Nav Pill</b></sub>
+      <img src="./docs/screenshots/home.png" alt="Home &amp; Quick Picks" width="220" />
+      <br /><sub><b>Home &amp; MiniPlayer Controls</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/now_playing_vinyl.png" alt="Vinyl Turntable Player" width="220" />
+      <br /><sub><b>Now Playing · Vinyl Turntable</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/lyrics.png" alt="Synced LRCLIB Lyrics" width="220" />
+      <br /><sub><b>LRCLIB Synced Lyrics</b></sub>
     </td>
   </tr>
 </table>
+
+### New Features (`NEW`)
+- **Automated Cumulative GitHub Release Notes:** Every GitHub Release now compiles all `PATCH_NOTES.md` entries since the previous release tag, embeds **What's New** screenshots from `docs/screenshots/`, attaches the APK SHA-256 hash, and links the full commit diff.
+
+### UI / UX Fixes (`UI / UX`)
+- **Opaque Now Playing Backdrop Base:** Added a solid theme base layer underneath `Ambient Wash` and `Subtle Tint` gradients so **Home** or **Settings** never bleed through behind the full-screen player.
+- **Clean Bluetooth Output Names:** Filtered out internal Android/HyperOS ROM placeholder tokens (such as `dontapplycevolumeBT`) so wireless audio outputs display cleanly as **Bluetooth Audio** when no friendly name is reported.
+
+---
+
+## Patch 1.1.6 — *Studio Customization Suite*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Expanded **Settings → Appearance** into a full UI customization studio with **Retro Cassette** & **Pulse Ring** visualizers, **4 Vinyl Deck Finishes**, an **Animated Wavy Seek Bar**, **3 Bottom Nav & MiniPlayer styles**, **4 Now Playing backdrops**, and global show/hide control for the **`Hi-Fi · OPUS 160 KBPS`** badge.
 
 ### New Features (`NEW`)
 - **Retro Cassette & Pulse Ring Visualizers:** Added a dual-reel smoked **Retro Cassette Deck** (whose tape spools wind from left to right as the song plays) and a **40-Bar Radial Pulse Ring** around circular album art—bringing Now Playing to 6 total visualizers.

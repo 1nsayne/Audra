@@ -83,9 +83,15 @@ class AudioOutputMonitor(context: Context) {
             } else "48 kHz"
 
             val rawName = info.productName?.toString()?.trim().orEmpty()
+            val isInternalRomToken = rawName.isNotBlank() &&
+                !rawName.contains(' ') &&
+                (rawName.contains("dontapply", ignoreCase = true) ||
+                    rawName.contains("cevolume", ignoreCase = true) ||
+                    rawName.startsWith("bt_", ignoreCase = true) ||
+                    rawName.equals("unknown", ignoreCase = true))
             val displayName = when {
                 kind == OutputDeviceKind.SPEAKER -> "Phone Stereo Speakers"
-                rawName.isNotBlank() -> rawName
+                rawName.isNotBlank() && !isInternalRomToken -> rawName
                 kind == OutputDeviceKind.USB_DAC -> "USB-C Audio DAC"
                 kind == OutputDeviceKind.WIRED_HEADSET -> "Wired Headphones"
                 else -> "Bluetooth Audio"
