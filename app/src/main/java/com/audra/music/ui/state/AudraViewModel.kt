@@ -119,6 +119,8 @@ data class AudraUiState(
     val isLoadingMoodCategory: Boolean = false,
     val activeArtistProfile: ArtistProfile? = null,
     val isLoadingArtist: Boolean = false,
+    val isShowingAllArtistSongs: Boolean = false,
+    val isLoadingMoreArtistSongs: Boolean = false,
     val selectedHomeMood: MoodGenreItem? = null,
     val homeMoodShelves: List<MoodCategoryShelf> = emptyList(),
     val homeMoodTracks: List<Track> = emptyList(),
@@ -234,6 +236,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val artistCollectionsCache: MutableMap<String, MusicCollection> = java.util.concurrent.ConcurrentHashMap()
     private val artistProfileCache: MutableMap<String, ArtistProfile> = java.util.concurrent.ConcurrentHashMap()
     private var artistLoadJob: Job? = null
+    private var artistAllSongsJob: Job? = null
     private var lyricsJob: Job? = null
     private var streamResolveJob: Job? = null
     private var autoplayJob: Job? = null
@@ -3464,6 +3467,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val cleanName = artistName.trim()
         if (cleanName.isBlank() && browseId.isNullOrBlank()) return
         artistLoadJob?.cancel()
+        artistAllSongsJob?.cancel()
 
         val cacheKey = browseId?.takeIf { it.isNotBlank() } ?: cleanName.lowercase()
         val localMatches = cachedLocalTracks.filter { t ->
@@ -3476,8 +3480,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     activeArtistProfile = cached,
                     isLoadingArtist = false,
+                    isShowingAllArtistSongs = false,
+                    isLoadingMoreArtistSongs = false,
                     isNowPlayingExpanded = false
                 )
+            }
+            if (!cached.hasLoadedAllSongs && !_uiState.value.settings.localOnlyMode) {
+                fetchAllSongsForActiveArtist(cached, localMatches, showLoadingIndicator = false)
             }
             return
         }
@@ -3489,12 +3498,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             subtitle = if (localMatches.isNotEmpty()) "${localMatches.size} local songs" else "Artist",
             bannerUrl = fallbackArtworkUrl ?: localMatches.firstOrNull()?.artwork?.imageUri,
             avatarUrl = fallbackArtworkUrl ?: localMatches.firstOrNull()?.artwork?.imageUri,
-            topSongs = localMatches
+            topSongs = localMatches,
+            hasLoadedAllSongs = _uiState.value.settings.localOnlyMode
         )
         _uiState.update {
             it.copy(
                 activeArtistProfile = initialProfile,
                 isLoadingArtist = !_uiState.value.settings.localOnlyMode,
+                isShowingAllArtistSongs = false,
+                isLoadingMoreArtistSongs = false,
                 isNowPlayingExpanded = false
             )
         }
@@ -3514,22 +3526,105 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 } + localMatches).distinctBy { it.id }
                 fetched.copy(topSongs = mergedSongs)
             } else {
-                initialProfile
+                initialProfile.copy(hasLoadedAllSongs = true)
             }
             artistProfileCache[cacheKey] = finalProfile
             finalProfile.browseId?.let { artistProfileCache[it] = finalProfile }
             artistProfileCache[finalProfile.name.lowercase()] = finalProfile
 
+            var stillActive = false
             _uiState.update { state ->
                 val active = state.activeArtistProfile
                 val stillMatching = active != null && (
                     (browseId != null && active.browseId == browseId) ||
                         active.name.equals(cleanName, ignoreCase = true)
                     )
+                stillActive = stillMatching
                 if (!stillMatching) state
                 else state.copy(
                     activeArtistProfile = finalProfile,
                     isLoadingArtist = false
+                )
+            }
+
+            // Stage 2: immediately preload the full official song catalog so "Show all", Play & Shuffle have every song!
+            if (stillActive && !finalProfile.hasLoadedAllSongs) {
+                fetchAllSongsForActiveArtist(
+                    profile = finalProfile,
+                    localMatches = localMatches,
+                    showLoadingIndicator = _uiState.value.isShowingAllArtistSongs
+                )
+            }
+        }
+    }
+
+    fun expandAllArtistSongs() {
+        val profile = _uiState.value.activeArtistProfile ?: return
+        val needsMore = !profile.hasLoadedAllSongs && !_uiState.value.settings.localOnlyMode
+        _uiState.update {
+            it.copy(
+                isShowingAllArtistSongs = true,
+                isLoadingMoreArtistSongs = needsMore
+            )
+        }
+        if (needsMore && artistAllSongsJob?.isActive != true) {
+            val localMatches = cachedLocalTracks.filter { t ->
+                t.artist.contains(profile.name, ignoreCase = true) ||
+                    profile.name.contains(t.artist, ignoreCase = true)
+            }
+            fetchAllSongsForActiveArtist(
+                profile = profile,
+                localMatches = localMatches,
+                showLoadingIndicator = true
+            )
+        }
+    }
+
+    fun collapseAllArtistSongs() {
+        _uiState.update { it.copy(isShowingAllArtistSongs = false) }
+    }
+
+    private fun fetchAllSongsForActiveArtist(
+        profile: ArtistProfile,
+        localMatches: List<Track>,
+        showLoadingIndicator: Boolean
+    ) {
+        artistAllSongsJob?.cancel()
+        if (showLoadingIndicator) {
+            _uiState.update { it.copy(isLoadingMoreArtistSongs = true) }
+        }
+        artistAllSongsJob = viewModelScope.launch {
+            val allRemoteSongs = ytMusicClient.fetchArtistAllSongs(
+                artistName = profile.name,
+                allSongsBrowseId = profile.allSongsBrowseId,
+                allSongsParams = profile.allSongsParams,
+                existingSongs = profile.topSongs,
+                albums = profile.albums,
+                singles = profile.singles,
+                limit = 200
+            )
+            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+            val mergedAll = (allRemoteSongs.map { t ->
+                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+            } + localMatches).distinctBy { it.youtubeVideoId ?: it.id }
+
+            val updatedProfile = profile.copy(
+                topSongs = if (mergedAll.isNotEmpty()) mergedAll else profile.topSongs,
+                hasLoadedAllSongs = true
+            )
+            updatedProfile.browseId?.let { artistProfileCache[it] = updatedProfile }
+            artistProfileCache[updatedProfile.name.lowercase()] = updatedProfile
+
+            _uiState.update { state ->
+                val active = state.activeArtistProfile
+                val stillMatching = active != null && (
+                    (updatedProfile.browseId != null && active.browseId == updatedProfile.browseId) ||
+                        active.name.equals(updatedProfile.name, ignoreCase = true)
+                    )
+                if (!stillMatching) state
+                else state.copy(
+                    activeArtistProfile = updatedProfile,
+                    isLoadingMoreArtistSongs = false
                 )
             }
         }
@@ -3537,10 +3632,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeArtist() {
         artistLoadJob?.cancel()
+        artistAllSongsJob?.cancel()
         _uiState.update {
             it.copy(
                 activeArtistProfile = null,
-                isLoadingArtist = false
+                isLoadingArtist = false,
+                isShowingAllArtistSongs = false,
+                isLoadingMoreArtistSongs = false
             )
         }
     }
@@ -4061,6 +4159,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         bufferingSlowJob?.cancel()
         resolveSlowJob?.cancel()
         updateDownloadJob?.cancel()
+        artistLoadJob?.cancel()
+        artistAllSongsJob?.cancel()
         AudraEngineBridge.onSkipNextRequest = null
         AudraEngineBridge.onSkipPreviousRequest = null
         listenTogetherClient.leaveRoom()

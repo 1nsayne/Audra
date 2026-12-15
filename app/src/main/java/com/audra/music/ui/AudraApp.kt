@@ -483,6 +483,8 @@ fun AudraApp(
                             viewModel.playTrack(track, queue, sourceLabel = artistProfile.name)
                         },
                         onStartRadio = viewModel::startTrackRadio,
+                        onExpandAllSongs = viewModel::expandAllArtistSongs,
+                        onCollapseAllSongs = viewModel::collapseAllArtistSongs,
                         onOpenCollection = openCollectionAction,
                         onOpenRelatedArtist = { related ->
                             openSingleArtist(related.name, related.browseId, related.artwork.imageUri)

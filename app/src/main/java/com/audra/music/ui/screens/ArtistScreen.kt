@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -104,6 +105,8 @@ fun ArtistScreen(
     onBack: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onStartRadio: (Track) -> Unit,
+    onExpandAllSongs: () -> Unit,
+    onCollapseAllSongs: () -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
     onOpenRelatedArtist: (SearchArtistResult) -> Unit,
     onTrackMore: (Track) -> Unit
@@ -111,10 +114,15 @@ fun ArtistScreen(
     val palette = LocalAudraPalette.current
     val baseBg = palette.baseBg
     val isLoading = uiState.isLoadingArtist
-    var showAllSongs by remember(profile.name, profile.browseId) { mutableStateOf(false) }
+    val showAllSongs = uiState.isShowingAllArtistSongs
+    val isLoadingMoreSongs = uiState.isLoadingMoreArtistSongs
     var bioExpanded by remember(profile.name, profile.browseId) { mutableStateOf(false) }
 
-    val displayedSongs = if (showAllSongs) profile.topSongs else profile.topSongs.take(6)
+    val initialPreviewCount = 5
+    val displayedSongs = if (showAllSongs) profile.topSongs else profile.topSongs.take(initialPreviewCount)
+    val canShowMore = profile.topSongs.size > initialPreviewCount ||
+        (!profile.hasLoadedAllSongs && !uiState.settings.localOnlyMode) ||
+        !profile.allSongsBrowseId.isNullOrBlank()
 
     Box(
         modifier = Modifier
@@ -340,33 +348,17 @@ fun ArtistScreen(
             // 4. Top Songs
             if (profile.topSongs.isNotEmpty()) {
                 item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                    Text(
+                        text = "Top songs",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp
+                        ),
+                        color = Color.White,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp)
-                    ) {
-                        Text(
-                            text = "Top songs",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp
-                            ),
-                            color = Color.White
-                        )
-                        if (profile.topSongs.size > 6) {
-                            Text(
-                                text = if (showAllSongs) "Show less" else "See all",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                color = ArtistSubtleGray,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { showAllSongs = !showAllSongs }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
+                    )
                 }
 
                 itemsIndexed(
@@ -441,6 +433,52 @@ fun ArtistScreen(
                                 contentDescription = "More options",
                                 tint = ArtistSubtleGray,
                                 modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+
+                // "Show all" / "Show less" Pill Directly Below Songs (YouTube Music style)
+                if (showAllSongs && isLoadingMoreSongs) {
+                    item(key = "artist_songs_loading") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Loading all songs…",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = ArtistSubtleGray
+                            )
+                        }
+                    }
+                } else if (canShowMore && (!showAllSongs || profile.topSongs.size > initialPreviewCount)) {
+                    item(key = "artist_songs_toggle") {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(ArtistPillBg)
+                                .clickable {
+                                    if (showAllSongs) onCollapseAllSongs() else onExpandAllSongs()
+                                }
+                        ) {
+                            Text(
+                                text = if (showAllSongs) "Show less" else "Show all",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White
                             )
                         }
                     }

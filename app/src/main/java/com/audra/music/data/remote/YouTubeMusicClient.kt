@@ -555,17 +555,27 @@ class YouTubeMusicClient(
     }
 
     private fun extractNextContinuationToken(root: JSONObject): String? {
-        val nextData = mutableListOf<JSONObject>()
-        collectRenderers(root, "nextContinuationData", nextData)
-        for (node in nextData) {
-            val tok = node.optString("continuation").trim()
-            if (tok.isNotBlank()) return tok
-        }
-        val cmdData = mutableListOf<JSONObject>()
-        collectRenderers(root, "continuationCommand", cmdData)
-        for (node in cmdData) {
-            val tok = node.optString("token").trim()
-            if (tok.isNotBlank()) return tok
+        // Scope strictly to song-list containers so we never follow "Related playlists / Suggestions" continuations
+        val songContainers = mutableListOf<JSONObject>()
+        collectRenderers(root, "musicPlaylistShelfRenderer", songContainers)
+        collectRenderers(root, "musicPlaylistShelfContinuation", songContainers)
+        collectRenderers(root, "musicShelfRenderer", songContainers)
+        collectRenderers(root, "musicShelfContinuation", songContainers)
+        collectRenderers(root, "appendContinuationItemsAction", songContainers)
+
+        for (container in songContainers) {
+            val nextData = mutableListOf<JSONObject>()
+            collectRenderers(container, "nextContinuationData", nextData)
+            for (node in nextData) {
+                val tok = node.optString("continuation").trim()
+                if (tok.isNotBlank()) return tok
+            }
+            val cmdData = mutableListOf<JSONObject>()
+            collectRenderers(container, "continuationCommand", cmdData)
+            for (node in cmdData) {
+                val tok = node.optString("token").trim()
+                if (tok.isNotBlank()) return tok
+            }
         }
         return null
     }
@@ -1928,16 +1938,23 @@ class YouTubeMusicClient(
             }
         }
 
-        // Check flexColumns[2] for Album name (used on artist Top Songs / playlists when flexColumns[1] is Artist only)
-        val col2Text = extractRunsText(
-            flexColumns.optJSONObject(2)
-                ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-                ?.optJSONObject("text")
-        ).takeIf {
-            it.isNotBlank() &&
-                !it.contains("plays", ignoreCase = true) &&
-                !it.contains("views", ignoreCase = true) &&
-                !it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?"""))
+        // Check flexColumns[2..N] for Album name (artist all-songs playlists often place play count in col 2 and album in col 3)
+        var extraAlbumText: String? = null
+        for (colIdx in 2 until flexColumns.length()) {
+            val candidate = extractRunsText(
+                flexColumns.optJSONObject(colIdx)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")
+            )
+            if (
+                candidate.isNotBlank() &&
+                !candidate.contains("plays", ignoreCase = true) &&
+                !candidate.contains("views", ignoreCase = true) &&
+                !candidate.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?"""))
+            ) {
+                extraAlbumText = candidate
+                break
+            }
         }
 
         // Check fixedColumns[0] for track duration (used on playlist & artist all-songs rows)
@@ -1956,7 +1973,7 @@ class YouTubeMusicClient(
                 it.contains("views", ignoreCase = true)
         }
         val artist = cleanParts.firstOrNull() ?: defaultArtist ?: "YouTube Music"
-        val album = cleanParts.getOrNull(1) ?: col2Text ?: "YouTube Music"
+        val album = cleanParts.getOrNull(1) ?: extraAlbumText ?: "YouTube Music"
 
         val thumbUrl = extractBestThumbnail(item)
             ?: fallbackCoverUri

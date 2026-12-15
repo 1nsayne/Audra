@@ -41,10 +41,29 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
+            version = "1.1.16",
+            codename = "Complete Artist Songs & Show All",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Fixed tapping Show all on an Artist Page so it loads the artist's full song catalog (up to 200 tracks via YouTube Music's official all-songs endpoint & pagination), and moved the Show all button cleanly below the songs.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.BUGFIX,
+                    title = "Complete Artist Songs Loading",
+                    details = "Now follows each artist's official YouTube Music All Songs endpoint with paginated continuations (plus discography & artist-verified fallback for indie artists) so Show all displays their complete catalog instead of a short preview."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Show All Pill Below Songs",
+                    details = "Moved Show all / Show less from the top-right header to a clean full-width pill directly below the top 5 songs on every Artist Page."
+                )
+            )
+        ),
+        PatchNoteRelease(
             version = "1.1.15",
             codename = "In-App Auto-Updater",
             date = "December 15, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Users on older versions of Audra now automatically see a clean update popup with a plain-English What's New summary, can download & install directly in-app, and can minimize the download to keep listening.",
             changes = listOf(
                 PatchChangeItem(

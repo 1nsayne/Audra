@@ -6,6 +6,20 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.16 — *Complete Artist Songs & Show All*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Fixed the Artist Page **"Show all"** button so it loads the artist's complete song catalog (up to 200 tracks across YouTube Music's full songs endpoint, pagination, and discography) instead of stopping at a small preview, and moved the **Show all** / **Show less** pill directly underneath the songs list.
+
+### Bugfixes (`BUGFIX`)
+- **Complete Artist Songs Catalog:** Followed each artist's official YouTube Music **All Songs** browse endpoint (`bottomEndpoint` + paginated continuations) plus discography & artist-verified fallback so tapping **Show all** reveals their entire song list (and **Play** / **Shuffle** queue the full catalog).
+- **Accurate Album & Duration Metadata on Artist Rows:** Parsed extra flex/fixed columns on artist song lists so album subtitles and durations appear cleanly on every track.
+
+### UI / UX Fixes (`UI / UX`)
+- **Show All Button Below Songs:** Removed the small top-right **See all** label beside **Top songs** and placed a clean **Show all** / **Show less** matte pill directly underneath the top 5 songs (with a subtle inline spinner while loading remaining tracks).
+
+---
+
 ## Patch 1.1.15 — *In-App Auto-Updater*
 **Date:** December 15, 2026
 
