@@ -1133,8 +1133,10 @@ class YouTubeMusicClient(
             "VL$browseId"
         } else browseId
         val root = browseAuthenticated(resolvedId, cookie) ?: return@withContext emptyList()
-        val headerThumb = extractHeaderThumbnail(root)
-        val parsed = parseSearchSongsResponse(root, limit, fallbackCoverUri = headerThumb)
+        // Only Albums omit per-track thumbnails and share the header cover; Playlists must NEVER inherit a single playlist cover onto songs!
+        val isAlbumBrowse = browseId.startsWith("MPREb_") || browseId.startsWith("OLAK5uy_") || resolvedId.startsWith("VLOLAK5uy_")
+        val fallbackCover = if (isAlbumBrowse) extractHeaderThumbnail(root) else null
+        val parsed = parseSearchSongsResponse(root, limit, fallbackCoverUri = fallbackCover)
         // For Artist channels (UC...), supplement their top 5 shelf with additional top tracks if needed
         parsed
     }

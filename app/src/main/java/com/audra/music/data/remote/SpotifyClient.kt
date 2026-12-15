@@ -13,6 +13,10 @@ import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.SpotifyAccountInfo
 import com.audra.music.data.model.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -20,6 +24,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -143,6 +148,106 @@ class SpotifyClient(
     }
 
     private val importedFile = File(context.filesDir, "spotify_imported_urls.json")
+    private val trackCoversFile = File(context.filesDir, "spotify_track_covers.json")
+    private val trackCoverCache = ConcurrentHashMap<String, String>()
+    private val coverCacheLock = Any()
+
+    init {
+        loadTrackCoverCache()
+    }
+
+    private fun loadTrackCoverCache() {
+        runCatching {
+            if (!trackCoversFile.exists()) return
+            val obj = JSONObject(trackCoversFile.readText())
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val url = obj.optString(id).takeIf { it.startsWith("https://") }
+                if (url != null) trackCoverCache[id] = url
+            }
+        }
+    }
+
+    private fun persistTrackCoverCache() {
+        synchronized(coverCacheLock) {
+            runCatching {
+                val obj = JSONObject()
+                trackCoverCache.entries.take(500).forEach { (k, v) -> obj.put(k, v) }
+                trackCoversFile.writeText(obj.toString())
+            }
+        }
+    }
+
+    fun getCachedTrackCover(spotifyUriOrId: String?): String? {
+        val id = extractSpotifyTrackId(spotifyUriOrId) ?: return null
+        return trackCoverCache[id]
+    }
+
+    private fun extractSpotifyTrackId(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val candidate = raw.substringAfterLast(':').substringAfterLast('/').substringBefore('?').trim()
+        return candidate.takeIf { it.matches(Regex("[a-zA-Z0-9]{15,30}")) }
+    }
+
+    /**
+     * Fetches the exact official per-track album cover from Spotify's public oEmbed endpoint,
+     * keyed strictly by the unique Spotify Track ID (zero auth required, 100% track-accurate).
+     */
+    suspend fun fetchTrackCoverUrl(spotifyUriOrId: String?): String? = withContext(Dispatchers.IO) {
+        val trackId = extractSpotifyTrackId(spotifyUriOrId) ?: return@withContext null
+        trackCoverCache[trackId]?.let { return@withContext it }
+
+        runCatching {
+            val req = Request.Builder()
+                .url("https://open.spotify.com/oembed?url=https://open.spotify.com/track/$trackId")
+                .header("User-Agent", DESKTOP_UA)
+                .header("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                val thumb = JSONObject(body)
+                    .optString("thumbnail_url")
+                    .trim()
+                    .takeIf { it.startsWith("https://") }
+                if (thumb != null) {
+                    trackCoverCache[trackId] = thumb
+                }
+                thumb
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Populates exact individual song covers for Spotify-imported playlist tracks in parallel
+     * via Spotify's oEmbed endpoint (with persistent disk caching so repeat loads are instant).
+     */
+    suspend fun enrichTracksWithOEmbedCovers(tracks: List<Track>): List<Track> = coroutineScope {
+        if (tracks.isEmpty()) return@coroutineScope tracks
+        val sem = Semaphore(permits = 6)
+        var fetchedAny = false
+        val updated = tracks.map { track ->
+            async {
+                val trackId = extractSpotifyTrackId(track.spotifyUri ?: track.id.removePrefix("sp_"))
+                    ?: return@async track
+                val cached = trackCoverCache[trackId]
+                val cover = cached ?: sem.withPermit {
+                    fetchTrackCoverUrl(trackId)?.also { fetchedAny = true }
+                }
+                if (!cover.isNullOrBlank() && cover != track.artwork.imageUri) {
+                    track.copy(artwork = track.artwork.copy(imageUri = cover))
+                } else {
+                    track
+                }
+            }
+        }.map { it.await() }
+        if (fetchedAny) {
+            withContext(Dispatchers.IO) { persistTrackCoverCache() }
+        }
+        updated
+    }
 
     suspend fun fetchAccessTokenFromSpDc(spDc: String): String? = withContext(Dispatchers.IO) {
         runCatching {
@@ -278,6 +383,7 @@ class SpotifyClient(
                             val albumObj = t.optJSONObject("album")
                             val albumName = albumObj?.optString("name").orEmpty().ifBlank { "Spotify" }
                             val cover = albumObj?.optJSONArray("images")?.optJSONObject(0)?.optString("url")?.takeIf { it.isNotBlank() }
+                            if (cover != null) trackCoverCache[trackId] = cover
                             val durSec = (t.optLong("duration_ms", 200_000L) / 1000L).toInt().coerceAtLeast(1)
 
                             add(
@@ -449,6 +555,11 @@ class SpotifyClient(
                             .trim()
                         val durSec = (t.optLong("duration", 200_000L) / 1000L).toInt().coerceAtLeast(1)
 
+                        val perTrackCover = when {
+                            type == "album" -> coverUrl
+                            else -> trackCoverCache[trackId]
+                        }
+
                         add(
                             Track(
                                 id = "sp_$trackId",
@@ -465,7 +576,7 @@ class SpotifyClient(
                                     accentColor = Color(SPOTIFY_ACCENT),
                                     style = ArtworkStyle.entries[abs(trackId.hashCode()) % ArtworkStyle.entries.size],
                                     monogram = title.take(2).uppercase(),
-                                    imageUri = coverUrl
+                                    imageUri = perTrackCover
                                 ),
                                 spotifyUri = uri,
                                 trackNumber = i + 1

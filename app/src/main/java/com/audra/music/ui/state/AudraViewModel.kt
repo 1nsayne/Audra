@@ -532,10 +532,29 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val filteredEntries = entries
                     .filter { e -> !e.track.id.startsWith("trk_") }
                     .map { entry ->
-                        val t = downloadedById[entry.track.id] ?: entry.track
-                        entry.copy(track = t.copy(isFavorite = t.id in currentFavoriteIds))
+                        val base = downloadedById[entry.track.id]?.let { dl ->
+                            mergeBestTrack(dl, entry.track)
+                        } ?: entry.track
+                        val authoritativeArt = spotifyClient.getCachedTrackCover(
+                            base.spotifyUri ?: base.id.takeIf { it.startsWith("sp_") }?.removePrefix("sp_")
+                        )
+                        val healed = if (!authoritativeArt.isNullOrBlank() && authoritativeArt != base.artwork.imageUri) {
+                            base.copy(artwork = base.artwork.copy(imageUri = authoritativeArt))
+                        } else base
+                        entry.copy(track = healed.copy(isFavorite = healed.id in currentFavoriteIds))
                     }
                 val tracks = filteredEntries.map { it.track }
+                // Quietly heal any older Spotify history items whose cover wasn't yet fetched via oEmbed
+                val uncachedSpotifyHistory = tracks.filter { t ->
+                    val spKey = t.spotifyUri ?: t.id.takeIf { it.startsWith("sp_") }?.removePrefix("sp_")
+                    !spKey.isNullOrBlank() && spotifyClient.getCachedTrackCover(spKey) == null
+                }
+                if (uncachedSpotifyHistory.isNotEmpty()) {
+                    viewModelScope.launch {
+                        val enriched = spotifyClient.enrichTracksWithOEmbedCovers(uncachedSpotifyHistory)
+                        historyStore.healTrackMetadata(enriched.associateBy { it.id })
+                    }
+                }
                 _uiState.update { state ->
                     val restoredCurrent = if (!state.hasActiveTrack && tracks.isNotEmpty()) {
                         tracks.first()
@@ -583,24 +602,32 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             cachedSpotifyPlaylistTracksMap.values.flatten()
         val hasSpotifyData = cachedSpotifyPlaylists.isNotEmpty()
 
-        val mergedTracks = buildList {
-            if (hasRealLocal) {
-                addAll(cachedLocalTracks)
-            }
-            addAll(downloads)
-            if (customTracks.isNotEmpty()) {
-                addAll(customTracks.map { downloadedById[it.id] ?: it.copy(isFavorite = it.id in currentFavoriteIds) })
-            }
-            if (cachedYtLikedTracks.isNotEmpty()) {
-                addAll(cachedYtLikedTracks.map { downloadedById[it.id] ?: it })
-            }
-            if (allPlaylistTracks.isNotEmpty()) {
-                addAll(allPlaylistTracks.map { downloadedById[it.id] ?: it })
-            }
-            if (explore.isNotEmpty()) {
-                addAll(explore.map { downloadedById[it.id] ?: it })
-            }
-        }.distinctBy { it.id }
+        val mergedById = LinkedHashMap<String, Track>()
+        fun absorb(candidate: Track) {
+            val normalized = downloadedById[candidate.id]?.let { dl ->
+                mergeBestTrack(dl, candidate)
+            } ?: candidate
+            val existing = mergedById[normalized.id]
+            mergedById[normalized.id] = if (existing == null) normalized else mergeBestTrack(existing, normalized)
+        }
+
+        if (hasRealLocal) {
+            cachedLocalTracks.forEach { absorb(it) }
+        }
+        downloads.forEach { absorb(it) }
+        if (customTracks.isNotEmpty()) {
+            customTracks.forEach { absorb(it.copy(isFavorite = it.id in currentFavoriteIds)) }
+        }
+        if (cachedYtLikedTracks.isNotEmpty()) {
+            cachedYtLikedTracks.forEach { absorb(it) }
+        }
+        if (explore.isNotEmpty()) {
+            explore.forEach { absorb(it) }
+        }
+        if (allPlaylistTracks.isNotEmpty()) {
+            allPlaylistTracks.forEach { absorb(it) }
+        }
+        val mergedTracks = mergedById.values.toList()
 
         val mergedCollections = buildList {
             if (customCollections.isNotEmpty()) {
@@ -658,7 +685,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         _uiState.update { state ->
-            val currentStillExists = mergedTracks.find { it.id == state.currentTrack.id }
+            val currentStillExists = mergedById[state.currentTrack.id]?.let { fresh ->
+                mergeBestTrack(state.currentTrack, fresh)
+            }
             val orderedCollections = mergedCollections
                 .sortedByDescending { it.id in currentPinnedCollectionIds }
             state.copy(
@@ -669,6 +698,55 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     ?: state.currentTrack
             )
         }
+
+        val healCandidates = mergedById.filterValues { isReliablePerTrackCover(it.artwork.imageUri) }
+        if (healCandidates.isNotEmpty()) {
+            viewModelScope.launch {
+                historyStore.healTrackMetadata(healCandidates)
+            }
+        }
+    }
+
+    private fun isReliablePerTrackCover(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val low = url.lowercase()
+        // Reject Spotify chart banners, 4-tile mosaics, and playlist-level covers (ab67706c / ab67706f)
+        if (low.contains("charts-images.scdn.co")) return false
+        if (low.contains("mosaic.scdn.co")) return false
+        if (low.contains("ab67706c") || low.contains("ab67706f")) return false
+        return true
+    }
+
+    private fun mergeBestTrack(a: Track, b: Track): Track {
+        val aHasMedia = !a.mediaUri.isNullOrBlank()
+        val bHasMedia = !b.mediaUri.isNullOrBlank()
+        val base = if (!aHasMedia && bHasMedia) b else a
+        val other = if (base === a) b else a
+
+        val baseArt = base.artwork.imageUri
+        val otherArt = other.artwork.imageUri
+        val spKey = base.spotifyUri
+            ?: other.spotifyUri
+            ?: base.id.takeIf { it.startsWith("sp_") }?.removePrefix("sp_")
+        val authoritativeSpCover = spotifyClient.getCachedTrackCover(spKey)
+        val chosenArt = when {
+            !authoritativeSpCover.isNullOrBlank() -> authoritativeSpCover
+            isReliablePerTrackCover(baseArt) -> baseArt
+            isReliablePerTrackCover(otherArt) -> otherArt
+            !baseArt.isNullOrBlank() -> baseArt
+            else -> otherArt
+        }
+        val chosenVid = base.youtubeVideoId?.takeIf { it.isNotBlank() }
+            ?: other.youtubeVideoId?.takeIf { it.isNotBlank() }
+
+        return base.copy(
+            youtubeVideoId = chosenVid,
+            isFavorite = base.isFavorite || other.isFavorite,
+            isDownloaded = base.isDownloaded || other.isDownloaded,
+            artwork = if (chosenArt != base.artwork.imageUri) {
+                base.artwork.copy(imageUri = chosenArt)
+            } else base.artwork
+        )
     }
 
     // Custom Playlist CRUD & Reordering
@@ -802,7 +880,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val rawFetched = spotifyClient.fetchPlaylistTracks(spId, token)
                 val fetched = if (collection.id.startsWith("chart_top20_")) {
                     enrichChartTracksWithYouTube(rawFetched.take(20), emptyList())
-                } else rawFetched
+                } else {
+                    spotifyClient.enrichTracksWithOEmbedCovers(rawFetched)
+                }
                 if (fetched.isNotEmpty()) {
                     cachedSpotifyPlaylistTracksMap[spId] = fetched
                     val ids = fetched.map { it.id }
@@ -1022,6 +1102,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val importedCols = imported.map { it.collection }
                 cachedSpotifyPlaylists = (importedCols + cachedSpotifyPlaylists).distinctBy { it.id }
                 rebuildMergedLibrary()
+
+                // Quietly resolve exact official per-track album covers via Spotify oEmbed (cached on disk)
+                imported.forEach { item ->
+                    val spId = item.collection.spotifyPlaylistId ?: return@forEach
+                    val enriched = spotifyClient.enrichTracksWithOEmbedCovers(item.tracks)
+                    cachedSpotifyPlaylistTracksMap[spId] = enriched
+                }
+                rebuildMergedLibrary()
             }
         }
     }
@@ -1093,6 +1181,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             rebuildMergedLibrary()
             _uiState.update {
                 it.copy(snackbarMessage = "Imported \"${imported.collection.title}\" (${imported.tracks.size} tracks) into Library → Playlists")
+            }
+
+            // Enrich exact per-track covers in the background so every song displays its own real album art
+            val spId = imported.collection.spotifyPlaylistId
+            if (spId != null) {
+                val enriched = spotifyClient.enrichTracksWithOEmbedCovers(imported.tracks)
+                cachedSpotifyPlaylistTracksMap[spId] = enriched
+                rebuildMergedLibrary()
             }
         }
     }
@@ -1379,6 +1475,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         tracks: List<Track>,
         ytCatalog: List<Track>
     ): List<Track> = coroutineScope {
+        // Step 1: Fetch exact authoritative per-track Spotify covers via oEmbed (keyed by unique Spotify track ID)
+        val tracksWithExactCovers = spotifyClient.enrichTracksWithOEmbedCovers(tracks)
+
         val cleanCatalog = ytCatalog.filterNot { yt ->
             val lower = yt.title.lowercase()
             lower.contains("official video") ||
@@ -1386,33 +1485,115 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 lower.contains("visualizer") ||
                 lower.contains("(cover)")
         }
-        val catalogByNormTitle = cleanCatalog.associateBy { normalizeChartKey(it.title) }
 
         val sem = Semaphore(permits = 4)
-        tracks.map { track ->
+        tracksWithExactCovers.map { track ->
             async {
-                if (!track.youtubeVideoId.isNullOrBlank()) return@async track
-                val normTitle = normalizeChartKey(track.title)
-                val primaryArtist = track.artist.substringBefore(",").substringBefore("&").trim()
-
-                val ytMatch = catalogByNormTitle[normTitle]
+                if (!track.youtubeVideoId.isNullOrBlank() && isReliablePerTrackCover(track.artwork.imageUri)) {
+                    return@async track
+                }
+                val ytMatch = findVerifiedCatalogMatch(track, cleanCatalog)
                     ?: sem.withPermit {
-                        ytMusicClient.searchSongs("${track.title} $primaryArtist", limit = 1).firstOrNull()
+                        findVerifiedYouTubeSearchMatch(track.title, track.artist)
                     }
 
                 if (ytMatch?.youtubeVideoId != null) {
                     track.spotifyUri?.let { uri -> spotifyToYtVideoCache[uri] = ytMatch.youtubeVideoId }
+                    // Prefer authoritative per-track Spotify cover when present; otherwise use verified YouTube cover
+                    val chosenCover = if (isReliablePerTrackCover(track.artwork.imageUri)) {
+                        track.artwork.imageUri
+                    } else {
+                        ytMatch.artwork.imageUri ?: track.artwork.imageUri
+                    }
                     track.copy(
                         youtubeVideoId = ytMatch.youtubeVideoId,
-                        artwork = track.artwork.copy(
-                            imageUri = ytMatch.artwork.imageUri ?: track.artwork.imageUri
-                        )
+                        artwork = track.artwork.copy(imageUri = chosenCover)
                     )
                 } else {
                     track
                 }
             }
         }.map { it.await() }
+    }
+
+    private fun findVerifiedCatalogMatch(track: Track, catalog: List<Track>): Track? {
+        if (catalog.isEmpty()) return null
+        val targetTitle = normalizeChartKey(track.title)
+        val targetArtist = normalizeChartKey(track.artist.substringBefore(",").substringBefore("&"))
+        if (targetTitle.isBlank()) return null
+
+        return catalog.firstOrNull { candidate ->
+            val candTitle = normalizeChartKey(candidate.title)
+            val candArtist = normalizeChartKey(candidate.artist)
+            val titleMatches = candTitle == targetTitle ||
+                (targetTitle.length >= 4 && (candTitle.contains(targetTitle) || targetTitle.contains(candTitle)))
+            val artistMatches = targetArtist.isBlank() ||
+                candArtist.contains(targetArtist) ||
+                targetArtist.contains(candArtist)
+            titleMatches && artistMatches
+        }
+    }
+
+    private suspend fun findVerifiedYouTubeSearchMatch(title: String, artist: String): Track? {
+        val primaryArtist = artist.substringBefore(",").substringBefore("&").trim()
+        val candidates = ytMusicClient.searchSongs("$title $primaryArtist", limit = 6)
+        if (candidates.isEmpty()) return null
+
+        val normTargetTitle = normalizeChartKey(title)
+        val normTargetArtist = normalizeChartKey(primaryArtist)
+        val targetTitleTokens = normTargetTitle.split(" ").filter { it.length >= 2 }.toSet()
+        val targetArtistTokens = normTargetArtist.split(" ").filter { it.length >= 2 }.toSet()
+        val wantsCoverOrInst = normTargetTitle.contains("cover") ||
+            normTargetTitle.contains("instrumental") ||
+            normTargetTitle.contains("karaoke") ||
+            normTargetTitle.contains("sped up") ||
+            normTargetTitle.contains("slowed")
+
+        var bestTrack: Track? = null
+        var bestScore = Int.MIN_VALUE
+
+        for ((index, candidate) in candidates.withIndex()) {
+            val candTitle = normalizeChartKey(candidate.title)
+            val candArtist = normalizeChartKey(candidate.artist)
+            val candFull = "$candTitle $candArtist"
+
+            var score = (6 - index) * 4
+
+            when {
+                candTitle == normTargetTitle -> score += 60
+                normTargetTitle.length >= 3 && candTitle.contains(normTargetTitle) -> score += 38
+                candTitle.length >= 3 && normTargetTitle.contains(candTitle) -> score += 30
+                else -> {
+                    val overlap = targetTitleTokens.count { it in candTitle }
+                    score += if (overlap > 0) overlap * 12 else -45
+                }
+            }
+
+            when {
+                normTargetArtist.isBlank() -> Unit
+                candArtist == normTargetArtist -> score += 55
+                candArtist.contains(normTargetArtist) || normTargetArtist.contains(candArtist) -> score += 40
+                targetArtistTokens.any { it in candFull } -> score += 22
+                else -> score -= 45
+            }
+
+            if (!wantsCoverOrInst) {
+                val rawLower = "${candidate.title} ${candidate.artist}".lowercase()
+                if (rawLower.contains("instrumental") || rawLower.contains("karaoke") ||
+                    rawLower.contains("(cover)") || rawLower.contains("sped up") || rawLower.contains("slowed")
+                ) {
+                    score -= 40
+                }
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                bestTrack = candidate
+            }
+        }
+
+        // Reject wildly unrelated matches instead of attaching the wrong song/cover
+        return if (bestScore >= 18) bestTrack else null
     }
 
     private fun normalizeChartKey(raw: String): String {
@@ -2049,7 +2230,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         if (track.id.isBlank()) return
         val state = _uiState.value
         val offlineCopy = downloadManager.downloadedTracks.value.find { it.id == track.id }
-        val resolvedTrack = offlineCopy ?: state.tracks.find { it.id == track.id } ?: track
+        val libraryCopy = state.tracks.find { it.id == track.id }
+        val resolvedTrack = when {
+            offlineCopy != null -> mergeBestTrack(offlineCopy, track)
+            libraryCopy != null -> mergeBestTrack(track, libraryCopy)
+            else -> track
+        }
 
         val updatedContextQueue: List<Track>
         val updatedLabel: String
@@ -2105,8 +2291,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         autoplayJob = viewModelScope.launch {
             val seedVideoId = seedTrack.youtubeVideoId
                 ?: seedTrack.spotifyUri?.let { spotifyToYtVideoCache[it] }
-                ?: ytMusicClient.searchSongs("${seedTrack.title} ${seedTrack.artist}", limit = 1)
-                    .firstOrNull()?.youtubeVideoId
+                ?: findVerifiedYouTubeSearchMatch(seedTrack.title, seedTrack.artist)?.youtubeVideoId
 
             val rawRadio = if (!seedVideoId.isNullOrBlank()) {
                 ytMusicClient.fetchSongRadio(seedVideoId, limit = 25)
@@ -2212,11 +2397,23 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
+                var matchedArtworkUri: String? = null
                 val videoId = directVideoId ?: run {
-                    val match = ytMusicClient.searchSongs("${resolvedTrack.title} ${resolvedTrack.artist}", limit = 1).firstOrNull()
+                    val match = findVerifiedYouTubeSearchMatch(resolvedTrack.title, resolvedTrack.artist)
+                    matchedArtworkUri = match?.artwork?.imageUri
                     match?.youtubeVideoId?.also { foundVid ->
                         resolvedTrack.spotifyUri?.let { spotifyToYtVideoCache[it] = foundVid }
                     }
+                }
+                val spKey = resolvedTrack.spotifyUri
+                    ?: resolvedTrack.id.takeIf { it.startsWith("sp_") }?.removePrefix("sp_")
+                val exactArtworkUri = when {
+                    !spKey.isNullOrBlank() ->
+                        spotifyClient.fetchTrackCoverUrl(spKey)
+                            ?: matchedArtworkUri
+                            ?: resolvedTrack.artwork.imageUri
+                    isReliablePerTrackCover(resolvedTrack.artwork.imageUri) -> resolvedTrack.artwork.imageUri
+                    else -> matchedArtworkUri ?: resolvedTrack.artwork.imageUri
                 }
                 if (videoId.isNullOrBlank()) {
                     resolveSlowJob?.cancel()
@@ -2237,8 +2434,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         val enriched = resolvedTrack.copy(
                             youtubeVideoId = videoId,
                             format = preCached.formatInfo,
-                            durationSec = if (preCached.durationSec > 0) preCached.durationSec else resolvedTrack.durationSec
+                            durationSec = if (preCached.durationSec > 0) preCached.durationSec else resolvedTrack.durationSec,
+                            artwork = if (exactArtworkUri != resolvedTrack.artwork.imageUri) {
+                                resolvedTrack.artwork.copy(imageUri = exactArtworkUri)
+                            } else resolvedTrack.artwork
                         )
+                        if (exactArtworkUri != resolvedTrack.artwork.imageUri) {
+                            historyStore.healTrackMetadata(mapOf(enriched.id to enriched))
+                        }
                         _uiState.update { cur ->
                             if (cur.currentTrack.id == enriched.id) {
                                 cur.copy(
@@ -2274,8 +2477,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val enriched = resolvedTrack.copy(
                     youtubeVideoId = videoId,
                     format = stream.formatInfo,
-                    durationSec = if (stream.durationSec > 0) stream.durationSec else resolvedTrack.durationSec
+                    durationSec = if (stream.durationSec > 0) stream.durationSec else resolvedTrack.durationSec,
+                    artwork = if (exactArtworkUri != resolvedTrack.artwork.imageUri) {
+                        resolvedTrack.artwork.copy(imageUri = exactArtworkUri)
+                    } else resolvedTrack.artwork
                 )
+                if (exactArtworkUri != resolvedTrack.artwork.imageUri) {
+                    historyStore.healTrackMetadata(mapOf(enriched.id to enriched))
+                }
                 _uiState.update { cur ->
                     if (cur.currentTrack.id == enriched.id) {
                         cur.copy(currentTrack = enriched.copy(lyrics = cur.currentTrack.lyrics))
@@ -2336,8 +2545,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val vid = track.youtubeVideoId
                     ?: track.spotifyUri?.let { spotifyToYtVideoCache[it] }
                     ?: if (!track.spotifyUri.isNullOrBlank()) {
-                        ytMusicClient.searchSongs("${track.title} ${track.artist}", limit = 1)
-                            .firstOrNull()?.youtubeVideoId?.also { found ->
+                        findVerifiedYouTubeSearchMatch(track.title, track.artist)
+                            ?.youtubeVideoId?.also { found ->
                                 spotifyToYtVideoCache[track.spotifyUri] = found
                             }
                     } else null

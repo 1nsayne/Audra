@@ -41,10 +41,29 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
+            version = "1.1.11",
+            codename = "Accurate Song Covers & Cleaner Player Bar",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Fixed songs displaying mismatched album covers across imported playlists, charts, history, and local downloads, and made the Now Playing DSP / EQ icon match the neutral bottom bar.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.BUGFIX,
+                    title = "Fixed Mismatched Song Album Covers",
+                    details = "Fetched exact per-track covers via Spotify oEmbed with persistent disk caching, verified title + artist before matching YouTube Music tracks, stopped playlist covers from overriding individual track artwork during library merges, auto-healed saved Listening History covers, and extracted per-file embedded artwork for local songs."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Neutral Now Playing DSP / EQ Icon",
+                    details = "Removed the permanent bright-cyan active highlight from the DSP / EQ icon in the Now Playing bottom bar so it no longer looks stuck clicked."
+                )
+            )
+        ),
+        PatchNoteRelease(
             version = "1.1.9",
             codename = "Minimal Equalizer & Advanced DSP",
             date = "December 15, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Redesigned the DSP / EQ sheet into a minimal, native monochrome Equalizer with 1-tap preset pills, thin Bass / Vocals / Treble sliders, everyday playback switches, and a simple Advanced toggle for pro DSP controls.",
             changes = listOf(
                 PatchChangeItem(

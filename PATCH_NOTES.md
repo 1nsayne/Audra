@@ -6,6 +6,19 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.11 — *Accurate Song Covers & Cleaner Player Bar*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Fixed songs showing the wrong album cover (such as playlist covers bleeding onto individual tracks or shared local folder covers) and neutralized the permanently-highlighted cyan **DSP / EQ** icon in Now Playing.
+
+### Bugfixes (`BUGFIX`)
+- **Fixed Wrong Album Covers on Imported Playlists, Charts & Local Songs:** Stopped Spotify playlist embeds and YouTube playlists from stamping one playlist cover onto every track, added exact per-track **Spotify oEmbed** cover lookup with persistent disk caching, upgraded YouTube Music song matching to strict title + artist verification (no more blind first-result mismatches), replaced `.distinctBy` track merging with cover-preserving merging + automatic History self-healing, and switched local audio cover loading to per-file embedded ID3/FLAC artwork extraction.
+
+### UI / UX Fixes (`UI / UX`)
+- **Neutral Now Playing `DSP / EQ` Icon:** Removed the always-on cyan tint from **DSP / EQ** in the Now Playing bottom dock so it matches **Queue** and **Output** cleanly when idle.
+
+---
+
 ## Patch 1.1.9 — *Minimal Equalizer & Advanced DSP*
 **Date:** December 15, 2026
 

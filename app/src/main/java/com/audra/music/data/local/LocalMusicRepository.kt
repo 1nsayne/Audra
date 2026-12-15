@@ -2,6 +2,7 @@ package com.audra.music.data.local
 
 import android.content.ContentUris
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -139,7 +140,14 @@ class LocalMusicRepository(private val context: Context) {
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         mediaId
                     )
-                    val artUri = ContentUris.withAppendedId(albumArtBase, albumLongId).toString()
+                    val artUri = resolvePerTrackLocalArtwork(
+                        contentUri = contentUri,
+                        mediaId = mediaId,
+                        sizeBytes = sizeBytes,
+                        rawAlbum = rawAlbum,
+                        albumArtBase = albumArtBase,
+                        albumLongId = albumLongId
+                    )
 
                     val seedIdx = abs(rawAlbum.hashCode()) % paletteSeeds.size
                     val seed = paletteSeeds[seedIdx]
@@ -308,6 +316,58 @@ class LocalMusicRepository(private val context: Context) {
             qualityTier = tier,
             bitPerfectEligible = isLossless
         )
+    }
+
+    private val localArtCacheDir: File by lazy {
+        File(context.cacheDir, "local_art").apply { mkdirs() }
+    }
+
+    private fun resolvePerTrackLocalArtwork(
+        contentUri: Uri,
+        mediaId: Long,
+        sizeBytes: Long,
+        rawAlbum: String,
+        albumArtBase: Uri,
+        albumLongId: Long
+    ): String? {
+        val cachedArt = File(localArtCacheDir, "local_${mediaId}_${sizeBytes}.jpg")
+        if (cachedArt.exists() && cachedArt.length() > 128L) {
+            return Uri.fromFile(cachedArt).toString()
+        }
+
+        // Extract THIS exact audio file's embedded ID3/FLAC/MP4 cover so unrelated files in /Download never share one cover!
+        val embeddedBytes = runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, contentUri)
+                retriever.embeddedPicture
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }.getOrNull()
+
+        if (embeddedBytes != null && embeddedBytes.size > 128) {
+            val saved = runCatching {
+                cachedArt.writeBytes(embeddedBytes)
+                true
+            }.getOrDefault(false)
+            if (saved) return Uri.fromFile(cachedArt).toString()
+        }
+
+        // Only fall back to MediaStore album-level art for genuine album tags,
+        // never generic folders like Download/Music/Singles where Android shares one ALBUM_ID across unrelated songs.
+        val normAlbum = rawAlbum.trim().lowercase()
+        val isGenericBucket = normAlbum.isBlank() ||
+            normAlbum in setOf(
+                "singles", "download", "downloads", "music", "audio", "songs",
+                "unknown", "<unknown>", "recordings", "snaptube", "telegram",
+                "whatsapp audio", "bluetooth", "media", "mp3"
+            )
+        return if (!isGenericBucket && albumLongId > 0L) {
+            ContentUris.withAppendedId(albumArtBase, albumLongId).toString()
+        } else {
+            null
+        }
     }
 
     private fun loadSidecarLrc(audioFilePath: String): List<LyricLine> {

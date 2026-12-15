@@ -71,6 +71,35 @@ class ListeningHistoryStore(context: Context) {
         persist(updated)
     }
 
+    suspend fun healTrackMetadata(updatedTracksById: Map<String, Track>) = withContext(Dispatchers.IO) {
+        if (updatedTracksById.isEmpty()) return@withContext
+        val current = _entries.value
+        if (current.isEmpty()) return@withContext
+        var changed = false
+        val healed = current.map { entry ->
+            val fresh = updatedTracksById[entry.track.id] ?: return@map entry
+            val freshArt = fresh.artwork.imageUri
+            val curArt = entry.track.artwork.imageUri
+            val artImproved = !freshArt.isNullOrBlank() && freshArt != curArt
+            val vidImproved = !fresh.youtubeVideoId.isNullOrBlank() && entry.track.youtubeVideoId.isNullOrBlank()
+            if (artImproved || vidImproved) {
+                changed = true
+                entry.copy(
+                    track = entry.track.copy(
+                        youtubeVideoId = fresh.youtubeVideoId ?: entry.track.youtubeVideoId,
+                        artwork = if (artImproved) {
+                            entry.track.artwork.copy(imageUri = freshArt)
+                        } else entry.track.artwork
+                    )
+                )
+            } else entry
+        }
+        if (changed) {
+            _entries.value = healed
+            persist(healed)
+        }
+    }
+
     suspend fun removeTrack(trackId: String) = withContext(Dispatchers.IO) {
         val updated = _entries.value.filterNot { it.track.id == trackId }
         _entries.value = updated
