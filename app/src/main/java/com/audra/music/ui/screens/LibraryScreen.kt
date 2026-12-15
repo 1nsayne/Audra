@@ -86,7 +86,8 @@ fun LibraryScreen(
     onRescanLibrary: () -> Unit,
     onOpenSearch: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
-    onClearHistory: () -> Unit = {}
+    onClearHistory: () -> Unit = {},
+    onOpenArtist: (String, String?) -> Unit = { _, _ -> }
 ) {
     val accent = LocalAudraPalette.current.primaryGlow
     val layout = LocalAudraLayout.current
@@ -471,9 +472,7 @@ fun LibraryScreen(
                             .background(AudraSurfaceElevated.copy(alpha = 0.7f))
                             .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
                             .clickable {
-                                uiState.collections.find {
-                                    it.subtitle.contains(artist.name, ignoreCase = true)
-                                }?.let(onOpenCollection)
+                                onOpenArtist(artist.name, artist.artwork.imageUri)
                             }
                             .padding(12.dp)
                     ) {

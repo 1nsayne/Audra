@@ -36,6 +36,7 @@ import com.audra.music.data.model.ArtworkCornerStyle
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.ArtworkStyle
 import com.audra.music.data.model.ArtistItem
+import com.audra.music.data.model.ArtistProfile
 import com.audra.music.data.model.AudioEngineState
 import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
@@ -109,6 +110,8 @@ data class AudraUiState(
     val moodCategoryShelves: List<MoodCategoryShelf> = emptyList(),
     val moodCategoryTracks: List<Track> = emptyList(),
     val isLoadingMoodCategory: Boolean = false,
+    val activeArtistProfile: ArtistProfile? = null,
+    val isLoadingArtist: Boolean = false,
     val selectedHomeMood: MoodGenreItem? = null,
     val homeMoodShelves: List<MoodCategoryShelf> = emptyList(),
     val homeMoodTracks: List<Track> = emptyList(),
@@ -216,6 +219,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var ytSuggestJob: Job? = null
     private val searchResultsCache: MutableMap<String, SearchResultsBundle> = java.util.concurrent.ConcurrentHashMap()
     private val artistCollectionsCache: MutableMap<String, MusicCollection> = java.util.concurrent.ConcurrentHashMap()
+    private val artistProfileCache: MutableMap<String, ArtistProfile> = java.util.concurrent.ConcurrentHashMap()
+    private var artistLoadJob: Job? = null
     private var lyricsJob: Job? = null
     private var streamResolveJob: Job? = null
     private var autoplayJob: Job? = null
@@ -922,6 +927,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
                         })
                     },
+                    activeArtistProfile = state.activeArtistProfile?.let { prof ->
+                        prof.copy(
+                            albums = prof.albums.map { if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it },
+                            singles = prof.singles.map { if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it }
+                        )
+                    },
                     searchResults = state.searchResults.copy(
                         albums = state.searchResults.albums.map {
                             if (it.ytBrowseId == browseId) it.copy(trackIds = ids) else it
@@ -981,6 +992,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             shelf.copy(collections = shelf.collections.map {
                                 if (it.ytBrowseId == browseId) it.withLoadedTracks() else it
                             })
+                        },
+                        activeArtistProfile = state.activeArtistProfile?.let { prof ->
+                            prof.copy(
+                                albums = prof.albums.map { if (it.ytBrowseId == browseId) it.withLoadedTracks() else it },
+                                singles = prof.singles.map { if (it.ytBrowseId == browseId) it.withLoadedTracks() else it }
+                            )
                         },
                         searchResults = state.searchResults.copy(
                             albums = state.searchResults.albums.map {
@@ -3265,6 +3282,95 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resolveCachedArtistCollection(collectionId: String): MusicCollection? = artistCollectionsCache[collectionId]
+
+    fun openArtist(
+        artistName: String,
+        browseId: String? = null,
+        fallbackArtworkUrl: String? = null
+    ) {
+        val cleanName = artistName.trim()
+        if (cleanName.isBlank() && browseId.isNullOrBlank()) return
+        artistLoadJob?.cancel()
+
+        val cacheKey = browseId?.takeIf { it.isNotBlank() } ?: cleanName.lowercase()
+        val localMatches = cachedLocalTracks.filter { t ->
+            t.artist.contains(cleanName, ignoreCase = true) ||
+                cleanName.contains(t.artist, ignoreCase = true)
+        }
+        val cached = artistProfileCache[cacheKey]
+        if (cached != null) {
+            _uiState.update {
+                it.copy(
+                    activeArtistProfile = cached,
+                    isLoadingArtist = false,
+                    isNowPlayingExpanded = false
+                )
+            }
+            return
+        }
+
+        // Show artist shell immediately (collapsing Now Playing cleanly like YouTube Music)
+        val initialProfile = ArtistProfile(
+            name = cleanName.ifBlank { "Artist" },
+            browseId = browseId,
+            subtitle = if (localMatches.isNotEmpty()) "${localMatches.size} local songs" else "Artist",
+            bannerUrl = fallbackArtworkUrl ?: localMatches.firstOrNull()?.artwork?.imageUri,
+            avatarUrl = fallbackArtworkUrl ?: localMatches.firstOrNull()?.artwork?.imageUri,
+            topSongs = localMatches
+        )
+        _uiState.update {
+            it.copy(
+                activeArtistProfile = initialProfile,
+                isLoadingArtist = !_uiState.value.settings.localOnlyMode,
+                isNowPlayingExpanded = false
+            )
+        }
+
+        if (_uiState.value.settings.localOnlyMode) return
+
+        artistLoadJob = viewModelScope.launch {
+            val fetched = ytMusicClient.fetchArtistProfile(
+                artistName = cleanName,
+                browseId = browseId,
+                fallbackArtworkUrl = fallbackArtworkUrl
+            )
+            val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+            val finalProfile = if (fetched != null) {
+                val mergedSongs = (fetched.topSongs.map { t ->
+                    downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+                } + localMatches).distinctBy { it.id }
+                fetched.copy(topSongs = mergedSongs)
+            } else {
+                initialProfile
+            }
+            artistProfileCache[cacheKey] = finalProfile
+            finalProfile.browseId?.let { artistProfileCache[it] = finalProfile }
+            artistProfileCache[finalProfile.name.lowercase()] = finalProfile
+
+            _uiState.update { state ->
+                val active = state.activeArtistProfile
+                val stillMatching = active != null && (
+                    (browseId != null && active.browseId == browseId) ||
+                        active.name.equals(cleanName, ignoreCase = true)
+                    )
+                if (!stillMatching) state
+                else state.copy(
+                    activeArtistProfile = finalProfile,
+                    isLoadingArtist = false
+                )
+            }
+        }
+    }
+
+    fun closeArtist() {
+        artistLoadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                activeArtistProfile = null,
+                isLoadingArtist = false
+            )
+        }
+    }
 
     // Real Audiophile DSP & EQ Controls
     fun toggleBitPerfect(enabled: Boolean) {

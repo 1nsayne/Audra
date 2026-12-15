@@ -2,6 +2,7 @@ package com.audra.music.data.remote
 
 import android.util.Log
 import androidx.compose.ui.graphics.Color
+import com.audra.music.data.model.ArtistProfile
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.ArtworkStyle
 import com.audra.music.data.model.AudioFormatInfo
@@ -280,6 +281,199 @@ class YouTubeMusicClient(
                 out
             }
         }.getOrElse { emptyList() }
+    }
+
+    /**
+     * Fetches a full YouTube Music–style Artist Page (banner, monthly listeners, bio,
+     * Top Songs, Albums, Singles & EPs, and Fans Might Also Like).
+     */
+    suspend fun fetchArtistProfile(
+        artistName: String,
+        browseId: String? = null,
+        fallbackArtworkUrl: String? = null
+    ): ArtistProfile? = withContext(Dispatchers.IO) {
+        val cleanName = artistName.trim()
+        if (cleanName.isBlank() && browseId.isNullOrBlank()) return@withContext null
+
+        val matchedArtist = if (browseId.isNullOrBlank()) {
+            val candidates = searchArtists(cleanName, limit = 6)
+            val normTarget = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "")
+            candidates.firstOrNull { cand ->
+                cand.browseId.startsWith("UC") &&
+                    cand.name.lowercase().replace(Regex("[^a-z0-9]+"), "") == normTarget
+            } ?: candidates.firstOrNull { cand ->
+                cand.browseId.startsWith("UC") && (
+                    cand.name.contains(cleanName, ignoreCase = true) ||
+                        cleanName.contains(cand.name, ignoreCase = true)
+                    )
+            } ?: candidates.firstOrNull { it.browseId.startsWith("UC") }
+        } else null
+
+        val targetBrowseId = browseId?.takeIf { it.isNotBlank() } ?: matchedArtist?.browseId
+        val root = targetBrowseId?.let { browseWithParams(it, null) }
+
+        if (root != null) {
+            val headers = mutableListOf<JSONObject>()
+            collectRenderers(root, "musicImmersiveHeaderRenderer", headers)
+            if (headers.isEmpty()) collectRenderers(root, "musicVisualHeaderRenderer", headers)
+            if (headers.isEmpty()) collectRenderers(root, "musicHeaderRenderer", headers)
+            val header = headers.firstOrNull()
+
+            val resolvedName = header?.let { extractRunsText(it.optJSONObject("title")) }
+                ?.takeIf { it.isNotBlank() }
+                ?: matchedArtist?.name
+                ?: cleanName
+            val monthly = header?.let { extractRunsText(it.optJSONObject("monthlyListenerCount")) }
+                ?.takeIf { it.isNotBlank() }
+                ?: matchedArtist?.subtitle?.takeIf { it.isNotBlank() }
+                ?: "Artist"
+            val description = header?.let { extractRunsText(it.optJSONObject("description")) }.orEmpty()
+
+            val rawHeaderThumb = header?.let { extractBestThumbnail(it) }
+            val bannerUrl = rawHeaderThumb
+                ?.replace(Regex("""=w\d+-h\d+"""), "=w1080-h608")
+                ?: matchedArtist?.artwork?.imageUri
+                ?: fallbackArtworkUrl
+            val avatarUrl = matchedArtist?.artwork?.imageUri
+                ?: rawHeaderThumb
+                ?: fallbackArtworkUrl
+
+            // Parse Top Songs shelf
+            val songShelves = mutableListOf<JSONObject>()
+            collectRenderers(root, "musicShelfRenderer", songShelves)
+            val topSongs = mutableListOf<Track>()
+            val seenVids = mutableSetOf<String>()
+            for (shelf in songShelves) {
+                val shelfTitle = extractRunsText(shelf.optJSONObject("title")).lowercase()
+                if (shelfTitle.isNotBlank() && !shelfTitle.contains("song")) continue
+                val items = mutableListOf<JSONObject>()
+                collectRenderers(shelf, "musicResponsiveListItemRenderer", items)
+                for (item in items) {
+                    val track = parseMusicListItem(item) ?: continue
+                    val vid = track.youtubeVideoId ?: continue
+                    if (seenVids.add(vid)) topSongs.add(track)
+                    if (topSongs.size >= 15) break
+                }
+                if (topSongs.isNotEmpty()) break
+            }
+
+            // Supplement top songs if browse returned only the collapsed 5-song preview
+            if (topSongs.size < 10 && resolvedName.isNotBlank()) {
+                val extra = searchSongs(resolvedName, limit = 15).filter { t ->
+                    t.artist.contains(resolvedName, ignoreCase = true) ||
+                        resolvedName.contains(t.artist.substringBefore(",").trim(), ignoreCase = true)
+                }
+                for (t in extra) {
+                    val vid = t.youtubeVideoId ?: continue
+                    if (seenVids.add(vid)) topSongs.add(t)
+                    if (topSongs.size >= 15) break
+                }
+            }
+
+            // Parse Albums, Singles & EPs, and Fans Might Also Like carousels
+            val carousels = mutableListOf<JSONObject>()
+            collectRenderers(root, "musicCarouselShelfRenderer", carousels)
+            val albums = mutableListOf<MusicCollection>()
+            val singles = mutableListOf<MusicCollection>()
+            val relatedArtists = mutableListOf<SearchArtistResult>()
+
+            for (carousel in carousels) {
+                val title = extractRunsText(
+                    carousel.optJSONObject("header")
+                        ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
+                        ?.optJSONObject("title")
+                ).lowercase()
+                val contents = carousel.optJSONArray("contents") ?: continue
+                when {
+                    title.contains("album") -> {
+                        albums.addAll(
+                            parseTwoRowCollectionsFromArray(contents, idPrefix = "yt_art_alb_", limit = 12)
+                                .map { it.copy(type = CollectionType.ALBUM) }
+                        )
+                    }
+                    title.contains("single") || title.contains("ep") -> {
+                        singles.addAll(
+                            parseTwoRowCollectionsFromArray(contents, idPrefix = "yt_art_sgl_", limit = 14)
+                                .map { it.copy(type = CollectionType.ALBUM) }
+                        )
+                    }
+                    title.contains("fan") || title.contains("similar") || title.contains("related") -> {
+                        relatedArtists.addAll(parseTwoRowArtistsFromArray(contents, limit = 12))
+                    }
+                }
+            }
+
+            return@withContext ArtistProfile(
+                name = resolvedName,
+                browseId = targetBrowseId,
+                subtitle = monthly,
+                description = description,
+                bannerUrl = bannerUrl ?: topSongs.firstOrNull()?.artwork?.imageUri,
+                avatarUrl = avatarUrl ?: topSongs.firstOrNull()?.artwork?.imageUri,
+                topSongs = topSongs,
+                albums = albums.distinctBy { it.ytBrowseId ?: it.id },
+                singles = singles.distinctBy { it.ytBrowseId ?: it.id },
+                relatedArtists = relatedArtists.distinctBy { it.browseId }
+            )
+        }
+
+        // Fallback for indie or offline-only artists without a YouTube Music channel page
+        if (cleanName.isBlank()) return@withContext null
+        val fallbackSongs = searchSongs(cleanName, limit = 15).filter { t ->
+            t.artist.contains(cleanName, ignoreCase = true) ||
+                cleanName.contains(t.artist.substringBefore(",").trim(), ignoreCase = true)
+        }.ifEmpty { searchSongs(cleanName, limit = 10) }
+        val fallbackAlbums = searchAlbums(cleanName, limit = 8)
+        val art = fallbackSongs.firstOrNull()?.artwork?.imageUri ?: fallbackArtworkUrl
+
+        ArtistProfile(
+            name = cleanName,
+            browseId = targetBrowseId,
+            subtitle = "Artist",
+            bannerUrl = art,
+            avatarUrl = art,
+            topSongs = fallbackSongs,
+            albums = fallbackAlbums
+        )
+    }
+
+    private fun parseTwoRowArtistsFromArray(
+        arr: JSONArray?,
+        limit: Int
+    ): List<SearchArtistResult> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<SearchArtistResult>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            if (out.size >= limit) break
+            val item = arr.optJSONObject(i)?.optJSONObject("musicTwoRowItemRenderer") ?: continue
+            val browseId = item.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optString("browseId")
+                ?.takeIf { it.startsWith("UC") } ?: continue
+            if (!seen.add(browseId)) continue
+            val name = extractRunsText(item.optJSONObject("title")).ifBlank { continue }
+            val subtitle = extractRunsText(item.optJSONObject("subtitle")).ifBlank { "Artist" }
+            val thumb = extractBestThumbnail(item)
+            val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+            out.add(
+                SearchArtistResult(
+                    id = "yt_art_$browseId",
+                    name = name,
+                    subtitle = subtitle,
+                    browseId = browseId,
+                    artwork = ArtworkSpec(
+                        primaryColor = seed.first,
+                        secondaryColor = seed.second,
+                        accentColor = seed.third,
+                        style = ArtworkStyle.ORBITAL_RINGS,
+                        monogram = name.take(2).uppercase(),
+                        imageUri = thumb
+                    )
+                )
+            )
+        }
+        return out
     }
 
     private fun searchCollectionsWithParams(

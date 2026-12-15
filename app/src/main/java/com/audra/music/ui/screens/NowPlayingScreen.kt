@@ -114,7 +114,8 @@ fun NowPlayingScreen(
     onRetryLyrics: () -> Unit,
     onOpenAudioEngine: () -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenOutput: () -> Unit
+    onOpenOutput: () -> Unit,
+    onOpenArtist: (String) -> Unit = {}
 ) {
     val track = uiState.currentTrack
     val layout = LocalAudraLayout.current
@@ -306,7 +307,8 @@ fun NowPlayingScreen(
                             onNext = onNext,
                             onPrevious = onPrevious,
                             onSeekSeconds = onSeekSeconds,
-                            onRetryLyrics = onRetryLyrics
+                            onRetryLyrics = onRetryLyrics,
+                            onOpenArtist = onOpenArtist
                         )
                     }
 
@@ -334,7 +336,8 @@ fun NowPlayingScreen(
                             onToggleLyrics = onToggleLyrics,
                             onOpenAudioEngine = onOpenAudioEngine,
                             onOpenQueue = onOpenQueue,
-                            onOpenOutput = onOpenOutput
+                            onOpenOutput = onOpenOutput,
+                            onOpenArtist = onOpenArtist
                         )
                     }
                 }
@@ -358,7 +361,8 @@ fun NowPlayingScreen(
                         onNext = onNext,
                         onPrevious = onPrevious,
                         onSeekSeconds = onSeekSeconds,
-                        onRetryLyrics = onRetryLyrics
+                        onRetryLyrics = onRetryLyrics,
+                        onOpenArtist = onOpenArtist
                     )
                 }
 
@@ -380,7 +384,8 @@ fun NowPlayingScreen(
                     onToggleLyrics = onToggleLyrics,
                     onOpenAudioEngine = onOpenAudioEngine,
                     onOpenQueue = onOpenQueue,
-                    onOpenOutput = onOpenOutput
+                    onOpenOutput = onOpenOutput,
+                    onOpenArtist = onOpenArtist
                 )
             }
         }
@@ -396,7 +401,8 @@ private fun NowPlayingCenterStage(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeekSeconds: (Int) -> Unit,
-    onRetryLyrics: () -> Unit
+    onRetryLyrics: () -> Unit,
+    onOpenArtist: (String) -> Unit = {}
 ) {
     val track = uiState.currentTrack
     AnimatedContent(
@@ -410,7 +416,8 @@ private fun NowPlayingCenterStage(
                 activeIndex = uiState.activeLyricIndex,
                 isLoading = uiState.isLoadingLyrics,
                 onSeekToSeconds = onSeekSeconds,
-                onRetryLyrics = onRetryLyrics
+                onRetryLyrics = onRetryLyrics,
+                onOpenArtist = onOpenArtist
             )
         } else {
             var artDragX by remember(track.id) { mutableFloatStateOf(0f) }
@@ -567,7 +574,8 @@ private fun NowPlayingControlsSection(
     onToggleLyrics: () -> Unit,
     onOpenAudioEngine: () -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenOutput: () -> Unit
+    onOpenOutput: () -> Unit,
+    onOpenArtist: (String) -> Unit = {}
 ) {
     val track = uiState.currentTrack
     val layout = LocalAudraLayout.current
@@ -601,13 +609,38 @@ private fun NowPlayingControlsSection(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = "${track.artist}  •  ${track.album}",
-                            style = if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                            color = Color.White.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        val hasAlbumSubtitle = track.album.isNotBlank() &&
+                            !track.album.equals("YouTube Music", ignoreCase = true) &&
+                            !track.album.equals("Radio Mix", ignoreCase = true)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = track.artist,
+                                style = (if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge).copy(
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = Color.White.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onOpenArtist(track.artist) }
+                                    .padding(vertical = 1.dp)
+                            )
+                            if (hasAlbumSubtitle) {
+                                Text(
+                                    text = "  •  ${track.album}",
+                                    style = if (isTightVertical) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                                    color = Color.White.copy(alpha = 0.56f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                        }
                     }
 
                     if (track.source != AudioSource.LOCAL) {

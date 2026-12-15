@@ -41,10 +41,34 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
+            version = "1.1.14",
+            codename = "YouTube Music–Style Artist Pages",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Made artist names clickable across Now Playing, Synced Lyrics, track menus, albums, Search, and Library — opening a dedicated YouTube Music–style Artist Page with Top songs, Albums, Singles, and related artists.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Clickable Artists & Dedicated Artist Page",
+                    details = "Tap any artist in Now Playing, Lyrics, Track Actions (⋮), Albums, Search, or Library to browse their full-bleed banner, monthly audience, Play / Shuffle / Radio actions, Top songs, Albums, Singles & EPs, Fans might also like, and About bio."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Multi-Artist Collaboration Picker",
+                    details = "Songs with multiple featured artists open a clean Go to artist picker so you can jump straight to any credited artist."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Larger CD / SACD Disc Framing",
+                    details = "Tightened side padding and aspect ratio so the album sleeve and translucent frosted disc fill the Now Playing stage over 40% larger."
+                )
+            )
+        ),
+        PatchNoteRelease(
             version = "1.1.12",
             codename = "Clear Glass Disc & Sleeve Visualizer",
             date = "December 15, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Redesigned the CD / SACD Disc player into a printed album sleeve with an overlapping translucent frosted disc, spinning curved track & artist label typography, and an animated black-and-gold tonearm.",
             changes = listOf(
                 PatchChangeItem(

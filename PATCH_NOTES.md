@@ -6,6 +6,20 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.14 — *YouTube Music–Style Artist Pages*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Made artist names clickable across Now Playing, Lyrics, track menus, albums, Search, and Library — opening a full YouTube Music–style **Artist Page** with hero artwork, monthly audience, Top songs, Albums, Singles & EPs, and related artists.
+
+### New Features (`NEW`)
+- **Clickable Artists & Full Artist Page (`ArtistScreen`):** Tap any artist name right inside **Now Playing**, **Synced Lyrics**, **Track Actions (`⋮` → Go to artist)**, **Album headers**, **Search**, or **Library → Artists** to open their dedicated Artist Page with full-bleed banner art, monthly listener count, **Play / Shuffle / Radio** controls, **Top songs**, **Albums**, **Singles & EPs**, **Fans might also like** (clickable!), and expandable **About** bio.
+- **Multi-Artist Picker:** Tapping a collaboration track (e.g., *Artist A, Artist B*) opens a clean **Go to artist** picker so you can jump to any featured artist.
+
+### UI / UX Fixes (`UI / UX`)
+- **Larger CD / SACD Disc Framing:** Expanded the sleeve-and-translucent-disc player to fill the Now Playing stage over 40% larger with tighter edge margins.
+
+---
+
 ## Patch 1.1.12 — *Clear Glass Disc & Sleeve Visualizer*
 **Date:** December 15, 2026
 

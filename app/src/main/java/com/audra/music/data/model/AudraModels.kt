@@ -418,6 +418,20 @@ data class SearchArtistResult(
 )
 
 @Immutable
+data class ArtistProfile(
+    val name: String,
+    val browseId: String? = null,
+    val subtitle: String = "Artist",
+    val description: String = "",
+    val bannerUrl: String? = null,
+    val avatarUrl: String? = null,
+    val topSongs: List<Track> = emptyList(),
+    val albums: List<MusicCollection> = emptyList(),
+    val singles: List<MusicCollection> = emptyList(),
+    val relatedArtists: List<SearchArtistResult> = emptyList()
+)
+
+@Immutable
 data class SearchResultsBundle(
     val songs: List<Track> = emptyList(),
     val videos: List<Track> = emptyList(),

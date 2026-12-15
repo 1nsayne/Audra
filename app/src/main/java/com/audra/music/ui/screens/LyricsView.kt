@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.LyricLine
@@ -59,6 +60,7 @@ fun SyncedLyricsPane(
     isLoading: Boolean,
     onSeekToSeconds: (Int) -> Unit,
     onRetryLyrics: () -> Unit,
+    onOpenArtist: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -93,12 +95,25 @@ fun SyncedLyricsPane(
                     color = AudraTextPrimary,
                     maxLines = 1
                 )
-                Text(
-                    text = "${track.artist}  •  LRCLIB Synced",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AudraTextSecondary,
-                    maxLines = 1
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onOpenArtist(track.artist) }
+                    )
+                    Text(
+                        text = "  •  LRCLIB Synced",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AudraTextSecondary,
+                        maxLines = 1
+                    )
+                }
             }
             IconButton(
                 onClick = onRetryLyrics,

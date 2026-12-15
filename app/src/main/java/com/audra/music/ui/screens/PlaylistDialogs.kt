@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -187,7 +189,8 @@ fun TrackActionsAndPlaylistSheet(
     onToggleFavorite: () -> Unit,
     onToggleDownload: () -> Unit,
     onToggleInPlaylist: (String) -> Unit,
-    onCreateNewPlaylistWithTrack: () -> Unit
+    onCreateNewPlaylistWithTrack: () -> Unit,
+    onOpenArtist: (String) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -229,11 +232,17 @@ fun TrackActionsAndPlaylistSheet(
                     ) {
                         Text(
                             text = track.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AudraTextSecondary,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = Color.White.copy(alpha = 0.80f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable {
+                                    onDismiss()
+                                    onOpenArtist(track.artist)
+                                }
                         )
                         if (showQualityBadge) {
                             QualityBadge(format = track.format, compact = true)
@@ -284,6 +293,50 @@ fun TrackActionsAndPlaylistSheet(
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Go to Artist Row (YouTube Music style)
+            if (splitArtistCredits(track.artist).isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AudraSurfaceElevated)
+                        .clickable {
+                            onDismiss()
+                            onOpenArtist(track.artist)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Go to artist",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = AudraTextPrimary
+                        )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AudraTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = AudraTextTertiary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

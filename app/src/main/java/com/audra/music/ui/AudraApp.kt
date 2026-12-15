@@ -72,7 +72,10 @@ import com.audra.music.ui.components.FloatingMiniPlayer
 import com.audra.music.ui.screens.AboutScreen
 import com.audra.music.ui.screens.AccountIntegrationsScreen
 import com.audra.music.ui.screens.AppearanceScreen
+import com.audra.music.ui.screens.ArtistPickerBottomSheet
+import com.audra.music.ui.screens.ArtistScreen
 import com.audra.music.ui.screens.AudioEngineBottomSheet
+import com.audra.music.ui.screens.splitArtistCredits
 import com.audra.music.ui.screens.CollectionDetailScreen
 import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
 import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
@@ -151,6 +154,7 @@ fun AudraApp(
     var showLastFmDialog by remember { mutableStateOf(false) }
     var showListenBrainzDialog by remember { mutableStateOf(false) }
     var showDiscordRpcDialog by remember { mutableStateOf(false) }
+    var artistPickerState by remember { mutableStateOf<Pair<List<String>, String?>?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -190,6 +194,7 @@ fun AudraApp(
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
             showListenTogether || showAccountIntegrations || showAppearance || showPatchNotes ||
             showAbout || showSettings || showSearch || showHistory || activeCollection != null ||
+            uiState.activeArtistProfile != null ||
             uiState.activeMoodCategory != null || showMoodsAndGenres ||
             (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
     ) {
@@ -205,6 +210,7 @@ fun AudraApp(
             showAbout -> showAbout = false
             showSettings -> showSettings = false
             activeCollection != null -> activeCollection = null
+            uiState.activeArtistProfile != null -> viewModel.closeArtist()
             showSearch -> showSearch = false
             showHistory -> showHistory = false
             uiState.activeMoodCategory != null -> viewModel.closeMoodGenreCategory()
@@ -264,6 +270,20 @@ fun AudraApp(
             val openCollectionAction: (MusicCollection) -> Unit = { col ->
                 activeCollection = col
                 viewModel.loadCollectionTracksIfNeeded(col)
+            }
+            val openSingleArtist: (String, String?, String?) -> Unit = { name, browseId, artUrl ->
+                activeCollection = null
+                showSearch = false
+                showHistory = false
+                showSettings = false
+                viewModel.openArtist(artistName = name, browseId = browseId, fallbackArtworkUrl = artUrl)
+            }
+            val openArtistCredits: (String, String?) -> Unit = { rawArtist, artUrl ->
+                val credits = splitArtistCredits(rawArtist)
+                when {
+                    credits.size == 1 -> openSingleArtist(credits.first(), null, artUrl)
+                    credits.size > 1 -> artistPickerState = credits to artUrl
+                }
             }
 
             // Primary Screen Content (centered with max-width on foldables & tablets)
@@ -409,6 +429,8 @@ fun AudraApp(
                         ?: uiState.exploreCharts.find { it.id == activeCollection!!.id }
                         ?: uiState.moodCategoryShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
                         ?: uiState.homeMoodShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == activeCollection!!.id }
+                        ?: uiState.activeArtistProfile?.albums?.find { it.id == activeCollection!!.id }
+                        ?: uiState.activeArtistProfile?.singles?.find { it.id == activeCollection!!.id }
                         ?: uiState.searchResults.albums.find { it.id == activeCollection!!.id }
                         ?: uiState.searchResults.playlists.find { it.id == activeCollection!!.id }
                         ?: viewModel.resolveCachedArtistCollection(activeCollection!!.id)
@@ -432,6 +454,9 @@ fun AudraApp(
                             viewModel.submitSearch(query)
                             showSearch = true
                         },
+                        onOpenArtist = { artist ->
+                            openArtistCredits(artist, col.artwork.imageUri)
+                        },
                         onPlayCollectionNext = viewModel::addCollectionToQueueNext,
                         onAddCollectionToQueue = viewModel::addCollectionToQueue,
                         onDownloadAllTracks = viewModel::downloadCollectionTracks,
@@ -440,6 +465,25 @@ fun AudraApp(
                         onDeletePlaylist = { playlistToDelete = it },
                         onMoveTrack = viewModel::moveTrackInCustomPlaylist,
                         onRemoveTrack = viewModel::removeTrackFromCustomPlaylist
+                    )
+                }
+
+                uiState.activeArtistProfile != null -> {
+                    val artistProfile = uiState.activeArtistProfile!!
+                    ArtistScreen(
+                        profile = artistProfile,
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = viewModel::closeArtist,
+                        onPlayTrack = { track, queue ->
+                            viewModel.playTrack(track, queue, sourceLabel = artistProfile.name)
+                        },
+                        onStartRadio = viewModel::startTrackRadio,
+                        onOpenCollection = openCollectionAction,
+                        onOpenRelatedArtist = { related ->
+                            openSingleArtist(related.name, related.browseId, related.artwork.imageUri)
+                        },
+                        onTrackMore = { actionSheetTrack = it }
                     )
                 }
 
@@ -460,8 +504,7 @@ fun AudraApp(
                             openCollectionAction(col)
                         },
                         onOpenArtist = { artist ->
-                            val col = viewModel.buildArtistCollection(artist)
-                            openCollectionAction(col)
+                            openSingleArtist(artist.name, artist.browseId, artist.artwork.imageUri)
                         },
                         onOpenMoodCategory = { item ->
                             showSearch = false
@@ -590,7 +633,10 @@ fun AudraApp(
                                 onRescanLibrary = viewModel::rescanLocalLibrary,
                                 onOpenSearch = { showSearch = true },
                                 onOpenHistory = { showHistory = true },
-                                onClearHistory = viewModel::clearListeningHistory
+                                onClearHistory = viewModel::clearListeningHistory,
+                                onOpenArtist = { name, artUrl ->
+                                    openSingleArtist(name, null, artUrl)
+                                }
                             )
                         }
                     }
@@ -648,6 +694,7 @@ fun AudraApp(
                         showHistory = false
                         showMoodsAndGenres = false
                         viewModel.closeMoodGenreCategory()
+                        viewModel.closeArtist()
                         activeCollection = null
                         showDiscordSettings = false
                         showSpotifySettings = false
@@ -691,7 +738,10 @@ fun AudraApp(
                     onRetryLyrics = viewModel::retryFetchLyrics,
                     onOpenAudioEngine = { showAudioEngineSheet = true },
                     onOpenQueue = { showQueueSheet = true },
-                    onOpenOutput = { showOutputSheet = true }
+                    onOpenOutput = { showOutputSheet = true },
+                    onOpenArtist = { rawArtist ->
+                        openArtistCredits(rawArtist, uiState.currentTrack.artwork.imageUri)
+                    }
                 )
             }
 
@@ -797,6 +847,20 @@ fun AudraApp(
                     initialTrackForNewPlaylist = liveTrack
                     actionSheetTrack = null
                     showCreatePlaylistDialog = true
+                },
+                onOpenArtist = { rawArtist ->
+                    openArtistCredits(rawArtist, liveTrack.artwork.imageUri)
+                }
+            )
+        }
+
+        // Multi-Artist Picker Sheet (for collaboration tracks)
+        artistPickerState?.let { (artists, fallbackArt) ->
+            ArtistPickerBottomSheet(
+                artists = artists,
+                onDismiss = { artistPickerState = null },
+                onSelectArtist = { chosen ->
+                    openSingleArtist(chosen, null, fallbackArt)
                 }
             )
         }

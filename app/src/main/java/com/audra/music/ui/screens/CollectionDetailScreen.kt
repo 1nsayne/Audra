@@ -130,6 +130,7 @@ fun CollectionDetailScreen(
     onToggleDownloadTrack: (Track) -> Unit = {},
     onStartTrackRadio: (Track) -> Unit = {},
     onOpenAlbumOrArtistSearch: (String) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
     onPlayCollectionNext: (List<Track>) -> Unit = {},
     onAddCollectionToQueue: (List<Track>) -> Unit = {},
     onDownloadAllTracks: (List<Track>) -> Unit = {},
@@ -145,6 +146,8 @@ fun CollectionDetailScreen(
         ?: uiState.exploreCharts.find { it.id == collection.id }
         ?: uiState.moodCategoryShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == collection.id }
         ?: uiState.homeMoodShelves.asSequence().flatMap { it.collections.asSequence() }.find { it.id == collection.id }
+        ?: uiState.activeArtistProfile?.albums?.find { it.id == collection.id }
+        ?: uiState.activeArtistProfile?.singles?.find { it.id == collection.id }
         ?: uiState.searchResults.albums.find { it.id == collection.id }
         ?: uiState.searchResults.playlists.find { it.id == collection.id }
         ?: collection
@@ -445,13 +448,26 @@ fun CollectionDetailScreen(
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    val isAlbumArtistClickable = !liveCollection.isCustomEditable &&
+                        liveCollection.type == com.audra.music.data.model.CollectionType.ALBUM &&
+                        splitArtistCredits(liveCollection.subtitle.substringBefore("•").trim()).isNotEmpty()
                     Text(
                         text = if (liveCollection.isCustomEditable) "Private" else liveCollection.subtitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
-                        color = Color(0xFFB5B5BC),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = if (isAlbumArtistClickable) FontWeight.Medium else FontWeight.Normal
+                        ),
+                        color = if (isAlbumArtistClickable) Color.White.copy(alpha = 0.88f) else Color(0xFFB5B5BC),
                         textAlign = TextAlign.Center,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (isAlbumArtistClickable) {
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    onOpenArtist(liveCollection.subtitle.substringBefore("•").trim())
+                                }
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        } else Modifier
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     val trackWord = if (baseTracks.size == 1) "Track" else "Tracks"
@@ -720,7 +736,7 @@ fun CollectionDetailScreen(
                         onAddToQueue = { onAddToQueueEnd(track) },
                         onToggleDownload = { onToggleDownloadTrack(track) },
                         onOpenAlbum = { onOpenAlbumOrArtistSearch(track.album) },
-                        onOpenArtist = { onOpenAlbumOrArtistSearch(track.artist) },
+                        onOpenArtist = { onOpenArtist(track.artist) },
                         onSongInfo = { trackInfoDialog = track }
                     )
                 }
