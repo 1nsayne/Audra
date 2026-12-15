@@ -16,7 +16,7 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 <table align="center">
   <tr>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/home.png" alt="Home &amp; Quick Picks" width="220" />
+      <img src="./docs/screenshots/homev1.png" alt="Home &amp; Quick Picks" width="220" />
       <br /><sub><b>Home &amp; MiniPlayer Controls</b></sub>
     </td>
     <td align="center" valign="top">
