@@ -426,6 +426,9 @@ data class ArtistProfile(
     val bannerUrl: String? = null,
     val avatarUrl: String? = null,
     val topSongs: List<Track> = emptyList(),
+    val allSongsBrowseId: String? = null,
+    val allSongsParams: String? = null,
+    val hasLoadedAllSongs: Boolean = false,
     val albums: List<MusicCollection> = emptyList(),
     val singles: List<MusicCollection> = emptyList(),
     val relatedArtists: List<SearchArtistResult> = emptyList()

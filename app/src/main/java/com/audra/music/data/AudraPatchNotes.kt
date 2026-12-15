@@ -42,25 +42,45 @@ object AudraPatchNotes {
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
             version = "1.1.15",
-            codename = "Pull-to-Refresh & Fresh Quick Picks",
+            codename = "In-App Auto-Updater",
             date = "December 15, 2026",
             isLatest = true,
-            highlights = "Added native YouTube Music–style pull-to-refresh on Home and Explore that fetches fresh personalized recommendations, rotates taste-seeded Song Radio picks, and surfaces brand-new Quick Picks every pull.",
+            highlights = "Users on older versions of Audra now automatically see a clean update popup with a plain-English What's New summary, can download & install directly in-app, and can minimize the download to keep listening.",
             changes = listOf(
                 PatchChangeItem(
                     type = PatchChangeType.NEW,
-                    title = "Pull-to-Refresh on Home & Explore",
-                    details = "Swipe down from the top of Home to pull fresh YouTube Music recommendations, rotate taste-seeded Song Radio tracks from your recent plays & liked songs, refresh active mood pills, and bring brand-new music to the front of Quick Picks. Explore also supports pull-to-refresh for Top 20 and New Releases."
+                    title = "Automatic Update Popup & Friendly Summary",
+                    details = "Audra checks for newer GitHub Releases on launch and presents a minimal update popup that summarizes the latest changes in plain English — no raw markdown or dev jargon."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Background Download & Minimize Pill",
+                    details = "Tap Update now to download directly inside Audra with live progress, or tap Minimize to collapse it into a compact top floating pill so you can keep browsing and playing music until it's ready to install."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Check for Updates in About",
+                    details = "Added a manual Check for Updates row inside Settings → About with live download & ready-to-install status."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.SECURITY,
+                    title = "SHA-256 Verified APK Installs",
+                    details = "Downloads strictly over HTTPS from official GitHub Release hosts, verifies the APK's SHA-256 integrity hash, and hands off safely to Android's package installer."
                 )
             )
         ),
         PatchNoteRelease(
             version = "1.1.14",
-            codename = "YouTube Music–Style Artist Pages",
+            codename = "Artist Pages & Pull-to-Refresh",
             date = "December 15, 2026",
             isLatest = false,
-            highlights = "Made artist names clickable across Now Playing, Synced Lyrics, track menus, albums, Search, and Library — opening a dedicated YouTube Music–style Artist Page with Top songs, Albums, Singles, and related artists.",
+            highlights = "Added native YouTube Music–style pull-to-refresh on Home & Explore with fresh taste-seeded Quick Picks, plus clickable artist names opening a dedicated Artist Page with Top songs, Albums, Singles, and related artists.",
             changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Pull-to-Refresh on Home & Explore",
+                    details = "Swipe down from the top of Home to pull fresh YouTube Music recommendations, rotate taste-seeded Song Radio tracks from your recent plays & liked songs, refresh active mood pills, and bring brand-new music to the front of Quick Picks. Explore also supports pull-to-refresh for Top 20 and New Releases."
+                ),
                 PatchChangeItem(
                     type = PatchChangeType.NEW,
                     title = "Clickable Artists & Dedicated Artist Page",

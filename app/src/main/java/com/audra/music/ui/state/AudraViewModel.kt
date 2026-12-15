@@ -19,8 +19,15 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.audra.music.BuildConfig
 import com.audra.music.data.downloads.OfflineDownloadManager
 import com.audra.music.data.downloads.QueuePrefetchCacheManager
+import com.audra.music.data.update.AppUpdateManager
+import com.audra.music.data.update.AppUpdateState
+import com.audra.music.data.update.AppUpdateStatus
+import com.audra.music.data.update.InstallLaunchResult
+import kotlinx.coroutines.CancellationException
+import java.io.File
 import com.audra.music.data.history.HistoryEntry
 import com.audra.music.data.history.ListeningHistoryStore
 import com.audra.music.data.integrations.DiscordRemoteAuthClient
@@ -159,6 +166,7 @@ data class AudraUiState(
     val ytLikedCount: Int = 0,
     val ytPlaylistCount: Int = 0,
     val networkStatus: NetworkStatus = NetworkStatus(),
+    val appUpdate: AppUpdateState = AppUpdateState(),
     val snackbarMessage: String? = null
 ) {
     val hasActiveTrack: Boolean
@@ -201,6 +209,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val networkMonitor = NetworkStatusMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
+    private val appUpdateManager = AppUpdateManager(appContext)
+    private var updateDownloadJob: Job? = null
+    private var dismissedUpdateTag: String? = null
 
     private var savedLastFmSessionKey: String? = null
     private var savedLastFmApiKey: String? = null
@@ -327,6 +338,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         observeIntegrations()
         startPositionTicker()
         viewModelScope.launch { ytMusicClient.warmStreamSession() }
+        viewModelScope.launch {
+            delay(2_200L)
+            checkForAppUpdate(userInitiated = false)
+        }
         AudraEngineBridge.onSkipNextRequest = { viewModelScope.launch { skipNext() } }
         AudraEngineBridge.onSkipPreviousRequest = { viewModelScope.launch { skipPrevious() } }
     }
@@ -3746,6 +3761,276 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
+    // ─── In-App Self-Updater (GitHub Releases + Background Download) ──────────
+
+    fun checkForAppUpdate(userInitiated: Boolean = false) {
+        val currentState = _uiState.value.appUpdate
+        if (!userInitiated && _uiState.value.settings.localOnlyMode) return
+
+        // If already downloading / verifying / ready, surface the dialog on manual tap without disrupting work
+        if (currentState.status == AppUpdateStatus.DOWNLOADING ||
+            currentState.status == AppUpdateStatus.VERIFYING
+        ) {
+            if (userInitiated) {
+                _uiState.update {
+                    it.copy(appUpdate = it.appUpdate.copy(isDialogVisible = true, isMinimized = false))
+                }
+            }
+            return
+        }
+        if (currentState.status == AppUpdateStatus.READY_TO_INSTALL && currentState.info != null) {
+            if (userInitiated) {
+                _uiState.update {
+                    it.copy(appUpdate = it.appUpdate.copy(isDialogVisible = true, isMinimized = false))
+                }
+            }
+            return
+        }
+        if (currentState.status == AppUpdateStatus.CHECKING) return
+
+        viewModelScope.launch {
+            if (userInitiated) {
+                _uiState.update {
+                    it.copy(appUpdate = it.appUpdate.copy(status = AppUpdateStatus.CHECKING, errorMessage = null))
+                }
+            }
+
+            val latest = appUpdateManager.checkForUpdate()
+            if (latest == null) {
+                _uiState.update { st ->
+                    val safeUpdate = if (st.appUpdate.status == AppUpdateStatus.CHECKING) {
+                        AppUpdateState(status = AppUpdateStatus.IDLE)
+                    } else st.appUpdate
+                    st.copy(
+                        appUpdate = safeUpdate,
+                        snackbarMessage = if (userInitiated) {
+                            "You're on the latest version (v${BuildConfig.VERSION_NAME})"
+                        } else st.snackbarMessage
+                    )
+                }
+                return@launch
+            }
+
+            val cachedApk = appUpdateManager.getCachedApkFile(latest)
+            val shouldShowDialog = userInitiated || latest.tagName != dismissedUpdateTag
+            _uiState.update { st ->
+                val prev = st.appUpdate
+                st.copy(
+                    appUpdate = AppUpdateState(
+                        status = if (cachedApk != null) AppUpdateStatus.READY_TO_INSTALL else AppUpdateStatus.AVAILABLE,
+                        info = latest,
+                        isDialogVisible = shouldShowDialog,
+                        isMinimized = if (shouldShowDialog) false else prev.isMinimized,
+                        downloadedBytes = cachedApk?.length() ?: 0L,
+                        totalBytes = latest.apkSizeBytes,
+                        progress = if (cachedApk != null) 1f else 0f,
+                        downloadedApkPath = cachedApk?.absolutePath,
+                        errorMessage = null
+                    )
+                )
+            }
+        }
+    }
+
+    fun startAppUpdateDownload() {
+        val info = _uiState.value.appUpdate.info ?: return
+        if (_uiState.value.appUpdate.status == AppUpdateStatus.DOWNLOADING ||
+            _uiState.value.appUpdate.status == AppUpdateStatus.VERIFYING
+        ) return
+
+        updateDownloadJob?.cancel()
+        _uiState.update { st ->
+            st.copy(
+                appUpdate = st.appUpdate.copy(
+                    status = AppUpdateStatus.DOWNLOADING,
+                    downloadedBytes = 0L,
+                    totalBytes = info.apkSizeBytes,
+                    progress = 0f,
+                    errorMessage = null
+                )
+            )
+        }
+
+        updateDownloadJob = viewModelScope.launch {
+            try {
+                val apkFile = appUpdateManager.downloadUpdateApk(
+                    info = info,
+                    onProgress = { downloaded, total, fraction ->
+                        _uiState.update { st ->
+                            st.copy(
+                                appUpdate = st.appUpdate.copy(
+                                    status = AppUpdateStatus.DOWNLOADING,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total,
+                                    progress = fraction
+                                )
+                            )
+                        }
+                    },
+                    onVerifying = {
+                        _uiState.update { st ->
+                            st.copy(
+                                appUpdate = st.appUpdate.copy(
+                                    status = AppUpdateStatus.VERIFYING,
+                                    progress = 1f
+                                )
+                            )
+                        }
+                    }
+                )
+
+                val wasMinimized = _uiState.value.appUpdate.let { it.isMinimized || !it.isDialogVisible }
+                _uiState.update { st ->
+                    st.copy(
+                        appUpdate = st.appUpdate.copy(
+                            status = AppUpdateStatus.READY_TO_INSTALL,
+                            downloadedBytes = apkFile.length(),
+                            totalBytes = apkFile.length(),
+                            progress = 1f,
+                            downloadedApkPath = apkFile.absolutePath,
+                            errorMessage = null
+                        ),
+                        snackbarMessage = if (wasMinimized) {
+                            "Audra v${info.latestVersion} is ready — tap the pill to install"
+                        } else st.snackbarMessage
+                    )
+                }
+
+                // If user kept the update popup open, launch Android's installer right away
+                if (!wasMinimized) {
+                    installDownloadedUpdate()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val friendlyError = e.message?.takeIf { it.isNotBlank() }
+                    ?: "Download interrupted. Check your connection and try again."
+                _uiState.update { st ->
+                    st.copy(
+                        appUpdate = st.appUpdate.copy(
+                            status = AppUpdateStatus.ERROR,
+                            errorMessage = friendlyError
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun minimizeAppUpdate() {
+        _uiState.update { st ->
+            st.copy(
+                appUpdate = st.appUpdate.copy(
+                    isDialogVisible = false,
+                    isMinimized = true
+                )
+            )
+        }
+    }
+
+    fun expandOrInstallAppUpdate() {
+        val upd = _uiState.value.appUpdate
+        if (upd.status == AppUpdateStatus.READY_TO_INSTALL && !upd.downloadedApkPath.isNullOrBlank()) {
+            installDownloadedUpdate()
+        } else {
+            _uiState.update { st ->
+                st.copy(
+                    appUpdate = st.appUpdate.copy(
+                        isDialogVisible = true,
+                        isMinimized = false
+                    )
+                )
+            }
+        }
+    }
+
+    fun dismissAppUpdateLater() {
+        dismissedUpdateTag = _uiState.value.appUpdate.info?.tagName
+        _uiState.update { st ->
+            st.copy(
+                appUpdate = st.appUpdate.copy(
+                    isDialogVisible = false,
+                    isMinimized = false
+                )
+            )
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _uiState.update { st ->
+            st.copy(
+                appUpdate = st.appUpdate.copy(
+                    status = AppUpdateStatus.AVAILABLE,
+                    isDialogVisible = false,
+                    isMinimized = false,
+                    downloadedBytes = 0L,
+                    progress = 0f,
+                    errorMessage = null
+                ),
+                snackbarMessage = "Update download cancelled"
+            )
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val path = _uiState.value.appUpdate.downloadedApkPath
+        if (path.isNullOrBlank()) {
+            _uiState.update { st ->
+                st.copy(
+                    appUpdate = st.appUpdate.copy(
+                        status = AppUpdateStatus.AVAILABLE,
+                        isDialogVisible = true,
+                        isMinimized = false
+                    )
+                )
+            }
+            return
+        }
+
+        when (val result = appUpdateManager.launchApkInstaller(File(path))) {
+            InstallLaunchResult.LaunchedInstaller -> {
+                // Keep minimized pill ready in case the user backs out of the Android installer prompt
+                _uiState.update { st ->
+                    st.copy(
+                        appUpdate = st.appUpdate.copy(
+                            isDialogVisible = false,
+                            isMinimized = true
+                        )
+                    )
+                }
+            }
+
+            InstallLaunchResult.NeedsInstallPermission -> {
+                _uiState.update { st ->
+                    st.copy(
+                        appUpdate = st.appUpdate.copy(
+                            isDialogVisible = true,
+                            isMinimized = false
+                        ),
+                        snackbarMessage = "Allow 'Install unknown apps' for Audra, then tap Install now"
+                    )
+                }
+            }
+
+            is InstallLaunchResult.Failed -> {
+                val missing = !File(path).exists()
+                _uiState.update { st ->
+                    st.copy(
+                        appUpdate = st.appUpdate.copy(
+                            status = if (missing) AppUpdateStatus.AVAILABLE else st.appUpdate.status,
+                            downloadedApkPath = if (missing) null else path,
+                            isDialogVisible = true,
+                            isMinimized = false
+                        ),
+                        snackbarMessage = result.reason
+                    )
+                }
+            }
+        }
+    }
+
     private fun Track.toMediaItem(uriString: String): MediaItem {
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
@@ -3775,6 +4060,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         queuePrefetchJob?.cancel()
         bufferingSlowJob?.cancel()
         resolveSlowJob?.cancel()
+        updateDownloadJob?.cancel()
         AudraEngineBridge.onSkipNextRequest = null
         AudraEngineBridge.onSkipPreviousRequest = null
         listenTogetherClient.leaveRoom()

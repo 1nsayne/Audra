@@ -6,6 +6,21 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.15 — *In-App Auto-Updater*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Added a built-in **In-App Auto-Updater** so users on older Audra versions automatically receive a clean update popup with a plain-English **What's New** summary, can download & install directly inside the app, and can **Minimize** the download into a compact floating pill to keep listening uninterrupted.
+
+### New Features (`NEW`)
+- **Automatic In-App Update Popup:** Checks GitHub Releases on startup and pops up a clean native update sheet whenever a newer version of Audra is available, summarizing the release notes into short, easy-to-read highlights without technical jargon.
+- **Background Download & Minimize Pill:** Tap **Update now** to stream the verified APK inside Audra with live MB and percentage progress, or tap **Minimize** to collapse it into a compact top pill so you can keep playing music and browsing — then tap the pill once it finishes to launch Android's installer.
+- **Manual Check for Updates:** Added a **Check for Updates** row in **Settings → About** showing your current version and live download/ready status at any time.
+
+### Security (`SECURITY`)
+- **Verified HTTPS & SHA-256 APK Integrity:** Enforces HTTPS downloads strictly from official GitHub Release hosts, verifies the downloaded APK's **SHA-256** checksum before launching Android's package installer, and scopes the app's `FileProvider` strictly to `cache/updates/`.
+
+---
+
 ## Patch 1.1.14 — *Artist Pages & Pull-to-Refresh*
 **Date:** December 15, 2026
 

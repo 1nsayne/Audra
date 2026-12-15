@@ -338,36 +338,33 @@ class YouTubeMusicClient(
                 ?: rawHeaderThumb
                 ?: fallbackArtworkUrl
 
-            // Parse Top Songs shelf
+            // Parse Top Songs shelf + its official "See all" browseEndpoint (VLOLAK5uy_... / MPADUC...)
             val songShelves = mutableListOf<JSONObject>()
             collectRenderers(root, "musicShelfRenderer", songShelves)
             val topSongs = mutableListOf<Track>()
             val seenVids = mutableSetOf<String>()
+            var allSongsBrowseId: String? = null
+            var allSongsParams: String? = null
+
             for (shelf in songShelves) {
                 val shelfTitle = extractRunsText(shelf.optJSONObject("title")).lowercase()
                 if (shelfTitle.isNotBlank() && !shelfTitle.contains("song")) continue
+
+                // Extract the full songs browse endpoint from bottomEndpoint, header title link, or moreContentButton
+                val ep = extractShelfBrowseEndpoint(shelf)
+                if (ep != null) {
+                    allSongsBrowseId = ep.first
+                    allSongsParams = ep.second
+                }
+
                 val items = mutableListOf<JSONObject>()
                 collectRenderers(shelf, "musicResponsiveListItemRenderer", items)
                 for (item in items) {
-                    val track = parseMusicListItem(item) ?: continue
+                    val track = parseMusicListItem(item, defaultArtist = resolvedName) ?: continue
                     val vid = track.youtubeVideoId ?: continue
                     if (seenVids.add(vid)) topSongs.add(track)
-                    if (topSongs.size >= 15) break
                 }
-                if (topSongs.isNotEmpty()) break
-            }
-
-            // Supplement top songs if browse returned only the collapsed 5-song preview
-            if (topSongs.size < 10 && resolvedName.isNotBlank()) {
-                val extra = searchSongs(resolvedName, limit = 15).filter { t ->
-                    t.artist.contains(resolvedName, ignoreCase = true) ||
-                        resolvedName.contains(t.artist.substringBefore(",").trim(), ignoreCase = true)
-                }
-                for (t in extra) {
-                    val vid = t.youtubeVideoId ?: continue
-                    if (seenVids.add(vid)) topSongs.add(t)
-                    if (topSongs.size >= 15) break
-                }
+                if (topSongs.isNotEmpty() || allSongsBrowseId != null) break
             }
 
             // Parse Albums, Singles & EPs, and Fans Might Also Like carousels
@@ -387,13 +384,13 @@ class YouTubeMusicClient(
                 when {
                     title.contains("album") -> {
                         albums.addAll(
-                            parseTwoRowCollectionsFromArray(contents, idPrefix = "yt_art_alb_", limit = 12)
+                            parseTwoRowCollectionsFromArray(contents, idPrefix = "yt_art_alb_", limit = 16)
                                 .map { it.copy(type = CollectionType.ALBUM) }
                         )
                     }
                     title.contains("single") || title.contains("ep") -> {
                         singles.addAll(
-                            parseTwoRowCollectionsFromArray(contents, idPrefix = "yt_art_sgl_", limit = 14)
+                            parseTwoRowCollectionsFromArray(contents, idPrefix = "yt_art_sgl_", limit = 20)
                                 .map { it.copy(type = CollectionType.ALBUM) }
                         )
                     }
@@ -411,6 +408,9 @@ class YouTubeMusicClient(
                 bannerUrl = bannerUrl ?: topSongs.firstOrNull()?.artwork?.imageUri,
                 avatarUrl = avatarUrl ?: topSongs.firstOrNull()?.artwork?.imageUri,
                 topSongs = topSongs,
+                allSongsBrowseId = allSongsBrowseId,
+                allSongsParams = allSongsParams,
+                hasLoadedAllSongs = false,
                 albums = albums.distinctBy { it.ytBrowseId ?: it.id },
                 singles = singles.distinctBy { it.ytBrowseId ?: it.id },
                 relatedArtists = relatedArtists.distinctBy { it.browseId }
@@ -419,11 +419,10 @@ class YouTubeMusicClient(
 
         // Fallback for indie or offline-only artists without a YouTube Music channel page
         if (cleanName.isBlank()) return@withContext null
-        val fallbackSongs = searchSongs(cleanName, limit = 15).filter { t ->
-            t.artist.contains(cleanName, ignoreCase = true) ||
-                cleanName.contains(t.artist.substringBefore(",").trim(), ignoreCase = true)
-        }.ifEmpty { searchSongs(cleanName, limit = 10) }
-        val fallbackAlbums = searchAlbums(cleanName, limit = 8)
+        val fallbackSongs = searchSongs(cleanName, limit = 30).filter { t ->
+            artistCreditMatches(t.artist, cleanName)
+        }.ifEmpty { searchSongs(cleanName, limit = 15) }
+        val fallbackAlbums = searchAlbums(cleanName, limit = 10)
         val art = fallbackSongs.firstOrNull()?.artwork?.imageUri ?: fallbackArtworkUrl
 
         ArtistProfile(
@@ -433,8 +432,181 @@ class YouTubeMusicClient(
             bannerUrl = art,
             avatarUrl = art,
             topSongs = fallbackSongs,
+            hasLoadedAllSongs = false,
             albums = fallbackAlbums
         )
+    }
+
+    /**
+     * Fetches the artist's complete song catalog (following the official YouTube Music "Songs"
+     * browseEndpoint + continuation pages, then supplementing from their Albums/Singles and
+     * artist-verified Song search when needed).
+     */
+    suspend fun fetchArtistAllSongs(
+        artistName: String,
+        allSongsBrowseId: String?,
+        allSongsParams: String?,
+        existingSongs: List<Track> = emptyList(),
+        albums: List<MusicCollection> = emptyList(),
+        singles: List<MusicCollection> = emptyList(),
+        limit: Int = 200
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val cleanName = artistName.trim()
+        val combined = mutableListOf<Track>()
+        val seenVids = mutableSetOf<String>()
+
+        fun appendTracks(tracks: List<Track>) {
+            for (t in tracks) {
+                if (combined.size >= limit) break
+                val vid = t.youtubeVideoId ?: t.id
+                if (seenVids.add(vid)) {
+                    combined.add(t)
+                }
+            }
+        }
+
+        // 1. Official YouTube Music "All Songs" endpoint (e.g. VLOLAK5uy_... or MPADUC...) + continuations
+        if (!allSongsBrowseId.isNullOrBlank()) {
+            val resolvedId = if (
+                allSongsBrowseId.startsWith("PL") ||
+                allSongsBrowseId.startsWith("RD") ||
+                allSongsBrowseId.startsWith("OL")
+            ) {
+                "VL$allSongsBrowseId"
+            } else {
+                allSongsBrowseId
+            }
+
+            var pageRoot = browseWithParams(resolvedId, allSongsParams)
+            val visitedTokens = mutableSetOf<String>()
+            var pageCount = 0
+
+            while (pageRoot != null && combined.size < limit && pageCount < 5) {
+                pageCount++
+                val pageTracks = parseSearchSongsResponse(
+                    root = pageRoot,
+                    limit = limit - combined.size,
+                    fallbackCoverUri = null,
+                    defaultArtist = cleanName.ifBlank { null }
+                )
+                appendTracks(pageTracks)
+
+                val nextToken = extractNextContinuationToken(pageRoot)
+                if (nextToken.isNullOrBlank() || !visitedTokens.add(nextToken)) break
+                pageRoot = browseContinuation(nextToken)
+            }
+            Log.d(TAG, "fetchArtistAllSongs($cleanName, $resolvedId) -> ${combined.size} tracks across $pageCount pages")
+        }
+
+        // Preserve any initial topSongs that weren't in the browse endpoint (keeps rank order)
+        appendTracks(existingSongs)
+
+        // 2. Supplement from the artist's Albums & Singles if the official Songs playlist was absent or sparse
+        if (combined.size < 25 && (albums.isNotEmpty() || singles.isNotEmpty())) {
+            val discography = (albums + singles).mapNotNull { it.ytBrowseId }.distinct().take(8)
+            for (colBrowseId in discography) {
+                if (combined.size >= limit) break
+                val colTracks = fetchPlaylistTracks(colBrowseId, authCookie, limit = 30)
+                    .map { t ->
+                        if (t.artist.equals("YouTube Music", ignoreCase = true) && cleanName.isNotBlank()) {
+                            t.copy(artist = cleanName)
+                        } else t
+                    }
+                appendTracks(colTracks)
+            }
+        }
+
+        // 3. Artist-verified Song search supplement for indie artists with no official Songs playlist
+        if (combined.size < 30 && cleanName.isNotBlank()) {
+            val searched = searchSongs(cleanName, limit = 45).filter { t ->
+                artistCreditMatches(t.artist, cleanName)
+            }
+            appendTracks(searched)
+        }
+
+        combined
+    }
+
+    private fun extractShelfBrowseEndpoint(shelf: JSONObject): Pair<String, String?>? {
+        val candidates = mutableListOf<JSONObject>()
+        shelf.optJSONObject("bottomEndpoint")?.optJSONObject("browseEndpoint")?.let { candidates.add(it) }
+        shelf.optJSONObject("moreContentButton")
+            ?.optJSONObject("buttonRenderer")
+            ?.optJSONObject("navigationEndpoint")
+            ?.optJSONObject("browseEndpoint")
+            ?.let { candidates.add(it) }
+        val titleRuns = shelf.optJSONObject("title")?.optJSONArray("runs")
+        if (titleRuns != null) {
+            for (i in 0 until titleRuns.length()) {
+                titleRuns.optJSONObject(i)
+                    ?.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("browseEndpoint")
+                    ?.let { candidates.add(it) }
+            }
+        }
+        for (ep in candidates) {
+            val bId = ep.optString("browseId").trim()
+            if (bId.isNotBlank()) {
+                val params = ep.optString("params").trim().takeIf { it.isNotBlank() }
+                return bId to params
+            }
+        }
+        return null
+    }
+
+    private fun extractNextContinuationToken(root: JSONObject): String? {
+        val nextData = mutableListOf<JSONObject>()
+        collectRenderers(root, "nextContinuationData", nextData)
+        for (node in nextData) {
+            val tok = node.optString("continuation").trim()
+            if (tok.isNotBlank()) return tok
+        }
+        val cmdData = mutableListOf<JSONObject>()
+        collectRenderers(root, "continuationCommand", cmdData)
+        for (node in cmdData) {
+            val tok = node.optString("token").trim()
+            if (tok.isNotBlank()) return tok
+        }
+        return null
+    }
+
+    private fun browseContinuation(token: String): JSONObject? {
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("continuation", token)
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(authCookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) null else JSONObject(body)
+            }
+        }.getOrNull()
+    }
+
+    private fun artistCreditMatches(trackArtist: String, targetArtist: String): Boolean {
+        val targetNorm = targetArtist.trim().lowercase().replace(Regex("[^a-z0-9]+"), "")
+        if (targetNorm.isBlank()) return false
+        val credits = trackArtist
+            .split(Regex("""\s*(?:,|•|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|&|×|\bx\b)\s*""", RegexOption.IGNORE_CASE))
+            .map { it.trim().lowercase().replace(Regex("[^a-z0-9]+"), "") }
+            .filter { it.isNotBlank() }
+        if (credits.any { it == targetNorm }) return true
+        if (targetNorm.length >= 5) {
+            return credits.any { it.contains(targetNorm) || targetNorm.contains(it) && it.length >= 4 }
+        }
+        return false
     }
 
     private fun parseTwoRowArtistsFromArray(
@@ -1710,7 +1882,8 @@ class YouTubeMusicClient(
     private fun parseSearchSongsResponse(
         root: JSONObject,
         limit: Int,
-        fallbackCoverUri: String? = null
+        fallbackCoverUri: String? = null,
+        defaultArtist: String? = null
     ): List<Track> {
         val results = mutableListOf<Track>()
         val renderers = mutableListOf<JSONObject>()
@@ -1718,7 +1891,7 @@ class YouTubeMusicClient(
 
         for (item in renderers) {
             if (results.size >= limit) break
-            val track = parseMusicListItem(item, fallbackCoverUri) ?: continue
+            val track = parseMusicListItem(item, fallbackCoverUri, defaultArtist) ?: continue
             if (results.none { it.youtubeVideoId == track.youtubeVideoId }) {
                 results.add(track)
             }
@@ -1726,7 +1899,11 @@ class YouTubeMusicClient(
         return results
     }
 
-    private fun parseMusicListItem(item: JSONObject, fallbackCoverUri: String? = null): Track? {
+    private fun parseMusicListItem(
+        item: JSONObject,
+        fallbackCoverUri: String? = null,
+        defaultArtist: String? = null
+    ): Track? {
         val videoId = extractVideoId(item) ?: return null
         val flexColumns = item.optJSONArray("flexColumns") ?: return null
 
@@ -1751,11 +1928,35 @@ class YouTubeMusicClient(
             }
         }
 
-        val durationPart = parts.lastOrNull { it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?""")) }
+        // Check flexColumns[2] for Album name (used on artist Top Songs / playlists when flexColumns[1] is Artist only)
+        val col2Text = extractRunsText(
+            flexColumns.optJSONObject(2)
+                ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                ?.optJSONObject("text")
+        ).takeIf {
+            it.isNotBlank() &&
+                !it.contains("plays", ignoreCase = true) &&
+                !it.contains("views", ignoreCase = true) &&
+                !it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?"""))
+        }
+
+        // Check fixedColumns[0] for track duration (used on playlist & artist all-songs rows)
+        val fixedDurationText = item.optJSONArray("fixedColumns")
+            ?.optJSONObject(0)
+            ?.optJSONObject("musicResponsiveListItemFixedColumnRenderer")
+            ?.optJSONObject("text")
+            ?.let { extractRunsText(it) }
+            ?.takeIf { it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?""")) }
+
+        val durationPart = parts.lastOrNull { it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?""")) } ?: fixedDurationText
         val durationSec = parseDurationToSeconds(durationPart) ?: 210
-        val cleanParts = parts.filterNot { it == durationPart || it.contains("plays", ignoreCase = true) }
-        val artist = cleanParts.firstOrNull() ?: "YouTube Music"
-        val album = cleanParts.getOrNull(1) ?: "YouTube Music"
+        val cleanParts = parts.filterNot {
+            it == durationPart ||
+                it.contains("plays", ignoreCase = true) ||
+                it.contains("views", ignoreCase = true)
+        }
+        val artist = cleanParts.firstOrNull() ?: defaultArtist ?: "YouTube Music"
+        val album = cleanParts.getOrNull(1) ?: col2Text ?: "YouTube Music"
 
         val thumbUrl = extractBestThumbnail(item)
             ?: fallbackCoverUri

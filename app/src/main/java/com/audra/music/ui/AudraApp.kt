@@ -67,8 +67,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.NavBarStyle
 import com.audra.music.data.model.Track
+import com.audra.music.ui.components.AppUpdateDialog
 import com.audra.music.ui.components.ConnectionStatusBanner
 import com.audra.music.ui.components.FloatingMiniPlayer
+import com.audra.music.ui.components.MinimizedUpdatePill
 import com.audra.music.ui.screens.AboutScreen
 import com.audra.music.ui.screens.AccountIntegrationsScreen
 import com.audra.music.ui.screens.AppearanceScreen
@@ -396,8 +398,10 @@ fun AudraApp(
                 showAbout -> {
                     AboutScreen(
                         bottomContentPadding = bottomListInset,
+                        appUpdate = uiState.appUpdate,
                         onBack = { showAbout = false },
                         onOpenPatchNotes = { showPatchNotes = true },
+                        onCheckForUpdates = { viewModel.checkForAppUpdate(userInitiated = true) },
                         onShowMessage = viewModel::showToast
                     )
                 }
@@ -770,6 +774,13 @@ fun AudraApp(
                 modifier = Modifier.align(Alignment.TopCenter)
             )
 
+            // Minimized In-App Update Progress Pill (lets users keep using Audra while downloading)
+            MinimizedUpdatePill(
+                state = uiState.appUpdate,
+                onExpandOrInstall = viewModel::expandOrInstallAppUpdate,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+
             // Toast / Snackbar Feedback
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -972,6 +983,16 @@ fun AudraApp(
                 }
             )
         }
+
+        // In-App Update Popup (auto-pops when newer GitHub Release exists, supports Minimize)
+        AppUpdateDialog(
+            state = uiState.appUpdate,
+            onStartDownload = viewModel::startAppUpdateDownload,
+            onMinimize = viewModel::minimizeAppUpdate,
+            onCancelDownload = viewModel::cancelAppUpdateDownload,
+            onInstallNow = viewModel::installDownloadedUpdate,
+            onDismissLater = viewModel::dismissAppUpdateLater
+        )
     }
 }
 

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -79,6 +80,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.audra.music.BuildConfig
 import com.audra.music.R
 import com.audra.music.data.AudraAppInfo
+import com.audra.music.data.update.AppUpdateState
+import com.audra.music.data.update.AppUpdateStatus
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,8 +99,10 @@ private val GcashBlue = Color(0xFF007DFE)
 @Composable
 fun AboutScreen(
     bottomContentPadding: Dp,
+    appUpdate: AppUpdateState = AppUpdateState(),
     onBack: () -> Unit,
     onOpenPatchNotes: () -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -289,7 +295,35 @@ fun AboutScreen(
 
         // Links & Support Card
         item {
+            val updateSubtitle = when (appUpdate.status) {
+                AppUpdateStatus.CHECKING -> "Checking for updates…"
+                AppUpdateStatus.AVAILABLE -> "v${appUpdate.info?.latestVersion.orEmpty()} available • Tap to update"
+                AppUpdateStatus.DOWNLOADING -> {
+                    val pct = (appUpdate.progress * 100f).roundToInt().coerceIn(0, 100)
+                    "Downloading v${appUpdate.info?.latestVersion.orEmpty()} ($pct%) • Tap to view"
+                }
+                AppUpdateStatus.VERIFYING -> "Verifying update…"
+                AppUpdateStatus.READY_TO_INSTALL -> "v${appUpdate.info?.latestVersion.orEmpty()} ready • Tap to install"
+                AppUpdateStatus.ERROR -> "Update failed • Tap to retry"
+                AppUpdateStatus.IDLE -> "Current: v${BuildConfig.VERSION_NAME} • Tap to check"
+            }
+            val updateIconTint = when (appUpdate.status) {
+                AppUpdateStatus.READY_TO_INSTALL -> Color(0xFF34C759)
+                AppUpdateStatus.AVAILABLE, AppUpdateStatus.DOWNLOADING -> Color.White
+                else -> Color.White.copy(alpha = 0.85f)
+            }
+
             AboutCardSection(sectionLabel = "LINKS & SUPPORT") {
+                AboutActionRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    iconTint = updateIconTint,
+                    title = "Check for Updates",
+                    subtitle = updateSubtitle,
+                    onClick = onCheckForUpdates
+                )
+
+                AboutDividerLine()
+
                 AboutActionRow(
                     icon = Icons.Rounded.NewReleases,
                     iconTint = Color(0xFFF3D27A),
