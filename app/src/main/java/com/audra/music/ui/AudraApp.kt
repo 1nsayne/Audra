@@ -253,6 +253,20 @@ fun AudraApp(
         val baseBg = themeSurface.baseColor
         // Space reserved at bottom of scrolling lists for Floating MiniPlayer + Glass Bottom Bar
         val bottomListInset = if (uiState.hasActiveTrack) 186.dp else 112.dp
+        val openSingleArtist: (String, String?, String?) -> Unit = { name, browseId, artUrl ->
+            activeCollection = null
+            showSearch = false
+            showHistory = false
+            showSettings = false
+            viewModel.openArtist(artistName = name, browseId = browseId, fallbackArtworkUrl = artUrl)
+        }
+        val openArtistCredits: (String, String?) -> Unit = { rawArtist, artUrl ->
+            val credits = splitArtistCredits(rawArtist)
+            when {
+                credits.size == 1 -> openSingleArtist(credits.first(), null, artUrl)
+                credits.size > 1 -> artistPickerState = credits to artUrl
+            }
+        }
 
         Box(
             modifier = Modifier
@@ -270,20 +284,6 @@ fun AudraApp(
             val openCollectionAction: (MusicCollection) -> Unit = { col ->
                 activeCollection = col
                 viewModel.loadCollectionTracksIfNeeded(col)
-            }
-            val openSingleArtist: (String, String?, String?) -> Unit = { name, browseId, artUrl ->
-                activeCollection = null
-                showSearch = false
-                showHistory = false
-                showSettings = false
-                viewModel.openArtist(artistName = name, browseId = browseId, fallbackArtworkUrl = artUrl)
-            }
-            val openArtistCredits: (String, String?) -> Unit = { rawArtist, artUrl ->
-                val credits = splitArtistCredits(rawArtist)
-                when {
-                    credits.size == 1 -> openSingleArtist(credits.first(), null, artUrl)
-                    credits.size > 1 -> artistPickerState = credits to artUrl
-                }
             }
 
             // Primary Screen Content (centered with max-width on foldables & tablets)
