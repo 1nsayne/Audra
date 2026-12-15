@@ -37,9 +37,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -147,65 +153,107 @@ fun AppUpdateDialog(
                 }
             }
 
-            // Friendly What's New Summary Card
-            Column(
+            // Simple, User-Friendly & Smoothly Scrollable What's New Card
+            val whatsNewScrollState = rememberScrollState()
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 220.dp)
+                    .heightIn(min = 110.dp, max = 300.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(UpdateCardBg)
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .drawWithContent {
+                        drawContent()
+                        // Subtle native right-edge scrollbar thumb when content overflows
+                        val maxScroll = whatsNewScrollState.maxValue
+                        if (maxScroll > 0) {
+                            val totalContentHeight = size.height + maxScroll
+                            val thumbHeight = ((size.height / totalContentHeight) * size.height)
+                                .coerceIn(28.dp.toPx(), size.height * 0.65f)
+                            val scrollFraction = (whatsNewScrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+                            val paddingV = 10.dp.toPx()
+                            val availableTrack = (size.height - paddingV * 2f - thumbHeight).coerceAtLeast(0f)
+                            val thumbTop = paddingV + availableTrack * scrollFraction
+                            val thumbWidth = 2.5.dp.toPx()
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.24f),
+                                topLeft = Offset(size.width - thumbWidth - 5.dp.toPx(), thumbTop),
+                                size = Size(thumbWidth, thumbHeight),
+                                cornerRadius = CornerRadius(thumbWidth, thumbWidth)
+                            )
+                        }
+                    }
             ) {
-                Text(
-                    text = "What's new",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.3.sp
-                    ),
-                    color = UpdateMutedText
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(whatsNewScrollState)
+                        .padding(start = 15.dp, end = 17.dp, top = 14.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "What's new",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        ),
+                        color = UpdateMutedText
+                    )
 
-                Text(
-                    text = info.summaryHeadline,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 19.sp
-                    ),
-                    color = Color.White
-                )
+                    Text(
+                        text = info.summaryHeadline,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Normal,
+                            lineHeight = 20.sp
+                        ),
+                        color = Color(0xFFE4E4E9)
+                    )
 
-                if (info.whatsNewItems.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    info.whatsNewItems.forEach { bullet ->
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 7.dp)
-                                    .size(4.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.55f))
-                            )
-                            Text(
-                                text = bullet,
-                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                                color = Color(0xFFD0D0D6),
-                                modifier = Modifier.weight(1f)
-                            )
+                    if (info.whatsNewItems.isNotEmpty()) {
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.07f),
+                            thickness = 0.6.dp
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                            info.whatsNewItems.forEach { entry ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = entry.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 18.sp
+                                        ),
+                                        color = Color.White
+                                    )
+                                    if (entry.detail.isNotBlank()) {
+                                        Text(
+                                            text = entry.detail,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                lineHeight = 18.sp,
+                                                fontSize = 12.5.sp
+                                            ),
+                                            color = Color(0xFFA8A8B2)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                if (info.extraChangesCount > 0) {
-                    Text(
-                        text = "+ ${info.extraChangesCount} more improvements & bugfixes",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = UpdateMutedText,
-                        modifier = Modifier.padding(top = 2.dp)
+                // Soft bottom fade hint when more items are below the fold
+                if (whatsNewScrollState.canScrollForward) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, UpdateCardBg)
+                                )
+                            )
                     )
                 }
             }

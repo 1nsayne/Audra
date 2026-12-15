@@ -326,9 +326,9 @@ fun AboutScreen(
 
                 AboutActionRow(
                     icon = Icons.Rounded.NewReleases,
-                    iconTint = Color(0xFFF3D27A),
-                    title = "Patch Notes",
-                    subtitle = "What's new, UI fixes, buffs & bugfixes",
+                    iconTint = Color.White.copy(alpha = 0.85f),
+                    title = "What's New",
+                    subtitle = "See what changed in v${BuildConfig.VERSION_NAME}",
                     onClick = onOpenPatchNotes
                 )
 

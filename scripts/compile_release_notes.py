@@ -63,11 +63,11 @@ CURATED_SCREENSHOTS: List[Tuple[str, str]] = [
 ]
 
 CATEGORY_ORDER: List[Tuple[str, str]] = [
-    ("NEW", "New Features"),
-    ("BUFFED", "Performance & Improvements"),
-    ("UI_UX", "UI / UX Fixes"),
-    ("BUGFIX", "Bugfixes"),
-    ("SECURITY", "Security"),
+    ("NEW", "New"),
+    ("BUFFED", "Improvements"),
+    ("UI_UX", "Design & UI"),
+    ("BUGFIX", "Fixes"),
+    ("SECURITY", "Privacy & Security"),
 ]
 
 
@@ -479,32 +479,21 @@ def compile_markdown(
 
     # Sort newest first.
     included.sort(key=lambda p: p.version, reverse=True)
-    multi_patch = len(included) > 1
     lead_patch = included[0] if included else None
 
     out: List[str] = []
 
-    # 1. Header
-    if lead_patch and lead_patch.codename:
-        out.append(f"## Audra {current_ver.tag} — *{lead_patch.codename}*")
-    else:
-        out.append(f"## Audra {current_ver.tag}")
+    # 1. Header — combine all intermediate patches cleanly into this live version
+    out.append(f"## Audra {current_ver.tag}")
     out.append("")
 
     if prev_tag and included:
-        oldest_ver = included[-1].version.clean
-        newest_ver = included[0].version.clean
-        if multi_patch:
-            scope_detail = (
-                f"All changes from **`{prev_tag}`** to **`{current_ver.tag}`** "
-                f"({len(included)} patches compiled: `{oldest_ver}` → `{newest_ver}`)."
-            )
-        else:
-            scope_detail = f"All changes since **`{prev_tag}`** (Patch `{newest_ver}`)."
-        out.append(f"> **Release Scope:** {scope_detail}")
+        out.append(
+            f"> **Release Scope:** Everything new in **`{current_ver.tag}`** since **`{prev_tag}`**."
+        )
         out.append("")
     elif included:
-        out.append(f"> **Release Scope:** Audra **`{current_ver.tag}`** initial release notes.")
+        out.append(f"> **Release Scope:** Audra **`{current_ver.tag}`** release notes.")
         out.append("")
 
     # 2. What's New — Visual Snapshots
@@ -513,73 +502,47 @@ def compile_markdown(
     if gallery_md:
         out.append(gallery_md)
 
-    # 3. Patch Highlights
+    # 3. Clean Highlights (lead highlight without exposing internal dev build numbers)
     highlights_entries = [p for p in included if p.highlights]
     if highlights_entries:
-        out.append("### Patch Highlights")
+        out.append("### Highlights")
         out.append("")
-        if len(highlights_entries) == 1:
-            out.append(f"> {highlights_entries[0].highlights}")
-        else:
-            for p in highlights_entries:
-                title_suffix = f" (*{p.codename}*)" if p.codename else ""
-                out.append(f"- **`{p.version.tag}`**{title_suffix}: {p.highlights}")
+        out.append(f"> {highlights_entries[0].highlights}")
         out.append("")
 
-    # 4. Included Patches Summary Table (when multiple patches are compiled together)
-    if multi_patch:
-        out.append("### Included Patches")
-        out.append("")
-        out.append("| Patch | Codename | Date | Changes |")
-        out.append("| --- | --- | --- | ---: |")
-        for p in included:
-            codename = p.codename or "—"
-            date_str = p.date or "—"
-            out.append(f"| **`{p.version.clean}`** | {codename} | {date_str} | {p.total_changes} |")
-        out.append("")
-
-    # 5. Compiled Categorized Changes
+    # 4. Combined Categorized Changes (all intermediate patches unified cleanly into the live version)
     if included:
-        section_header = (
-            f"### All Changes (`{prev_tag}` → `{current_ver.tag}`)"
-            if prev_tag
-            else f"### Changes in `{current_ver.tag}`"
-        )
-        out.append(section_header)
+        out.append("### What's New")
         out.append("")
 
         for cat_key, cat_title in CATEGORY_ORDER:
-            merged_items: List[Tuple[str, str]] = []
+            merged_items: List[str] = []
             seen_texts: set[str] = set()
             for p in included:
                 for item in p.categories.get(cat_key, []):
                     norm_key = item.strip().lower()
                     if norm_key not in seen_texts:
                         seen_texts.add(norm_key)
-                        merged_items.append((p.version.tag, item))
+                        merged_items.append(item)
             if not merged_items:
                 continue
             out.append(f"#### {cat_title}")
-            for ver_tag, item in merged_items:
-                if multi_patch:
-                    out.append(f"- `{ver_tag}` {item}")
-                else:
-                    out.append(f"- {item}")
+            for item in merged_items:
+                out.append(f"- {item}")
             out.append("")
 
         # Preserve any non-standard ### headings from PATCH_NOTES.md.
-        extra_buckets: Dict[str, List[Tuple[str, str]]] = {}
+        extra_buckets: Dict[str, List[str]] = {}
         for p in included:
             for heading, items in p.other_sections.items():
                 for item in items:
-                    extra_buckets.setdefault(heading, []).append((p.version.tag, item))
+                    bucket = extra_buckets.setdefault(heading, [])
+                    if item not in bucket:
+                        bucket.append(item)
         for heading, items in extra_buckets.items():
             out.append(f"#### {heading}")
-            for ver_tag, item in items:
-                if multi_patch:
-                    out.append(f"- `{ver_tag}` {item}")
-                else:
-                    out.append(f"- {item}")
+            for item in items:
+                out.append(f"- {item}")
             out.append("")
     else:
         # Graceful fallback if no PATCH_NOTES.md section exists for this version range yet.

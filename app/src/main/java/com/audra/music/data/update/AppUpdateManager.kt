@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -34,6 +35,12 @@ enum class AppUpdateStatus {
 }
 
 @Immutable
+data class WhatsNewItem(
+    val title: String,
+    val detail: String = ""
+)
+
+@Immutable
 data class AppUpdateInfo(
     val latestVersion: String,
     val tagName: String,
@@ -44,8 +51,8 @@ data class AppUpdateInfo(
     val sha256Url: String?,
     val releaseHtmlUrl: String,
     val summaryHeadline: String,
-    val whatsNewItems: List<String>,
-    val extraChangesCount: Int = 0
+    val whatsNewItems: List<WhatsNewItem>,
+    val combinedReleaseCount: Int = 1
 )
 
 @Immutable
@@ -78,6 +85,7 @@ class AppUpdateManager(
 ) {
     companion object {
         private const val TAG = "AudraUpdater"
+        private const val RELEASES_LIST_API = "https://api.github.com/repos/1nsayne/Audra/releases?per_page=25"
         private const val LATEST_RELEASE_API = "https://api.github.com/repos/1nsayne/Audra/releases/latest"
         private const val USER_AGENT = "Audra-Android/${BuildConfig.VERSION_NAME}"
 
@@ -90,11 +98,15 @@ class AppUpdateManager(
         )
 
         fun isNewerVersion(remoteRaw: String, currentRaw: String = BuildConfig.VERSION_NAME): Boolean {
-            val remote = parseSemVer(remoteRaw) ?: return false
-            val current = parseSemVer(currentRaw) ?: return false
-            if (remote.first != current.first) return remote.first > current.first
-            if (remote.second != current.second) return remote.second > current.second
-            return remote.third > current.third
+            return compareSemVer(remoteRaw, currentRaw) > 0
+        }
+
+        private fun compareSemVer(aRaw: String, bRaw: String): Int {
+            val a = parseSemVer(aRaw) ?: return 0
+            val b = parseSemVer(bRaw) ?: return 0
+            if (a.first != b.first) return a.first.compareTo(b.first)
+            if (a.second != b.second) return a.second.compareTo(b.second)
+            return a.third.compareTo(b.third)
         }
 
         private fun parseSemVer(raw: String): Triple<Int, Int, Int>? {
@@ -118,18 +130,95 @@ class AppUpdateManager(
         File(context.cacheDir, "updates").apply { mkdirs() }
     }
 
+    private data class ParsedReleaseCandidate(
+        val cleanVersion: String,
+        val tagName: String,
+        val rawName: String,
+        val rawBody: String,
+        val htmlUrl: String,
+        val apkUrl: String?,
+        val apkName: String?,
+        val apkSize: Long,
+        val sha256Url: String?
+    )
+
     /**
-     * Checks GitHub Releases for a strictly newer Audra release with an APK asset.
-     * Returns null when already up to date or if offline.
+     * Checks GitHub Releases for any newer live releases strictly above [BuildConfig.VERSION_NAME].
+     * When multiple live versions exist between the user's version and the latest (e.g. 1.1.0 → 1.2.1),
+     * combines all intermediate release notes into one unified, user-friendly What's New summary
+     * while targeting the latest APK for download.
      */
     suspend fun checkForUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
         runCatching {
-            val req = Request.Builder()
-                .url(LATEST_RELEASE_API)
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", USER_AGENT)
-                .build()
+            val candidates = fetchNewerReleasesList().ifEmpty {
+                listOfNotNull(fetchSingleLatestRelease())
+            }
+            if (candidates.isEmpty()) return@runCatching null
 
+            // Sort newest -> oldest and pick the newest live release that includes a valid APK asset
+            val sortedNewestFirst = candidates.sortedWith { a, b ->
+                compareSemVer(b.cleanVersion, a.cleanVersion)
+            }
+            val targetIndex = sortedNewestFirst.indexOfFirst { !it.apkUrl.isNullOrBlank() }
+            if (targetIndex < 0) return@runCatching null
+
+            val target = sortedNewestFirst[targetIndex]
+            val releasesToCombine = sortedNewestFirst.subList(targetIndex, sortedNewestFirst.size)
+            val summary = summarizeCombinedReleasesForUsers(
+                releaseBodiesNewestFirst = releasesToCombine.map { it.rawBody },
+                fallbackTitle = target.rawName
+            )
+
+            AppUpdateInfo(
+                latestVersion = target.cleanVersion,
+                tagName = target.tagName,
+                releaseTitle = summary.title,
+                apkDownloadUrl = target.apkUrl!!,
+                apkFileName = target.apkName ?: "Audra-${target.tagName}.apk",
+                apkSizeBytes = target.apkSize,
+                sha256Url = target.sha256Url,
+                releaseHtmlUrl = target.htmlUrl,
+                summaryHeadline = summary.headline,
+                whatsNewItems = summary.items,
+                combinedReleaseCount = releasesToCombine.size
+            )
+        }.getOrElse { e ->
+            Log.w(TAG, "checkForUpdate failed", e)
+            null
+        }
+    }
+
+    private fun fetchNewerReleasesList(): List<ParsedReleaseCandidate> {
+        val req = Request.Builder()
+            .url(RELEASES_LIST_API)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+            .build()
+
+        return runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val bodyStr = resp.body?.string().orEmpty()
+                if (bodyStr.isBlank()) return@use emptyList()
+                val arr = JSONArray(bodyStr)
+                val out = mutableListOf<ParsedReleaseCandidate>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    parseReleaseCandidateIfNewer(obj)?.let { out.add(it) }
+                }
+                out
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun fetchSingleLatestRelease(): ParsedReleaseCandidate? {
+        val req = Request.Builder()
+            .url(LATEST_RELEASE_API)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+            .build()
+
+        return runCatching {
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     Log.w(TAG, "GitHub release check HTTP ${resp.code}")
@@ -137,67 +226,63 @@ class AppUpdateManager(
                 }
                 val bodyStr = resp.body?.string().orEmpty()
                 if (bodyStr.isBlank()) return@use null
-                val json = JSONObject(bodyStr)
-                if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
-                    return@use null
-                }
+                parseReleaseCandidateIfNewer(JSONObject(bodyStr))
+            }
+        }.getOrNull()
+    }
 
-                val tagName = json.optString("tag_name").trim()
-                val cleanVersion = tagName.removePrefix("v").removePrefix("V")
-                if (cleanVersion.isBlank() || !isNewerVersion(cleanVersion, BuildConfig.VERSION_NAME)) {
-                    return@use null
-                }
+    private fun parseReleaseCandidateIfNewer(json: JSONObject): ParsedReleaseCandidate? {
+        if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
+            return null
+        }
+        val tagName = json.optString("tag_name").trim()
+        val cleanVersion = tagName.removePrefix("v").removePrefix("V")
+        if (cleanVersion.isBlank() || !isNewerVersion(cleanVersion, BuildConfig.VERSION_NAME)) {
+            return null
+        }
 
-                val assets = json.optJSONArray("assets") ?: return@use null
-                var apkUrl: String? = null
-                var apkName: String? = null
-                var apkSize = 0L
-                var sha256Url: String? = null
+        val assets = json.optJSONArray("assets")
+        var apkUrl: String? = null
+        var apkName: String? = null
+        var apkSize = 0L
+        var sha256Url: String? = null
 
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name").trim()
-                    val dlUrl = asset.optString("browser_download_url").trim()
-                    if (!isTrustedReleaseUrl(dlUrl)) continue
-                    when {
-                        name.endsWith(".apk", ignoreCase = true) -> {
-                            apkUrl = dlUrl
-                            apkName = name
-                            apkSize = asset.optLong("size", 0L)
-                        }
-                        name.endsWith(".sha256", ignoreCase = true) -> {
-                            sha256Url = dlUrl
-                        }
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name").trim()
+                val dlUrl = asset.optString("browser_download_url").trim()
+                if (!isTrustedReleaseUrl(dlUrl)) continue
+                when {
+                    name.endsWith(".apk", ignoreCase = true) -> {
+                        apkUrl = dlUrl
+                        apkName = name
+                        apkSize = asset.optLong("size", 0L)
+                    }
+                    name.endsWith(".sha256", ignoreCase = true) -> {
+                        sha256Url = dlUrl
                     }
                 }
-
-                val safeApkUrl = apkUrl ?: return@use null
-                val safeApkName = apkName ?: "Audra-$tagName.apk"
-                val rawName = json.optString("name").ifBlank { "Audra $tagName" }
-                val rawBody = json.optString("body").orEmpty()
-                val htmlUrl = json.optString("html_url").ifBlank {
-                    "https://github.com/1nsayne/Audra/releases/tag/$tagName"
-                }
-
-                val summary = summarizeReleaseNotesForUsers(rawBody, rawName)
-                AppUpdateInfo(
-                    latestVersion = cleanVersion,
-                    tagName = tagName,
-                    releaseTitle = summary.title,
-                    apkDownloadUrl = safeApkUrl,
-                    apkFileName = safeApkName,
-                    apkSizeBytes = apkSize,
-                    sha256Url = sha256Url,
-                    releaseHtmlUrl = htmlUrl,
-                    summaryHeadline = summary.headline,
-                    whatsNewItems = summary.bullets,
-                    extraChangesCount = summary.extraCount
-                )
             }
-        }.getOrElse { e ->
-            Log.w(TAG, "checkForUpdate failed", e)
-            null
         }
+
+        val rawName = json.optString("name").ifBlank { "Audra $tagName" }
+        val rawBody = json.optString("body").orEmpty()
+        val htmlUrl = json.optString("html_url").ifBlank {
+            "https://github.com/1nsayne/Audra/releases/tag/$tagName"
+        }
+
+        return ParsedReleaseCandidate(
+            cleanVersion = cleanVersion,
+            tagName = tagName,
+            rawName = rawName,
+            rawBody = rawBody,
+            htmlUrl = htmlUrl,
+            apkUrl = apkUrl,
+            apkName = apkName,
+            apkSize = apkSize,
+            sha256Url = sha256Url
+        )
     }
 
     /**
@@ -392,96 +477,114 @@ class AppUpdateManager(
     private data class FriendlySummary(
         val title: String,
         val headline: String,
-        val bullets: List<String>,
-        val extraCount: Int
+        val items: List<WhatsNewItem>
     )
 
     /**
-     * Turns raw GitHub Release Markdown (compiled from PATCH_NOTES.md) into a short,
-     * warm, human-friendly "What's New" summary with zero markdown symbols or dev jargon.
+     * Combines raw GitHub Release notes across one or more releases (e.g. 1.1.0 → 1.2.1) into a
+     * single unified, user-friendly, deduplicated "What's New" list with zero dev jargon.
      */
-    private fun summarizeReleaseNotesForUsers(rawBody: String, fallbackTitle: String): FriendlySummary {
-        // Drop everything from "### Download & Install" or horizontal rule before install section
-        val withoutInstall = rawBody
-            .substringBefore("### Download & Install")
-            .substringBefore("### Install")
-            // Strip HTML tables (What's New screenshot grids) and markdown images
-            .replace(Regex("(?s)<table.*?</table>"), "")
-            .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
-
+    private fun summarizeCombinedReleasesForUsers(
+        releaseBodiesNewestFirst: List<String>,
+        fallbackTitle: String
+    ): FriendlySummary {
         var cleanTitle = fallbackTitle.trim()
         val highlights = mutableListOf<String>()
-        val bulletItems = mutableListOf<String>()
-        var inHighlightsSection = false
-        var inIncludedPatchesTable = false
+        val collectedItems = mutableListOf<WhatsNewItem>()
+        val seenKeys = mutableSetOf<String>()
 
-        for (rawLine in withoutInstall.lines()) {
-            val line = rawLine.trim()
-            if (line.isBlank() || line == "---") continue
+        for ((releaseIdx, rawBody) in releaseBodiesNewestFirst.withIndex()) {
+            val withoutInstall = rawBody
+                .substringBefore("### Download & Install")
+                .substringBefore("### Install")
+                .replace(Regex("(?s)<table.*?</table>"), "")
+                .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
 
-            // Extract codename from top "## Audra vX.Y.Z — *Codename*" heading if present
-            if (line.startsWith("## ") && line.contains("—")) {
-                val codename = line.substringAfter("—").replace("*", "").trim()
-                if (codename.isNotBlank()) cleanTitle = codename
-                continue
-            }
+            var inHighlightsSection = false
+            var inIncludedPatchesTable = false
 
-            if (line.startsWith("### ")) {
-                val heading = line.removePrefix("### ").lowercase()
-                inHighlightsSection = heading.contains("highlight")
-                inIncludedPatchesTable = heading.contains("included patches")
-                continue
-            }
-            if (line.startsWith("#### ")) {
-                inHighlightsSection = false
-                inIncludedPatchesTable = false
-                continue
-            }
-            if (inIncludedPatchesTable || line.startsWith("|")) continue
+            for (rawLine in withoutInstall.lines()) {
+                val line = rawLine.trim()
+                if (line.isBlank() || line == "---") continue
 
-            // Skip Release Scope banner line
-            if (line.startsWith(">") && line.contains("Release Scope", ignoreCase = true)) continue
+                if (releaseIdx == 0 && line.startsWith("## ") && line.contains("—")) {
+                    val codename = line.substringAfter("—").replace("*", "").trim()
+                    if (codename.isNotBlank()) cleanTitle = codename
+                    continue
+                }
 
-            if (inHighlightsSection && (line.startsWith(">") || line.startsWith("- ") || line.startsWith("* "))) {
-                val cleaned = humanizeLine(line.removePrefix(">").removePrefix("- ").removePrefix("* "))
-                if (cleaned.isNotBlank()) highlights.add(cleaned)
-                continue
-            }
+                if (line.startsWith("### ")) {
+                    val heading = line.removePrefix("### ").lowercase()
+                    inHighlightsSection = heading.contains("highlight")
+                    inIncludedPatchesTable = heading.contains("included patches")
+                    continue
+                }
+                if (line.startsWith("#### ")) {
+                    inHighlightsSection = false
+                    inIncludedPatchesTable = false
+                    continue
+                }
+                if (inIncludedPatchesTable || line.startsWith("|")) continue
+                if (line.startsWith(">") && line.contains("Release Scope", ignoreCase = true)) continue
 
-            if (line.startsWith("- ") || line.startsWith("* ")) {
-                val cleaned = humanizeBullet(line.removePrefix("- ").removePrefix("* "))
-                if (cleaned.isNotBlank()) bulletItems.add(cleaned)
+                if (inHighlightsSection && (line.startsWith(">") || line.startsWith("- ") || line.startsWith("* "))) {
+                    val cleaned = humanizeLine(line.removePrefix(">").removePrefix("- ").removePrefix("* "))
+                    if (cleaned.isNotBlank()) highlights.add(cleaned)
+                    continue
+                }
+
+                if (line.startsWith("- ") || line.startsWith("* ")) {
+                    val parsed = humanizeBulletToEntry(line.removePrefix("- ").removePrefix("* "))
+                    if (parsed != null) {
+                        val dedupKey = parsed.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                        if (dedupKey.isNotBlank() && seenKeys.add(dedupKey)) {
+                            collectedItems.add(parsed)
+                        }
+                    }
+                }
             }
         }
 
         val headline = highlights.firstOrNull()
-            ?.let { truncateSentence(it, maxChars = 155) }
-            ?: "New features, smoother playback, and polish are ready for Audra."
-
-        val maxDisplayed = 5
-        val displayedBullets = bulletItems.distinct().take(maxDisplayed)
-        val extraCount = (bulletItems.distinct().size - displayedBullets.size).coerceAtLeast(0)
+            ?.let { truncateSentence(it, maxChars = 165) }
+            ?: "New features, smoother playback, and improvements are ready for Audra."
 
         return FriendlySummary(
             title = cleanTitle,
             headline = headline,
-            bullets = displayedBullets,
-            extraCount = extraCount
+            items = collectedItems.take(40)
         )
     }
 
-    private fun humanizeBullet(raw: String): String {
+    private fun humanizeBulletToEntry(raw: String): WhatsNewItem? {
         val text = humanizeLine(raw)
-        if (text.isBlank()) return ""
-        // Keep bold title + concise first sentence so each bullet reads cleanly in 1-2 lines
+        if (text.isBlank()) return null
+
         val colonIdx = text.indexOf(':')
-        if (colonIdx in 4..52) {
+        if (colonIdx in 3..58) {
             val head = text.substring(0, colonIdx).trim()
             val tail = text.substring(colonIdx + 1).trim()
-            val shortTail = truncateSentence(tail, maxChars = 88)
-            return if (shortTail.isNotBlank()) "$head — $shortTail" else head
+            if (head.isNotBlank()) {
+                return WhatsNewItem(
+                    title = head,
+                    detail = truncateSentence(tail, maxChars = 140)
+                )
+            }
         }
-        return truncateSentence(text, maxChars = 110)
+
+        val dashIdx = text.indexOf(" — ")
+        if (dashIdx in 3..58) {
+            val head = text.substring(0, dashIdx).trim()
+            val tail = text.substring(dashIdx + 3).trim()
+            if (head.isNotBlank()) {
+                return WhatsNewItem(
+                    title = head,
+                    detail = truncateSentence(tail, maxChars = 140)
+                )
+            }
+        }
+
+        return WhatsNewItem(title = truncateSentence(text, maxChars = 140), detail = "")
     }
 
     private fun humanizeLine(raw: String): String {
