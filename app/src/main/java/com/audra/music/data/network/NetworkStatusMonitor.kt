@@ -23,7 +23,9 @@ enum class NetworkConnectionState {
 
 data class NetworkStatus(
     val state: NetworkConnectionState = NetworkConnectionState.CONNECTED,
-    val showBanner: Boolean = false
+    val showBanner: Boolean = false,
+    val isOnWifi: Boolean = true,
+    val isOnCellular: Boolean = false
 )
 
 /**
@@ -39,6 +41,8 @@ class NetworkStatusMonitor(context: Context) {
 
     private var hasSystemNetwork: Boolean = true
     private var isValidated: Boolean = true
+    private var isOnWifi: Boolean = true
+    private var isOnCellular: Boolean = false
     private var downstreamKbps: Int = Int.MAX_VALUE
     private var unvalidatedTimedOut: Boolean = false
     private var isLatencySlow: Boolean = false
@@ -147,6 +151,8 @@ class NetworkStatusMonitor(context: Context) {
         if (caps == null) {
             hasSystemNetwork = false
             isValidated = false
+            isOnWifi = false
+            isOnCellular = false
             unvalidatedTimedOut = false
             downstreamKbps = 0
             unvalidatedSlowJob?.cancel()
@@ -159,6 +165,9 @@ class NetworkStatusMonitor(context: Context) {
     private fun applyCapabilities(caps: NetworkCapabilities, isInitialCheck: Boolean = false) {
         hasSystemNetwork = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        isOnWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        isOnCellular = !isOnWifi && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
         downstreamKbps = caps.linkDownstreamBandwidthKbps
 
         if (hasSystemNetwork && !isValidated) {
@@ -203,7 +212,9 @@ class NetworkStatusMonitor(context: Context) {
                 }
                 _status.value = NetworkStatus(
                     state = NetworkConnectionState.OFFLINE,
-                    showBanner = dismissedForState != NetworkConnectionState.OFFLINE
+                    showBanner = dismissedForState != NetworkConnectionState.OFFLINE,
+                    isOnWifi = false,
+                    isOnCellular = false
                 )
             }
 
@@ -215,7 +226,9 @@ class NetworkStatusMonitor(context: Context) {
                 }
                 _status.value = NetworkStatus(
                     state = NetworkConnectionState.SLOW,
-                    showBanner = dismissedForState != NetworkConnectionState.SLOW
+                    showBanner = dismissedForState != NetworkConnectionState.SLOW,
+                    isOnWifi = isOnWifi,
+                    isOnCellular = isOnCellular
                 )
             }
 
@@ -225,7 +238,9 @@ class NetworkStatusMonitor(context: Context) {
                     dismissedForState = null
                     _status.value = NetworkStatus(
                         state = NetworkConnectionState.CONNECTED,
-                        showBanner = true
+                        showBanner = true,
+                        isOnWifi = isOnWifi,
+                        isOnCellular = isOnCellular
                     )
                     connectedAutoHideJob?.cancel()
                     connectedAutoHideJob = scope.launch {
@@ -233,14 +248,18 @@ class NetworkStatusMonitor(context: Context) {
                         if (currentState == NetworkConnectionState.CONNECTED) {
                             _status.value = NetworkStatus(
                                 state = NetworkConnectionState.CONNECTED,
-                                showBanner = false
+                                showBanner = false,
+                                isOnWifi = isOnWifi,
+                                isOnCellular = isOnCellular
                             )
                         }
                     }
-                } else if (isInitialCheck) {
+                } else {
                     _status.value = NetworkStatus(
                         state = NetworkConnectionState.CONNECTED,
-                        showBanner = false
+                        showBanner = if (isInitialCheck) false else _status.value.showBanner,
+                        isOnWifi = isOnWifi,
+                        isOnCellular = isOnCellular
                     )
                 }
             }

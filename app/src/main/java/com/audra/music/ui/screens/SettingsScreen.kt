@@ -1,5 +1,6 @@
 package com.audra.music.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
@@ -72,6 +75,7 @@ import com.audra.music.BuildConfig
 import com.audra.music.R
 import com.audra.music.data.AudraAppInfo
 import com.audra.music.data.model.SettingsState
+import com.audra.music.data.model.StreamQualityPreset
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.LocalAudraPalette
 
@@ -116,14 +120,43 @@ fun SettingsScreen(
     val settings = uiState.settings
     val engine = uiState.audioEngine
     var searchQuery by remember { mutableStateOf("") }
+    var activeQualityTarget by remember { mutableStateOf<String?>(null) } // "WIFI" or "DATA"
     val q = searchQuery.trim().lowercase()
+
+    BackHandler(enabled = activeQualityTarget != null) {
+        activeQualityTarget = null
+    }
+
+    if (activeQualityTarget != null) {
+        val isWifiPicker = activeQualityTarget == "WIFI"
+        StreamQualityPickerScreen(
+            title = if (isWifiPicker) "On Wi-Fi" else "On Mobile Data",
+            footerNote = if (isWifiPicker) "While on wi-fi" else "While on mobile data",
+            selectedPreset = if (isWifiPicker) settings.wifiStreamingQuality else settings.cellularStreamingQuality,
+            bottomContentPadding = bottomContentPadding,
+            onSelect = { preset ->
+                onUpdateSettings {
+                    if (isWifiPicker) {
+                        it.copy(
+                            wifiStreamingQuality = preset,
+                            ytStreamingQuality = preset.label
+                        )
+                    } else {
+                        it.copy(cellularStreamingQuality = preset)
+                    }
+                }
+            },
+            onBack = { activeQualityTarget = null }
+        )
+        return
+    }
 
     fun matches(vararg keywords: String): Boolean {
         if (q.isEmpty()) return true
         return keywords.any { it.lowercase().contains(q) }
     }
 
-    val qualityOptions = listOf("Opus 256k", "AAC 128k", "Data Saver")
+    val qualityOptions = listOf("Lossless", "High", "Medium", "Low")
 
     LazyColumn(
         modifier = Modifier
@@ -324,7 +357,7 @@ fun SettingsScreen(
         // AUDIO QUALITY Card (Matches reference screenshot structure!)
         val showAudioCard = matches(
             "audio", "quality", "eq", "equalizer", "bit-perfect", "dac",
-            "gapless", "loudness", "wifi", "streaming", "download", "lossless"
+            "gapless", "loudness", "wifi", "wi-fi", "data", "cellular", "mobile", "streaming", "download", "lossless"
         )
         if (showAudioCard) {
             item {
@@ -381,16 +414,24 @@ fun SettingsScreen(
                         SettingsRowDivider()
                     }
 
-                    if (matches("wifi", "streaming", "quality", "opus", "lossless")) {
+                    if (matches("wifi", "wi-fi", "streaming", "quality", "opus", "lossless")) {
                         SettingsNavRow(
                             icon = Icons.Rounded.Wifi,
                             title = "On Wi-Fi",
-                            badgeText = if (!settings.localOnlyMode) "IN USE" else null,
-                            trailingValue = settings.ytStreamingQuality,
-                            onClick = {
-                                val nextIdx = (qualityOptions.indexOf(settings.ytStreamingQuality) + 1) % qualityOptions.size
-                                onUpdateSettings { it.copy(ytStreamingQuality = qualityOptions[nextIdx]) }
-                            }
+                            badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnWifi) "IN USE" else null,
+                            trailingValue = settings.wifiStreamingQuality.label,
+                            onClick = { activeQualityTarget = "WIFI" }
+                        )
+                        SettingsRowDivider()
+                    }
+
+                    if (matches("data", "mobile", "cellular", "streaming", "quality", "opus", "lossless")) {
+                        SettingsNavRow(
+                            icon = Icons.Rounded.SignalCellularAlt,
+                            title = "On Mobile Data",
+                            badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnCellular) "IN USE" else null,
+                            trailingValue = settings.cellularStreamingQuality.label,
+                            onClick = { activeQualityTarget = "DATA" }
                         )
                         SettingsRowDivider()
                     }
@@ -399,6 +440,7 @@ fun SettingsScreen(
                         SettingsNavRow(
                             icon = Icons.Rounded.CloudDownload,
                             title = "Offline Downloads",
+                            subtitle = "Saved to Music/Audra on your phone",
                             trailingValue = settings.offlineDownloadQuality,
                             onClick = {
                                 val nextIdx = (qualityOptions.indexOf(settings.offlineDownloadQuality) + 1) % qualityOptions.size
@@ -500,6 +542,122 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamQualityPickerScreen(
+    title: String,
+    footerNote: String,
+    selectedPreset: StreamQualityPreset,
+    bottomContentPadding: Dp,
+    onSelect: (StreamQualityPreset) -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SettingsBg)
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding)
+    ) {
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(SettingsCardBg)
+                        .border(0.75.dp, LocalAudraPalette.current.borderColor, CircleShape)
+                        .clickable(onClick = onBack)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Back",
+                        tint = SettingsTextPrimary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.7).sp
+                    ),
+                    color = SettingsTextPrimary
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                StreamQualityPreset.entries.forEachIndexed { idx, preset ->
+                    val selected = preset == selectedPreset
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(preset) }
+                            .padding(vertical = 16.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = preset.label,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 16.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = SettingsTextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = preset.subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                ),
+                                color = SettingsLabelGray
+                            )
+                        }
+                        if (selected) {
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = SettingsTextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    if (idx < StreamQualityPreset.entries.lastIndex) {
+                        HorizontalDivider(
+                            color = SettingsDivider,
+                            thickness = 0.6.dp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = footerNote,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = SettingsLabelGray
+                )
             }
         }
     }

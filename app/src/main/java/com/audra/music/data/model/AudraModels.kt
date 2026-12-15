@@ -362,6 +362,44 @@ enum class AppFontStyle(val label: String, val subtitle: String) {
     }
 }
 
+enum class StreamQualityPreset(
+    val label: String,
+    val subtitle: String,
+    val maxBitrateKbps: Int
+) {
+    LOSSLESS(
+        label = "Lossless",
+        subtitle = "Best available, bit-exact where available · 300+ MB/hr",
+        maxBitrateKbps = Int.MAX_VALUE
+    ),
+    HIGH(
+        label = "High",
+        subtitle = "Up to 256 kbps Opus / AAC · 115 MB/hr",
+        maxBitrateKbps = 256
+    ),
+    MEDIUM(
+        label = "Medium",
+        subtitle = "Best available · ~160 kbps Opus · 72 MB/hr",
+        maxBitrateKbps = 175
+    ),
+    LOW(
+        label = "Low",
+        subtitle = "~64 kbps · smallest download · 29 MB/hr",
+        maxBitrateKbps = 72
+    );
+
+    companion object {
+        fun fromSaved(raw: String?, fallback: StreamQualityPreset): StreamQualityPreset =
+            when (raw?.trim()?.uppercase()) {
+                "LOSSLESS" -> LOSSLESS
+                "HIGH", "OPUS 256K" -> HIGH
+                "MEDIUM", "AAC 128K" -> MEDIUM
+                "LOW", "DATA SAVER" -> LOW
+                else -> fallback
+            }
+    }
+}
+
 enum class KeepScreenOnMode(val label: String, val subtitle: String) {
     OFF("Off", "Use default screen timeout"),
     NOW_PLAYING("Now Playing", "Stay awake on the player screen"),
@@ -415,8 +453,10 @@ data class SettingsState(
     val spotifyConnected: Boolean = false,
     val spotifyAccount: SpotifyAccountInfo? = null,
     val spotifyClientId: String = "",
-    val ytStreamingQuality: String = "Opus 256k",
-    val offlineDownloadQuality: String = "Opus 256k",
+    val ytStreamingQuality: String = "Lossless",
+    val wifiStreamingQuality: StreamQualityPreset = StreamQualityPreset.LOSSLESS,
+    val cellularStreamingQuality: StreamQualityPreset = StreamQualityPreset.MEDIUM,
+    val offlineDownloadQuality: String = "High",
     val localScanFolders: List<String> = listOf("/Music", "/Download"),
     val lrclibSyncedLyrics: Boolean = true,
     val lastFmScrobbling: Boolean = false,

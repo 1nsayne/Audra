@@ -74,12 +74,16 @@ import com.audra.music.ui.components.TrackRow
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
+import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
+import com.audra.music.ui.theme.LocalAudraPalette
 
-private val SearchPillBg = Color(0xFF1C1D21)
-private val SearchSubtleGray = Color(0xFF9A9AA2)
+private val SearchPillBg: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val SearchSubtleGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
 
 @Composable
 fun SearchScreen(
@@ -169,7 +173,7 @@ fun SearchScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = AudraTextPrimary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -183,7 +187,7 @@ fun SearchScreen(
                         .height(46.dp)
                         .clip(RoundedCornerShape(23.dp))
                         .background(SearchPillBg)
-                        .border(0.75.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(23.dp))
+                        .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(23.dp))
                         .padding(horizontal = 14.dp)
                 ) {
                     Icon(
@@ -211,10 +215,10 @@ fun SearchScreen(
                             },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = Color.White,
+                                color = AudraTextPrimary,
                                 fontSize = 15.sp
                             ),
-                            cursorBrush = SolidColor(Color.White),
+                            cursorBrush = SolidColor(AudraTextPrimary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = { triggerSubmit(uiState.searchQuery) }
@@ -254,15 +258,17 @@ fun SearchScreen(
                 ) {
                     items(SearchCategoryTab.entries) { cat ->
                         val selected = tab == cat
+                        val selBg = if (LocalAudraPalette.current.isLight) Color(0xFF111114) else Color.White
+                        val selText = if (LocalAudraPalette.current.isLight) Color.White else Color.Black
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .height(33.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) Color.White else SearchPillBg)
+                                .background(if (selected) selBg else SearchPillBg)
                                 .border(
                                     width = if (selected) 0.dp else 0.6.dp,
-                                    color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.08f),
+                                    color = if (selected) Color.Transparent else AudraGlassBorder,
                                     shape = CircleShape
                                 )
                                 .clickable {
@@ -278,7 +284,7 @@ fun SearchScreen(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp
                                 ),
-                                color = if (selected) Color.Black else Color.White
+                                color = if (selected) selText else AudraTextPrimary
                             )
                         }
                     }
@@ -294,8 +300,8 @@ fun SearchScreen(
                         .padding(horizontal = 16.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF15161A))
-                        .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .background(SearchPillBg)
+                        .border(0.6.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
                 ) {
                     uiState.searchSuggestions.take(6).forEach { suggestion ->
                         Row(
@@ -315,7 +321,7 @@ fun SearchScreen(
                             Text(
                                 text = suggestion,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
-                                color = Color.White,
+                                color = AudraTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -356,7 +362,7 @@ fun SearchScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 17.sp
                                 ),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                             Text(
                                 text = "Clear all",
@@ -393,7 +399,7 @@ fun SearchScreen(
                                 Text(
                                     text = recent,
                                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                                    color = Color.White,
+                                    color = AudraTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -431,7 +437,7 @@ fun SearchScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 17.sp
                                 ),
-                                color = Color.White,
+                                color = AudraTextPrimary,
                                 modifier = Modifier.padding(horizontal = 18.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -444,14 +450,14 @@ fun SearchScreen(
                                         modifier = Modifier
                                             .clip(CircleShape)
                                             .background(SearchPillBg)
-                                            .border(0.6.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                                            .border(0.6.dp, AudraGlassBorder, CircleShape)
                                             .clickable { triggerSubmit(term) }
                                             .padding(horizontal = 14.dp, vertical = 8.dp)
                                     ) {
                                         Text(
                                             text = term,
                                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                            color = Color.White
+                                            color = AudraTextPrimary
                                         )
                                     }
                                 }
@@ -470,7 +476,7 @@ fun SearchScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp
                         ),
-                        color = Color.White
+                        color = AudraTextPrimary
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

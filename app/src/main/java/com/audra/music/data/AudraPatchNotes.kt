@@ -46,6 +46,21 @@ object AudraPatchNotes {
                     // New
                     PatchChangeItem(
                         type = PatchChangeType.NEW,
+                        title = "Downloads saved directly to your phone's Music folder",
+                        details = "Downloaded songs now save into Music/Audra on your device as real playable audio files so they appear in your phone's Files and Music apps."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Themes, Fonts & Keep Screen On",
+                        details = "Choose System, Light, Dark, or AMOLED themes, switch fonts between System, YouTube Music, Apple Music, and Spotify styles, and set Keep Screen On to Off, Now Playing, or Always."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "On Wi-Fi & On Mobile Data audio quality",
+                        details = "Pick Lossless, High, Medium, or Low streaming quality independently for Wi-Fi and Mobile Data right inside Settings."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
                         title = "In-app updates",
                         details = "Audra now lets you know when a newer version is available, summarizes what's new in plain English, and lets you minimize downloads so you can keep listening."
                     ),

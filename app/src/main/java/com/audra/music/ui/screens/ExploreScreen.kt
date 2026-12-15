@@ -78,12 +78,16 @@ import com.audra.music.ui.components.AudraShimmerBox
 import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.AudraAccentCyan
+import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.LocalAudraLayout
+import com.audra.music.ui.theme.LocalAudraPalette
 
-private val ExpSurface = Color(0xFF1C1D21)
-private val ExpSubtleGray = Color(0xFF9A9AA2)
+private val ExpSurface: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val ExpSubtleGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
 
 private data class YtGenreStrip(
     val label: String,
@@ -136,8 +140,8 @@ fun ExploreScreen(
             PullToRefreshDefaults.Indicator(
                 state = pullRefreshState,
                 isRefreshing = uiState.isLoadingExplore,
-                containerColor = Color(0xFF1F2024),
-                color = Color.White,
+                containerColor = ExpSurface,
+                color = AudraTextPrimary,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -167,13 +171,13 @@ fun ExploreScreen(
                         fontSize = 25.sp,
                         letterSpacing = (-0.5).sp
                     ),
-                    color = Color.White,
+                    color = AudraTextPrimary,
                     modifier = Modifier.weight(1f)
                 )
 
                 if (uiState.isLoadingExplore) {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = AudraTextPrimary,
                         strokeWidth = 2.dp,
                         modifier = Modifier
                             .padding(end = 8.dp)
@@ -190,7 +194,7 @@ fun ExploreScreen(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Refresh explore",
-                            tint = Color.White.copy(alpha = 0.85f),
+                            tint = AudraTextPrimary.copy(alpha = 0.85f),
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -208,7 +212,7 @@ fun ExploreScreen(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
-                        tint = Color.White,
+                        tint = AudraTextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -365,20 +369,20 @@ fun ExploreScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 21.sp
                                 ),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                .border(0.75.dp, AudraGlassBorder, CircleShape)
                                 .clickable { onPlayAllTrending(ytTracks) }
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
                                 text = "Play all",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                         }
                     }
@@ -425,7 +429,7 @@ fun ExploreScreen(
                                                         fontSize = 15.sp,
                                                         fontFeatureSettings = "tnum"
                                                     ),
-                                                    color = if (rank <= 3) Color.White else ExpSubtleGray
+                                                    color = if (rank <= 3) AudraTextPrimary else ExpSubtleGray
                                                 )
                                             }
                                         }
@@ -448,7 +452,7 @@ fun ExploreScreen(
                                                     fontSize = 15.sp,
                                                     fontWeight = FontWeight.SemiBold
                                                 ),
-                                                color = if (isActive) Color(0xFF1DB954) else Color.White,
+                                                color = if (isActive) Color(0xFF1DB954) else AudraTextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -530,7 +534,7 @@ fun ExploreScreen(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 21.sp
                             ),
-                            color = Color.White
+                            color = AudraTextPrimary
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -570,7 +574,7 @@ fun ExploreScreen(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 21.sp
                             ),
-                            color = Color.White
+                            color = AudraTextPrimary
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -608,19 +612,19 @@ fun ExploreScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 21.sp
                         ),
-                        color = Color.White
+                        color = AudraTextPrimary
                     )
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .border(0.75.dp, AudraGlassBorder, CircleShape)
                             .clickable(onClick = onOpenMoodsAndGenres)
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = "See all",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White
+                            color = AudraTextPrimary
                         )
                     }
                 }
@@ -682,7 +686,7 @@ fun ExploreScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 21.sp
                     ),
-                    color = Color.White
+                    color = AudraTextPrimary
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -742,7 +746,7 @@ fun ExploreScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 21.sp
                         ),
-                        color = Color.White,
+                        color = AudraTextPrimary,
                         modifier = Modifier.padding(horizontal = 18.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -825,7 +829,7 @@ private fun ExploreShortcutCard(
                     fontSize = 13.5.sp,
                     lineHeight = 16.sp
                 ),
-                color = Color.White,
+                color = AudraTextPrimary,
                 maxLines = 2
             )
             if (subtitle.isNotBlank()) {

@@ -6,6 +6,20 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.21 — *Music Folder Downloads, Themes, Fonts, Keep Screen On & Wi-Fi/Data Quality*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Downloaded songs now save directly into your phone's **Music/Audra** folder as real playable music files, **Settings → Appearance** now leads with **Theme (System, Light, Dark, AMOLED)**, custom **Fonts (System, YouTube Music, Apple Music, Spotify)**, and **Keep Screen On (Off, Now Playing, Always)**, plus dedicated **On Wi-Fi** and **On Mobile Data** streaming quality pickers.
+
+### New Features (`NEW`)
+- **Save Downloads to Phone Music (`Music/Audra`):** Downloading a track now saves a real `.m4a` music file directly into your phone's public **Music/Audra** folder with song title, artist, and album tags so it shows up in Android's Files and stock Music apps.
+- **Themes (`System`, `Light`, `Dark`, `AMOLED`):** Placed **Theme** first inside **Settings → Appearance** with full Light Mode support, automatic System theme following, and live status/navigation bar contrast.
+- **Custom App Fonts:** Switch Audra's typography instantaneously between **System**, **YouTube Music**, **Apple Music**, and **Spotify** font styles (bundled offline with live font previews).
+- **Keep Screen On:** Choose between **Off (Default)**, **Now Playing**, or **Always** in **Settings → Appearance**.
+- **On Wi-Fi & On Mobile Data Streaming Quality:** Added dedicated clickable **On Wi-Fi** and **On Mobile Data** screens (`Lossless`, `High`, `Medium`, `Low`) with a live `IN USE` indicator and real bitrate selection.
+
+---
+
 ## Patch 1.1.19 — *Saved Queue on Reopen & Notification Shuffle/Repeat*
 **Date:** December 15, 2026
 

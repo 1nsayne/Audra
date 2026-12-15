@@ -58,11 +58,15 @@ import com.audra.music.ui.components.AudraShimmerBox
 import com.audra.music.ui.components.AudraTrackRowSkeleton
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.LocalAudraLayout
+import com.audra.music.ui.theme.LocalAudraPalette
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraObsidian
+import com.audra.music.ui.theme.AudraTextPrimary
 
-private val MoodCardSurface = Color(0xFF1C1D21)
-private val MoodSubtleGray = Color(0xFF9A9AA2)
+private val MoodCardSurface: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val MoodSubtleGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
 
 private enum class MoodFilterTab(val label: String) {
     ALL("All"),
@@ -340,7 +344,7 @@ internal fun MoodStripeTile(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp
             ),
-            color = Color.White,
+            color = AudraTextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(end = 10.dp)

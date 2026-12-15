@@ -1629,23 +1629,29 @@ class YouTubeMusicClient(
         videoId: String,
         forceRefresh: Boolean = false,
         skipFastPath: Boolean = false,
-        preferM4a: Boolean = false
+        preferM4a: Boolean = false,
+        maxBitrateKbps: Int = Int.MAX_VALUE
     ): ResolvedAudioStream? = withContext(Dispatchers.IO) {
-        if (!forceRefresh) {
+        val isCappedQuality = maxBitrateKbps < 200
+        if (!forceRefresh && !isCappedQuality) {
             val cached = getCachedAudioStream(videoId)
             if (cached != null && (!preferM4a || cached.fileExtension.equals("m4a", ignoreCase = true))) {
                 return@withContext cached
             }
-        } else {
+        } else if (forceRefresh) {
             streamCache.remove(videoId)
             cachedVisionOsVisitorData = null
         }
 
         // Fast path: direct InnerTube VISIONOS player API (~240–300ms, full HTTP 200 stream!)
         if (!skipFastPath) {
-            val fastResolved = resolveDirectVisionOsPlayer(videoId, preferM4a = preferM4a)
+            val fastResolved = resolveDirectVisionOsPlayer(
+                videoId = videoId,
+                preferM4a = preferM4a,
+                maxBitrateKbps = maxBitrateKbps
+            )
             if (fastResolved != null) {
-                if (!preferM4a) {
+                if (!preferM4a && !isCappedQuality) {
                     streamCache[videoId] = CachedStreamEntry(fastResolved, System.currentTimeMillis())
                 }
                 return@withContext fastResolved
@@ -1802,7 +1808,8 @@ class YouTubeMusicClient(
 
     private fun resolveDirectVisionOsPlayer(
         videoId: String,
-        preferM4a: Boolean = false
+        preferM4a: Boolean = false,
+        maxBitrateKbps: Int = Int.MAX_VALUE
     ): ResolvedAudioStream? {
         return runCatching {
             val t0 = System.currentTimeMillis()
@@ -1852,15 +1859,21 @@ class YouTubeMusicClient(
                         val url = fmt.optString("url")
                         if (url.isBlank()) continue
                         val bitrate = fmt.optInt("averageBitrate", fmt.optInt("bitrate", 128000))
+                        val kbpsVal = bitrate / 1000
                         val isOpus = mime.contains("opus", ignoreCase = true) || mime.contains("webm", ignoreCase = true)
                         val isMp4 = mime.contains("mp4", ignoreCase = true) || mime.contains("m4a", ignoreCase = true)
+                        // Respect Wi-Fi / Mobile Data quality cap (Low ~64k, Medium ~160k, High/Lossless max)
+                        val capBonus = if (maxBitrateKbps < Int.MAX_VALUE) {
+                            if (kbpsVal <= maxBitrateKbps) 1_000_000 else -500_000
+                        } else 0
                         // Prefer M4A (AAC) for device Music folder downloads so every stock music player recognizes it;
                         // prefer Opus 160k for live streaming.
-                        val score = bitrate + if (preferM4a) {
+                        val codecBonus = if (preferM4a) {
                             if (isMp4) 500_000 else if (isOpus) 10_000 else 0
                         } else {
                             if (isOpus) 22_000 else 10_000
                         }
+                        val score = capBonus + bitrate + codecBonus
                         if (score > bestScore) {
                             bestScore = score
                             bestUrl = url

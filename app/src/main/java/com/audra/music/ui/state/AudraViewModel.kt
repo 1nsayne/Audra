@@ -69,6 +69,7 @@ import com.audra.music.data.model.SearchCategoryTab
 import com.audra.music.data.model.SearchResultsBundle
 import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.SpotifyAccountInfo
+import com.audra.music.data.model.StreamQualityPreset
 import com.audra.music.data.model.Track
 import com.audra.music.data.model.VinylDeckFinish
 import com.audra.music.data.model.YouTubeAccountInfo
@@ -450,6 +451,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         appThemeSurface = AppThemeSurface.fromSaved(saved.appThemeSurface),
                         appFontStyle = AppFontStyle.fromSaved(saved.appFontStyle),
                         keepScreenOnMode = KeepScreenOnMode.fromSaved(saved.keepScreenOnMode),
+                        wifiStreamingQuality = StreamQualityPreset.fromSaved(saved.wifiStreamingQuality, StreamQualityPreset.LOSSLESS),
+                        cellularStreamingQuality = StreamQualityPreset.fromSaved(saved.cellularStreamingQuality, StreamQualityPreset.MEDIUM),
+                        ytStreamingQuality = StreamQualityPreset.fromSaved(saved.wifiStreamingQuality, StreamQualityPreset.LOSSLESS).label,
                         appAccentStyle = runCatching { AppAccentStyle.valueOf(saved.appAccentStyle) }.getOrDefault(AppAccentStyle.DYNAMIC),
                         artworkCornerStyle = runCatching { ArtworkCornerStyle.valueOf(saved.artworkCornerStyle) }.getOrDefault(ArtworkCornerStyle.ROUNDED),
                         nowPlayingAmbientGlow = saved.nowPlayingAmbientGlow,
@@ -2815,10 +2819,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
+                val activeMaxBitrate = activeStreamingMaxBitrateKbps()
                 val stream = ytMusicClient.resolveAudioStream(
                     videoId = videoId,
                     forceRefresh = forceFreshStream,
-                    skipFastPath = forceFreshStream
+                    skipFastPath = forceFreshStream,
+                    maxBitrateKbps = activeMaxBitrate
                 )
                 resolveSlowJob?.cancel()
                 _uiState.update { it.copy(isResolvingStream = false) }
@@ -4116,6 +4122,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 appThemeSurface = s.appThemeSurface.name,
                 appFontStyle = s.appFontStyle.name,
                 keepScreenOnMode = s.keepScreenOnMode.name,
+                wifiStreamingQuality = s.wifiStreamingQuality.name,
+                cellularStreamingQuality = s.cellularStreamingQuality.name,
                 appAccentStyle = s.appAccentStyle.name,
                 artworkCornerStyle = s.artworkCornerStyle.name,
                 nowPlayingAmbientGlow = s.nowPlayingAmbientGlow,
@@ -4149,6 +4157,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissSnackbar() {
         _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    private fun activeStreamingMaxBitrateKbps(): Int {
+        val st = _uiState.value
+        val preset = if (st.networkStatus.isOnCellular && !st.networkStatus.isOnWifi) {
+            st.settings.cellularStreamingQuality
+        } else {
+            st.settings.wifiStreamingQuality
+        }
+        return preset.maxBitrateKbps
     }
 
     // ─── In-App Self-Updater (GitHub Releases + Background Download) ──────────

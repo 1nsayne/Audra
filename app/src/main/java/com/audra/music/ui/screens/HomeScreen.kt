@@ -75,6 +75,7 @@ import com.audra.music.ui.theme.AudraGlassBorder
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.LocalAudraLayout
+import com.audra.music.ui.theme.LocalAudraPalette
 
 private enum class HomeFilterChip(val label: String) {
     ALL("All"),
@@ -87,9 +88,16 @@ private val HomeMoodPriority = listOf(
     "chill", "energize", "focus", "workout", "feel good", "romance", "party", "commute", "sad", "sleep"
 )
 private val HomeFallbackMoodChips = listOf("Chill", "Energize", "Focus", "Workout", "Party", "Sleep")
-private val HomeTileSurface = Color(0xFF1F2024)
-private val HomeChipSurface = Color(0xFF1C1D21)
-private val HomeSubtleGray = Color(0xFF9A9AA2)
+private val HomeTileSurface: Color
+    @Composable get() = LocalAudraPalette.current.surfaceBg
+private val HomeChipSurface: Color
+    @Composable get() = LocalAudraPalette.current.chipBg
+private val HomeSubtleGray: Color
+    @Composable get() = LocalAudraPalette.current.textSecondary
+private val HomeSelectedPillBg: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color(0xFF111114) else Color.White
+private val HomeSelectedPillText: Color
+    @Composable get() = if (LocalAudraPalette.current.isLight) Color.White else Color.Black
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -183,8 +191,8 @@ fun HomeScreen(
             PullToRefreshDefaults.Indicator(
                 state = pullRefreshState,
                 isRefreshing = uiState.isRefreshingHome,
-                containerColor = Color(0xFF1F2024),
-                color = Color.White,
+                containerColor = HomeTileSurface,
+                color = AudraTextPrimary,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -223,7 +231,7 @@ fun HomeScreen(
                         fontSize = 23.sp,
                         letterSpacing = (-0.5).sp
                     ),
-                    color = Color.White,
+                    color = AudraTextPrimary,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -240,7 +248,7 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
-                        tint = Color.White,
+                        tint = AudraTextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -252,10 +260,10 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1A1A1E))
+                        .background(HomeChipSurface)
                         .border(
                             width = 0.85.dp,
-                            color = if (!avatarUrl.isNullOrBlank()) Color.White.copy(alpha = 0.22f) else AudraGlassBorder,
+                            color = AudraGlassBorder,
                             shape = CircleShape
                         )
                         .clickable(onClick = onOpenSettings)
@@ -273,14 +281,14 @@ fun HomeScreen(
                             Text(
                                 text = signedInAccount.name.take(1).uppercase(),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                         }
                         else -> {
                             Icon(
                                 imageVector = Icons.Rounded.Person,
                                 contentDescription = "Settings & Profile",
-                                tint = Color.White,
+                                tint = AudraTextPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -302,10 +310,10 @@ fun HomeScreen(
                         modifier = Modifier
                             .height(34.dp)
                             .clip(CircleShape)
-                            .background(if (selected) Color.White else HomeChipSurface)
+                            .background(if (selected) HomeSelectedPillBg else HomeChipSurface)
                             .border(
                                 width = if (selected) 0.dp else 0.6.dp,
-                                color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.08f),
+                                color = if (selected) Color.Transparent else AudraGlassBorder,
                                 shape = CircleShape
                             )
                             .clickable {
@@ -320,7 +328,7 @@ fun HomeScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp
                             ),
-                            color = if (selected) Color.Black else Color.White
+                            color = if (selected) HomeSelectedPillText else AudraTextPrimary
                         )
                     }
                 }
@@ -333,10 +341,10 @@ fun HomeScreen(
                             modifier = Modifier
                                 .height(34.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) Color.White else HomeChipSurface)
+                                .background(if (selected) HomeSelectedPillBg else HomeChipSurface)
                                 .border(
                                     width = if (selected) 0.dp else 0.6.dp,
-                                    color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.08f),
+                                    color = if (selected) Color.Transparent else AudraGlassBorder,
                                     shape = CircleShape
                                 )
                                 .clickable { onSelectHomeMood(moodItem) }
@@ -354,7 +362,7 @@ fun HomeScreen(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp
                                 ),
-                                color = if (selected) Color.Black else Color.White
+                                color = if (selected) HomeSelectedPillText else AudraTextPrimary
                             )
                         }
                     }
@@ -366,7 +374,7 @@ fun HomeScreen(
                                 .height(34.dp)
                                 .clip(CircleShape)
                                 .background(HomeChipSurface)
-                                .border(0.6.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                                .border(0.6.dp, AudraGlassBorder, CircleShape)
                                 .clickable { onSelectMood(mood) }
                                 .padding(horizontal = 15.dp)
                         ) {
@@ -376,7 +384,7 @@ fun HomeScreen(
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 13.sp
                                 ),
-                                color = Color.White
+                                color = AudraTextPrimary
                             )
                         }
                     }
@@ -788,7 +796,7 @@ fun HomeScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 13.sp
                                         ),
-                                        color = if (isActive) track.artwork.accentColor else Color.White,
+                                        color = if (isActive) track.artwork.accentColor else AudraTextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1071,21 +1079,21 @@ private fun YtMusicSectionHeader(
                     fontSize = 21.sp,
                     letterSpacing = (-0.3).sp
                 ),
-                color = Color.White
+                color = AudraTextPrimary
             )
         }
         if (!actionLabel.isNullOrBlank() && onActionClick != null) {
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .border(0.75.dp, AudraGlassBorder, CircleShape)
                     .clickable(onClick = onActionClick)
                     .padding(horizontal = 12.dp, vertical = 5.dp)
             ) {
                 Text(
                     text = actionLabel,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White
+                    color = AudraTextPrimary
                 )
             }
         }
@@ -1122,7 +1130,7 @@ private fun SpotifyShortcutTile(
                 fontSize = 13.sp,
                 lineHeight = 16.sp
             ),
-            color = if (isActive) Color(0xFF1DB954) else Color.White,
+            color = if (isActive) Color(0xFF1DB954) else AudraTextPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -1183,7 +1191,7 @@ private fun QuickPickCompactRow(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
-                color = if (isActive) track.artwork.accentColor else Color.White,
+                color = if (isActive) track.artwork.accentColor else AudraTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1255,7 +1263,7 @@ private fun SpotifyEditorialCard(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp
             ),
-            color = Color.White,
+            color = AudraTextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
