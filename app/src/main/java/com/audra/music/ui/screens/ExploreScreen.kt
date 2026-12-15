@@ -42,10 +42,14 @@ import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -102,6 +106,7 @@ private val YtMusicMoodStrips = listOf(
     YtGenreStrip("Acoustic", "acoustic covers unplugged", Color(0xFF22C55E))
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
     uiState: AudraUiState,
@@ -121,14 +126,32 @@ fun ExploreScreen(
     val ytTracks = uiState.exploreTracks
     val layout = LocalAudraLayout.current
     val countryLabel = uiState.countryName.ifBlank { uiState.countryCode }
+    val pullRefreshState = rememberPullToRefreshState()
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+    PullToRefreshBox(
+        isRefreshing = uiState.isLoadingExplore,
+        onRefresh = onRefreshExplore,
+        state = pullRefreshState,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullRefreshState,
+                isRefreshing = uiState.isLoadingExplore,
+                containerColor = Color(0xFF1F2024),
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+            )
+        },
+        modifier = Modifier.fillMaxSize()
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
         // 1. Clean Top Header (matching Home!)
         item {
             Row(
@@ -765,6 +788,7 @@ fun ExploreScreen(
                     }
                 }
             }
+        }
         }
     }
 }

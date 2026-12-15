@@ -41,10 +41,24 @@ object AudraPatchNotes {
 
     val releases: List<PatchNoteRelease> = listOf(
         PatchNoteRelease(
+            version = "1.1.15",
+            codename = "Pull-to-Refresh & Fresh Quick Picks",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Added native YouTube Music–style pull-to-refresh on Home and Explore that fetches fresh personalized recommendations, rotates taste-seeded Song Radio picks, and surfaces brand-new Quick Picks every pull.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Pull-to-Refresh on Home & Explore",
+                    details = "Swipe down from the top of Home to pull fresh YouTube Music recommendations, rotate taste-seeded Song Radio tracks from your recent plays & liked songs, refresh active mood pills, and bring brand-new music to the front of Quick Picks. Explore also supports pull-to-refresh for Top 20 and New Releases."
+                )
+            )
+        ),
+        PatchNoteRelease(
             version = "1.1.14",
             codename = "YouTube Music–Style Artist Pages",
             date = "December 15, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Made artist names clickable across Now Playing, Synced Lyrics, track menus, albums, Search, and Library — opening a dedicated YouTube Music–style Artist Page with Top songs, Albums, Singles, and related artists.",
             changes = listOf(
                 PatchChangeItem(

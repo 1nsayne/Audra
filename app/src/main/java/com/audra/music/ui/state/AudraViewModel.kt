@@ -116,6 +116,8 @@ data class AudraUiState(
     val homeMoodShelves: List<MoodCategoryShelf> = emptyList(),
     val homeMoodTracks: List<Track> = emptyList(),
     val isLoadingHomeMood: Boolean = false,
+    val homeQuickPicks: List<Track> = emptyList(),
+    val isRefreshingHome: Boolean = false,
     val countryCode: String = "PH",
     val countryName: String = "",
     val isLoadingExplore: Boolean = false,
@@ -235,6 +237,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var cachedMoodCategoryMap: MutableMap<String, Pair<List<MoodCategoryShelf>, List<Track>>> = java.util.concurrent.ConcurrentHashMap()
     private var moodCategoryJob: Job? = null
     private var homeMoodJob: Job? = null
+    private var homeRefreshJob: Job? = null
+    private var homeRefreshCounter: Int = 0
     private var queuePrefetchJob: Job? = null
     private var bufferingSlowJob: Job? = null
     private var resolveSlowJob: Job? = null
@@ -1384,6 +1388,135 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * YouTube Music–style pull-to-refresh for Home:
+     * Fetches fresh personalized Home recommendations, rotates taste-seeded Song Radio picks
+     * from recent history/liked songs, refreshes active inline mood filters, and rotates fresh
+     * tracks to the front of Quick Picks every single time the user pulls to refresh.
+     */
+    fun refreshHomeFeed(localTabActive: Boolean = false) {
+        homeRefreshJob?.cancel()
+        homeRefreshJob = viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingHome = true) }
+            val pullIndex = ++homeRefreshCounter
+            val currentState = _uiState.value
+
+            try {
+                // Local-only mode or Local filter chip: rescan device storage & shuffle local picks
+                if (localTabActive || currentState.settings.localOnlyMode) {
+                    if (currentState.hasAudioPermission) {
+                        scanLocalLibraryInternal(silent = true)
+                    }
+                    val shuffledLocal = cachedLocalTracks.shuffled()
+                    if (shuffledLocal.isNotEmpty()) {
+                        _uiState.update { it.copy(homeQuickPicks = shuffledLocal.take(20)) }
+                    }
+                    return@launch
+                }
+
+                // If an inline Home Mood pill is active, force-refresh that mood's live playlists & tracks
+                val activeMood = currentState.selectedHomeMood
+                if (activeMood != null) {
+                    val (shelves, rawTracks) = coroutineScope {
+                        val shelvesDef = async { ytMusicClient.fetchMoodGenreCategory(activeMood.browseId, activeMood.params) }
+                        val moodQuery = when (pullIndex % 3) {
+                            1 -> "${activeMood.title} best songs"
+                            2 -> "${activeMood.title} mix hits"
+                            else -> "${activeMood.title} popular hits"
+                        }
+                        val tracksDef = async { ytMusicClient.searchSongs(moodQuery, limit = 18) }
+                        shelvesDef.await() to tracksDef.await()
+                    }
+                    val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+                    val enriched = rawTracks.shuffled().map { t ->
+                        downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
+                    }
+                    if (shelves.isNotEmpty() || enriched.isNotEmpty()) {
+                        cachedMoodCategoryMap[activeMood.params] = shelves to enriched
+                        _uiState.update { st ->
+                            if (st.selectedHomeMood?.params != activeMood.params) st
+                            else st.copy(
+                                homeMoodShelves = shelves.ifEmpty { st.homeMoodShelves },
+                                homeMoodTracks = enriched.ifEmpty { st.homeMoodTracks }
+                            )
+                        }
+                    }
+                    return@launch
+                }
+
+                // Build diverse rotating seed tracks from the user's listening taste (history, liked, current, charts)
+                val seedPool = buildList {
+                    if (currentState.hasActiveTrack) add(currentState.currentTrack)
+                    addAll(currentState.history.take(14))
+                    addAll(cachedYtLikedTracks.take(16))
+                    addAll(currentState.exploreTracks.take(12))
+                }.mapNotNull { track ->
+                    val vid = track.youtubeVideoId
+                        ?: track.spotifyUri?.let { spotifyToYtVideoCache[it] }
+                    if (!vid.isNullOrBlank()) vid else null
+                }.distinct()
+
+                val chosenSeeds = if (seedPool.isNotEmpty()) {
+                    val firstIdx = (pullIndex * 2) % seedPool.size
+                    val secondIdx = (firstIdx + 1) % seedPool.size
+                    listOf(seedPool[firstIdx], seedPool[secondIdx]).distinct()
+                } else emptyList()
+
+                val cookie = ytMusicClient.authCookie
+                val (ytHomePicks, radioPicks, freshReleases) = coroutineScope {
+                    val homeDef = async {
+                        if (!cookie.isNullOrBlank()) {
+                            ytMusicClient.fetchHomeRecommendations(cookie, limit = 24)
+                        } else {
+                            ytMusicClient.fetchTrendingExplore()
+                        }
+                    }
+                    val radioDefs = chosenSeeds.map { seedVid ->
+                        async { ytMusicClient.fetchSongRadio(seedVid, limit = 14) }
+                    }
+                    val releasesDef = async { ytMusicClient.fetchCountryNewReleases() }
+
+                    val homeList = homeDef.await()
+                    val radioList = radioDefs.flatMap { it.await() }
+                    val relList = releasesDef.await()
+                    Triple(homeList, radioList, relList)
+                }
+
+                // If Explore wasn't loaded yet (e.g. opened offline then reconnected), refresh full Explore too
+                if (_uiState.value.exploreTracks.isEmpty()) {
+                    loadExploreDataInternal()
+                }
+
+                val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
+                val previousFrontIds = _uiState.value.homeQuickPicks.take(8).map { it.id }.toSet()
+                val combined = (radioPicks.shuffled() + ytHomePicks.shuffled() + _uiState.value.exploreTracks.shuffled())
+                    .filter { !it.youtubeVideoId.isNullOrBlank() || !it.mediaUri.isNullOrBlank() }
+                    .distinctBy { it.youtubeVideoId ?: it.id }
+                    .map { t -> downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds) }
+
+                // Put brand-new recommendations ahead of anything that was already at the top of Quick Picks
+                val (brandNew, seenEarlier) = combined.partition { it.id !in previousFrontIds }
+                val freshQuickPicks = (brandNew + seenEarlier).take(24)
+
+                _uiState.update { st ->
+                    val rotatedReleases = if (freshReleases.isNotEmpty()) {
+                        val shift = pullIndex % freshReleases.size.coerceAtLeast(1)
+                        freshReleases.drop(shift) + freshReleases.take(shift)
+                    } else st.exploreNewReleases
+                    st.copy(
+                        homeQuickPicks = freshQuickPicks.ifEmpty { st.homeQuickPicks },
+                        exploreNewReleases = rotatedReleases
+                    )
+                }
+                if (freshQuickPicks.isNotEmpty()) {
+                    rebuildMergedLibrary()
+                }
+            } finally {
+                _uiState.update { it.copy(isRefreshingHome = false) }
+            }
+        }
+    }
+
     private suspend fun loadExploreDataInternal() {
         val code = _uiState.value.countryCode.ifBlank { "US" }
         val countryName = _uiState.value.countryName.ifBlank { code }
@@ -1472,6 +1605,31 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             }
             _uiState.update { it.copy(exploreTracks = enrichedTop20) }
             rebuildMergedLibrary()
+        }
+
+        // Seed initial personalized Home Quick Picks quietly if none have been populated yet
+        if (_uiState.value.homeQuickPicks.isEmpty() && !_uiState.value.settings.localOnlyMode) {
+            viewModelScope.launch {
+                val cookie = ytMusicClient.authCookie
+                val personalized = if (!cookie.isNullOrBlank()) {
+                    ytMusicClient.fetchHomeRecommendations(cookie, limit = 18)
+                } else emptyList()
+                val seedVid = _uiState.value.history.firstOrNull()?.youtubeVideoId
+                    ?: _uiState.value.exploreTracks.firstOrNull()?.youtubeVideoId
+                val radio = if (!seedVid.isNullOrBlank()) {
+                    ytMusicClient.fetchSongRadio(seedVid, limit = 12)
+                } else emptyList()
+                val seeded = (personalized + radio + _uiState.value.exploreTracks)
+                    .filter { !it.youtubeVideoId.isNullOrBlank() || !it.mediaUri.isNullOrBlank() }
+                    .distinctBy { it.youtubeVideoId ?: it.id }
+                    .map { t -> downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds) }
+                    .take(24)
+                if (seeded.isNotEmpty()) {
+                    _uiState.update { st ->
+                        if (st.homeQuickPicks.isEmpty()) st.copy(homeQuickPicks = seeded) else st
+                    }
+                }
+            }
         }
 
         // Also enrich Global Top 20 artwork quietly in the background

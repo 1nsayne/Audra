@@ -33,10 +33,14 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +91,7 @@ private val HomeTileSurface = Color(0xFF1F2024)
 private val HomeChipSurface = Color(0xFF1C1D21)
 private val HomeSubtleGray = Color(0xFF9A9AA2)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     uiState: AudraUiState,
@@ -103,7 +108,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {},
     onSelectMood: (String) -> Unit = {},
-    onSelectHomeMood: (MoodGenreItem?) -> Unit = {}
+    onSelectHomeMood: (MoodGenreItem?) -> Unit = {},
+    onRefreshHome: (Boolean) -> Unit = {}
 ) {
     var selectedChip by remember { mutableStateOf(HomeFilterChip.ALL) }
     val layout = LocalAudraLayout.current
@@ -147,11 +153,11 @@ fun HomeScreen(
         }
     }
 
-    val quickPicks = remember(uiState.exploreTracks, uiState.tracks, localTracks, selectedChip) {
+    val quickPicks = remember(uiState.homeQuickPicks, uiState.exploreTracks, uiState.tracks, localTracks, selectedChip) {
         val pool = when (selectedChip) {
             HomeFilterChip.LOCAL -> localTracks
-            HomeFilterChip.MUSIC -> (uiState.exploreTracks + uiState.tracks)
-            else -> (uiState.exploreTracks + uiState.tracks)
+            HomeFilterChip.MUSIC -> (uiState.homeQuickPicks + uiState.exploreTracks + uiState.tracks)
+            else -> (uiState.homeQuickPicks + uiState.exploreTracks + uiState.tracks)
         }
         val limit = if (selectedChip == HomeFilterChip.MUSIC) 20 else 16
         pool.filter { !it.mediaUri.isNullOrBlank() || !it.youtubeVideoId.isNullOrBlank() }
@@ -167,12 +173,30 @@ fun HomeScreen(
     }
 
     val accountNameUpper = uiState.settings.ytAccount?.name?.uppercase()
+    val pullRefreshState = rememberPullToRefreshState()
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
+    PullToRefreshBox(
+        isRefreshing = uiState.isRefreshingHome,
+        onRefresh = { onRefreshHome(selectedChip == HomeFilterChip.LOCAL) },
+        state = pullRefreshState,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullRefreshState,
+                isRefreshing = uiState.isRefreshingHome,
+                containerColor = Color(0xFF1F2024),
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+            )
+        },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         // 1. Clean Top Header: Brand Logo + Wordmark on left | Borderless Search + Compact Profile Avatar on right
@@ -822,7 +846,7 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            items(pages) { pageTracks ->
+                            items(pages, key = { page -> "qp_${page.joinToString("_") { it.id }}" }) { pageTracks ->
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.width(layout.wideColumnCardWidth)
@@ -1009,6 +1033,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

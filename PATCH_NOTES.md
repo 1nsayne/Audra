@@ -6,6 +6,16 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.1.15 — *Pull-to-Refresh & Fresh Quick Picks*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Added native YouTube Music–style **pull-to-refresh** on **Home** and **Explore** — swiping down fetches fresh personalized recommendations, rotates taste-seeded Song Radio picks, and surfaces brand-new **Quick picks** every time.
+
+### New Features (`NEW`)
+- **Pull-to-Refresh on Home & Explore:** Swipe down from the top of **Home** to pull fresh personalized YouTube Music recommendations, rotate 2 taste-seeded Song Radio sources from your history & liked songs, surface unseen tracks first in **Quick picks**, and refresh active inline moods or local songs—plus native pull-to-refresh on **Explore** for Top 20, New Releases, and Charts.
+
+---
+
 ## Patch 1.1.14 — *YouTube Music–Style Artist Pages*
 **Date:** December 15, 2026
 

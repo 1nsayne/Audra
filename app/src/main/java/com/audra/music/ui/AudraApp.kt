@@ -568,7 +568,10 @@ fun AudraApp(
                                 viewModel.submitSearch(mood)
                                 showSearch = true
                             },
-                            onSelectHomeMood = viewModel::selectHomeMood
+                            onSelectHomeMood = viewModel::selectHomeMood,
+                            onRefreshHome = { isLocal ->
+                                viewModel.refreshHomeFeed(localTabActive = isLocal)
+                            }
                         )
 
                         AudraTab.EXPLORE -> ExploreScreen(
