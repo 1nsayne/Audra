@@ -2,7 +2,7 @@
 
 All notable updates, new features, performance buffs, UI/UX refinements, bugfixes, and security patches for **Audra**.
 
-> **How to add a new patch:** Prepend a new `## Patch X.Y.Z` section below and mirror the entry at the top of [AudraPatchNotes.kt](app/src/main/java/com/audra/music/data/AudraPatchNotes.kt) so it also appears in-app under **Settings → About Audra → Patch Notes**.
+> **How to add a new patch:** Prepend a new `## Patch X.Y.Z` section below, drop any release snapshots into [`docs/screenshots/`](docs/screenshots/) (or `docs/screenshots/whats_new/`), and mirror the entry at the top of [AudraPatchNotes.kt](app/src/main/java/com/audra/music/data/AudraPatchNotes.kt) so it also appears in-app under **Settings → About Audra → Patch Notes**. When a GitHub Release is built, [`scripts/compile_release_notes.py`](scripts/compile_release_notes.py) automatically compiles every patch since the previous release tag along with its What's New snapshots.
 
 ---
 
@@ -10,6 +10,17 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 **Date:** December 15, 2026
 
 > **Patch Highlights:** Expanded **Settings → Appearance** into a full UI customization studio with **Retro Cassette** & **Pulse Ring** visualizers, **4 Vinyl Deck Finishes**, an **Animated Wavy Seek Bar**, **3 Bottom Nav & MiniPlayer styles**, **4 Now Playing backdrops**, and global show/hide control for the **`Hi-Fi · OPUS 160 KBPS`** badge.
+
+### What's New — Snapshots
+
+<table align="center">
+  <tr>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/home.png" alt="Home & Quick Picks" width="240" />
+      <br /><sub><b>Home, MiniPlayer Controls &amp; Frosted Nav Pill</b></sub>
+    </td>
+  </tr>
+</table>
 
 ### New Features (`NEW`)
 - **Retro Cassette & Pulse Ring Visualizers:** Added a dual-reel smoked **Retro Cassette Deck** (whose tape spools wind from left to right as the song plays) and a **40-Bar Radial Pulse Ring** around circular album art—bringing Now Playing to 6 total visualizers.

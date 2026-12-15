@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve release version
         id: version
@@ -109,6 +111,23 @@ jobs:
           (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
           ls -lh dist/
 
+      - name: Compile release notes from PATCH_NOTES.md
+        shell: bash
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          python3 scripts/compile_release_notes.py \
+            --current-tag "${TAG}" \
+            --patch-notes PATCH_NOTES.md \
+            --screenshots-dir docs/screenshots \
+            --repo "${GITHUB_REPOSITORY}" \
+            --ref "${TAG}" \
+            --sha256-file "dist/Audra-${TAG}.apk.sha256" \
+            --output dist/RELEASE_NOTES.md
+          echo "=== Compiled Release Notes ==="
+          cat dist/RELEASE_NOTES.md
+
       - name: Publish APK to GitHub Packages
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.clean }}
@@ -121,23 +140,8 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Audra ${{ steps.version.outputs.tag }}
-          generate_release_notes: true
-          body: |
-            ## Audra ${{ steps.version.outputs.tag }}
-
-            Native Android audiophile music player built with Kotlin, Jetpack Compose, Material 3, and Media3 ExoPlayer.
-
-            ### Highlights
-            - **Home & Explore:** Spotify + YouTube Music hybrid home with inline live mood filters, country-localized **Top 20 Hits**, **New Releases**, and live **Moods & Genres** hubs.
-            - **Smart Search:** Live autocomplete suggestions, instant cached multi-category search (**Songs**, **Videos & Live**, **Albums**, **Playlists**, **Artists**, **Library**), and persisted recent searches.
-            - **Playback & Queue Engine:** Real YouTube Music Song Radio (`RDAMVM`) genre/band autoplay, 2-tier **Next in Queue / Next From** queue with drag-to-reorder handles, and offline download caching.
-            - **Audiophile DSP & Lyrics:** 10-band EQ with presets, peak limiter, Float32 pipeline, bit-perfect DAC support, and synced LRCLIB lyrics with high-contrast dark mode.
-            - **Integrations:** YouTube Music account sync, Spotify playlist paste-link & Share-to-Audra import, 1-tap Discord Rich Presence, Last.fm & ListenBrainz scrobbling, and Listen Together rooms.
-
-            ### Install
-            1. Download `Audra-${{ steps.version.outputs.tag }}.apk` below (Android 8.0+ / API 26+).
-            2. Verify integrity with `Audra-${{ steps.version.outputs.tag }}.apk.sha256` if desired.
-            3. Also published to **GitHub Packages** (`com.audra.music:audra-android:${{ steps.version.outputs.clean }}`).
+          body_path: dist/RELEASE_NOTES.md
+          generate_release_notes: false
           files: |
             dist/Audra-${{ steps.version.outputs.tag }}.apk
             dist/Audra-${{ steps.version.outputs.tag }}.apk.sha256
