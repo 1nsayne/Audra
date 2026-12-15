@@ -87,6 +87,7 @@ import com.audra.music.ui.screens.MoodCategoryDetailScreen
 import com.audra.music.ui.screens.MoodsAndGenresScreen
 import com.audra.music.ui.screens.NowPlayingScreen
 import com.audra.music.ui.screens.OutputAndTimerSheet
+import com.audra.music.ui.screens.PatchNotesScreen
 import com.audra.music.ui.screens.QueueBottomSheet
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
@@ -127,6 +128,7 @@ fun AudraApp(
     var showSettings by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showPatchNotes by remember { mutableStateOf(false) }
     var showAccountIntegrations by remember { mutableStateOf(false) }
     var showDiscordSettings by remember { mutableStateOf(false) }
     var showSpotifySettings by remember { mutableStateOf(false) }
@@ -184,8 +186,8 @@ fun AudraApp(
     BackHandler(
         enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
-            showListenTogether || showAccountIntegrations || showAppearance || showAbout ||
-            showSettings || showSearch || showHistory || activeCollection != null ||
+            showListenTogether || showAccountIntegrations || showAppearance || showPatchNotes ||
+            showAbout || showSettings || showSearch || showHistory || activeCollection != null ||
             uiState.activeMoodCategory != null || showMoodsAndGenres ||
             (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
     ) {
@@ -197,6 +199,7 @@ fun AudraApp(
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
             showAppearance -> showAppearance = false
+            showPatchNotes -> showPatchNotes = false
             showAbout -> showAbout = false
             showSettings -> showSettings = false
             activeCollection != null -> activeCollection = null
@@ -361,10 +364,18 @@ fun AudraApp(
                     )
                 }
 
+                showPatchNotes -> {
+                    PatchNotesScreen(
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showPatchNotes = false }
+                    )
+                }
+
                 showAbout -> {
                     AboutScreen(
                         bottomContentPadding = bottomListInset,
                         onBack = { showAbout = false },
+                        onOpenPatchNotes = { showPatchNotes = true },
                         onShowMessage = viewModel::showToast
                     )
                 }
@@ -638,6 +649,7 @@ fun AudraApp(
                         showListenTogether = false
                         showAccountIntegrations = false
                         showAppearance = false
+                        showPatchNotes = false
                         showAbout = false
                         showSettings = false
                     },

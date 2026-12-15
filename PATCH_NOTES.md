@@ -1,0 +1,56 @@
+# Audra — Patch Notes
+
+All notable updates, new features, performance buffs, UI/UX refinements, bugfixes, and security patches for **Audra**.
+
+> **How to add a new patch:** Prepend a new `## Patch X.Y.Z` section below and mirror the entry at the top of [AudraPatchNotes.kt](app/src/main/java/com/audra/music/data/AudraPatchNotes.kt) so it also appears in-app under **Settings → About Audra → Patch Notes**.
+
+---
+
+## Patch 1.1.5 — *Vinyl Studio & Seamless Playback*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Introducing the dedicated **Appearance Hub** with an animated **Vinyl Turntable** player & moving tonearm, instant ~240ms YouTube audio playback, silent 5-song offline queue caching, responsive layouts for every Android device, and in-app Patch Notes.
+
+### New Features (`NEW`)
+- **Settings → Appearance Hub & Vinyl Turntable:** Switch Now Playing between **Classic Card**, spinning **Vinyl Turntable** (with album art spinning inside the center label & an animated metallic tonearm that drops on Play, tracks song progress, and lifts off on Pause), **Holographic CD / SACD Disc**, and **Full-Bleed Editorial**. Customize **App Theme** (`AMOLED Black`, `Obsidian Dark`, `Midnight Navy`, `Warm Charcoal`), **7 Accent Colors**, artwork corners, and ambient glow with a live interactive preview.
+- **In-App Patch Notes (What's New):** League-style versioned changelog right inside **Settings → About Audra → Patch Notes** with category filters (`All`, `New`, `Improved`, `UI / UX`, `Bugfixes`, `Security`).
+- **Live Network Status Messages:** Floating dark-glass status pill displays **No connection**, **Slow connection**, and **Connected**, automatically resuming catalog refresh, queue prefetch, and scrobble sync when back online.
+- **Dedicated About Page, Ko-fi & GCash QR:** Clickable **About Audra** screen featuring creator credits (`Eljan F. Ajento (1nsayne)`), GitHub link, pre-filled Support Email, **Ko-fi** (`ko-fi.com/1nsayne`), and a high-res **GCash QR** dialog with 1-tap **Save QR to Gallery** and **Copy Mobile Number**.
+- **YouTube Music–Style History in Library:** Moved History out of Queue into Library (top-bar `↺` History clock icon + `History` tab) grouped by **Today**, **Yesterday**, **This week**, and **Earlier** (up to 100 tracks + Clear History).
+- **Automatic Test → Prod Versioning:** Local debug test builds auto-increment `VERSION_PATCH` & `VERSION_CODE` via `version.properties`, while production GitHub Releases publish that exact tested version APK.
+
+### Performance & Improvements (`BUFFED`)
+- **Instant Playback (~240ms) + Silent 5-Song Offline Queue:** Upgraded stream resolution to the `VISIONOS` InnerTube client with pre-warmed session tokens and a 450ms ExoPlayer start buffer. Up to 5 upcoming queued songs silently pre-cache to disk for 0ms skips and offline continuity.
+- **Responsive Layouts for All Android Devices:** Centralized `LocalAudraLayout` window-class metrics supporting compact small phones, short/split-screen windows, automatic 2-pane landscape & tablet Now Playing, and 2/3/4-column adaptive grids.
+- **Seamless Google Sign-In:** Dynamic Chromium user-agent, regional Google domains, Android Autofill, popup & back-navigation support, and zero-flash dark connecting overlay.
+
+### UI / UX Fixes (`UI / UX`)
+- **Minimized MiniPlayer Previous Button:** Added the left **Previous (`⏮`)** control beside Play/Pause and Next in the floating MiniPlayer with compact-width scaling.
+- **Bottom Navigation Icon Contrast:** Fixed active **Home / Explore / Library** icons becoming invisible on dark/monochrome album art using pure white active icons inside a frosted pill plus a minimum-lightness safeguard in `ArtworkPaletteExtractor`.
+- **Static Total Track Duration:** Right timestamp on Now Playing now shows static total duration (e.g., `4:13`) instead of counting down.
+- **Natural Silent Caching:** Removed technical "5 songs ready offline / Buffering" labels so background queue pre-caching works seamlessly behind the scenes.
+
+### Bugfixes (`BUGFIX`)
+- **Fixed HTTP 403 Playback Failure:** Resolved ExoPlayer `Source error (Response code: 403)` triggered by YouTube iOS PO-token gating by migrating to `VISIONOS` full HTTP 200 streams with automatic NewPipeExtractor fallback on retry.
+- **Fixed Pause Button & Lockscreen Next/Previous Controls:** Migrated `QueueForwardingPlayer` to Media3's official `ForwardingSimpleBasePlayer` so Pause, Play, end-of-track auto-advance, and Lockscreen / Notification / Bluetooth **Previous (`⏮`)** & **Next (`⏭`)** buttons all work reliably.
+
+### Security (`SECURITY`)
+- **Android Keystore AES-256-GCM Encryption:** Encrypted all persisted auth cookies & integration tokens at rest with automatic migration from plaintext.
+- **Network & Platform Hardening:** Enforced HTTPS-only `network_security_config`, set `android:allowBackup="false"`, authenticated & encrypted Listen Together payloads, restricted external `MediaSession` playlist mutation commands, and removed legacy Spotify/Discord WebViews.
+
+---
+
+## Patch 1.0.0 — *Initial Launch*
+**Date:** December 14, 2026
+
+> **Patch Highlights:** First public release of Audra on GitHub Releases & GitHub Packages — native Android audiophile music player blending Local Hi-Res FLAC/WAV playback with YouTube Music, synced lyrics, and 10-band DSP EQ.
+
+### New Features (`NEW`)
+- **Hybrid Home & Localized Explore:** Spotify + YouTube Music hybrid Home with live inline mood filters, country-localized **Top 20 Hits**, **New Releases**, and **Moods & Genres** hubs with real cover artwork.
+- **Multi-Category Smart Search:** Live autocomplete suggestions, cached search across **All**, **Songs**, **Videos**, **Albums**, **Playlists**, **Artists**, and **Library**, plus persisted recent searches.
+- **Smart Radio & Drag-to-Reorder Queue:** 2-tier queue (**Next in Queue** + **Next From**) with left-side drag handles and genre/artist-matched YouTube Music Song Radio autoplay.
+- **Audiophile DSP Engine & Synced Lyrics:** Float32 internal audio pipeline, 10-band EQ with presets, peak limiter, loudness normalization, bit-perfect USB DAC awareness, and LRCLIB synced lyrics with opaque dark readability mode.
+- **Integrations & Offline Downloads:** YouTube Music account sync, Spotify playlist paste-link & Share-to-Audra import, 1-tap Discord Rich Presence, Last.fm & ListenBrainz scrobbling, Listen Together rooms, and offline track caching.
+
+### UI / UX Fixes (`UI / UX`)
+- **Dark Obsidian Shimmer Loading:** Replaced procedural placeholder shapes with smooth animated dark shimmer skeletons and minimal matte-black fallback artwork across all screens.

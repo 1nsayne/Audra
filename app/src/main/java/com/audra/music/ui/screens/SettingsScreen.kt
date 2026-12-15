@@ -443,7 +443,7 @@ fun SettingsScreen(
         }
 
         // ABOUT Card (clickable -> opens dedicated AboutScreen)
-        if (matches("about", "audra", "version", "eljan", "1nsayne", "developer", "github", "coffee", "kape", "donate", "support", "email")) {
+        if (matches("about", "audra", "version", "patch", "changelog", "notes", "eljan", "1nsayne", "developer", "github", "coffee", "kape", "donate", "support", "email")) {
             item {
                 SettingsCardContainer(sectionLabel = "ABOUT") {
                     Row(

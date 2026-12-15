@@ -1,0 +1,162 @@
+package com.audra.music.data
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+
+enum class PatchChangeType(
+    val badge: String,
+    val filterLabel: String,
+    val color: Color
+) {
+    NEW("NEW", "New", Color(0xFF22C55E)),
+    IMPROVED("BUFFED", "Improved", Color(0xFF38BDF8)),
+    UI_FIX("UI / UX", "UI / UX", Color(0xFFA855F7)),
+    BUGFIX("BUGFIX", "Bugfixes", Color(0xFFFF6B6B)),
+    SECURITY("SECURITY", "Security", Color(0xFFF59E0B))
+}
+
+@Immutable
+data class PatchChangeItem(
+    val type: PatchChangeType,
+    val title: String,
+    val details: String
+)
+
+@Immutable
+data class PatchNoteRelease(
+    val version: String,
+    val codename: String,
+    val date: String,
+    val isLatest: Boolean = false,
+    val highlights: String,
+    val changes: List<PatchChangeItem>
+)
+
+/**
+ * Audra League-of-Legends–style Patch Notes Registry.
+ * To add a new patch, prepend a new [PatchNoteRelease] at the top of [releases]
+ * (and set `isLatest = false` on the previous entry).
+ */
+object AudraPatchNotes {
+
+    val releases: List<PatchNoteRelease> = listOf(
+        PatchNoteRelease(
+            version = "1.1.5",
+            codename = "Vinyl Studio & Seamless Playback",
+            date = "December 15, 2026",
+            isLatest = true,
+            highlights = "Introducing the dedicated Appearance Hub with an animated Vinyl Turntable player & moving tonearm, instant ~240ms YouTube audio playback, silent 5-song offline queue caching, responsive layouts for every Android screen, and League-style Patch Notes.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Settings → Appearance Hub & Vinyl Turntable",
+                    details = "Switch Now Playing between Classic Card, spinning Vinyl Turntable (with album art in the center label & animated moving tonearm that tracks song progress), Holographic CD / SACD Disc, and Full-Bleed Editorial. Also customize App Theme surfaces, 7 Accent Colors, artwork corners, and ambient glow with a live preview."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "In-App Patch Notes (What's New)",
+                    details = "Browse every Audra update by version with color-coded New, Buffed, UI / UX, Bugfix, and Security badges right inside Settings → About Audra."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Live Network Status Messages",
+                    details = "Floating dark-glass status pill alerts you on No connection, Slow connection (including buffering/resolve stalls), and auto-dismisses on Connected while automatically resuming prefetch & scrobbles."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Dedicated About Page, Ko-fi & GCash QR",
+                    details = "Added clickable About Audra page with creator credits, GitHub link, pre-filled Support Email, Ko-fi link, and a high-res GCash QR viewer with 1-tap Save QR to Gallery & Copy Mobile Number."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "YouTube Music–Style History in Library",
+                    details = "Moved listening history out of Queue and into Library with a top-bar History clock icon and a History tab grouped by Today, Yesterday, This week, and Earlier (up to 100 tracks + Clear History)."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.IMPROVED,
+                    title = "Instant Playback (~240ms) + Silent 5-Song Offline Queue",
+                    details = "Switched fast stream resolution to the VISIONOS InnerTube client with pre-warmed session tokens and a tuned 450ms ExoPlayer start buffer. The next 5 queued songs cache silently in the background for 0ms skips and uninterrupted offline listening."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.IMPROVED,
+                    title = "Responsive Layouts for All Android Devices",
+                    details = "Added adaptive window-class layout metrics supporting compact phones, short/split-screen windows, 2-pane landscape & tablet Now Playing, and 2/3/4-column grids."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.IMPROVED,
+                    title = "Seamless Google Sign-In Flow",
+                    details = "Upgraded YouTube Music Google sign-in with dynamic Chromium user-agent, regional Google domains, Android Autofill, in-flow back navigation, popup support, and a zero-flash connecting overlay."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Minimized MiniPlayer Previous Button",
+                    details = "Added the missing Previous (⏮) button beside Play/Pause and Next in the floating MiniPlayer, with responsive sizing on narrow screens."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Bottom Navigation Active Icon Visibility",
+                    details = "Fixed selected Home / Explore / Library icons disappearing when playing dark or monochrome album art by using a high-contrast pure white active icon inside a frosted pill and adding a minimum-lightness safeguard in ArtworkPaletteExtractor."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Static Total Track Duration",
+                    details = "Now Playing right timestamp now shows static total duration (e.g. 4:13) instead of counting down."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.BUGFIX,
+                    title = "Fixed HTTP 403 Playback Failure",
+                    details = "Resolved ExoPlayer Source Error (HTTP 403) caused by YouTube iOS client PO-token gating by migrating to VISIONOS full HTTP 200 streams with automatic NewPipeExtractor fallback on retry."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.BUGFIX,
+                    title = "Fixed Pause Button & Lockscreen Next/Previous Controls",
+                    details = "Replaced the custom ForwardingPlayer listener wrapper with Media3's official ForwardingSimpleBasePlayer so Pause, Play, end-of-track auto-advance, and both Lockscreen / Notification / Bluetooth Previous (⏮) & Next (⏭) controls work reliably."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.SECURITY,
+                    title = "Keystore AES-256-GCM Encryption & Hardening",
+                    details = "Encrypted all persisted tokens/cookies with Android Keystore AES-256-GCM, enforced HTTPS-only network_security_config, disabled cloud backup (allowBackup=false), encrypted Listen Together rooms, restricted external MediaSession playlist mutations, and removed legacy Spotify/Discord WebViews."
+                )
+            )
+        ),
+        PatchNoteRelease(
+            version = "1.0.0",
+            codename = "Initial Launch",
+            date = "December 14, 2026",
+            isLatest = false,
+            highlights = "First public release of Audra on GitHub Releases & Packages — a native Android audiophile music player blending Local Hi-Res FLAC/WAV playback with YouTube Music, synced lyrics, and 10-band DSP EQ.",
+            changes = listOf(
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Hybrid Home & Localized Explore",
+                    details = "Spotify + YouTube Music hybrid Home with live inline mood filters, country-localized Top 20 Hits, New Releases, and Moods & Genres hubs with real album cover art."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Multi-Category Smart Search",
+                    details = "Live autocomplete suggestions, instant cached search across All, Songs, Videos, Albums, Playlists, Artists, and Library, plus persisted recent searches."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Smart Radio & Drag-to-Reorder Queue",
+                    details = "2-tier Spotify/YT Music queue (Next in Queue + Next From) with smooth left-side drag handles and genre/artist-matched YouTube Music Song Radio autoplay."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Audiophile DSP Engine & Synced Lyrics",
+                    details = "Float32 internal audio pipeline, 10-band EQ with presets, peak limiter, loudness normalization, bit-perfect USB DAC awareness, and LRCLIB time-synced lyrics with high-contrast dark backdrop."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.NEW,
+                    title = "Integrations & Offline Downloads",
+                    details = "YouTube Music account sync, Spotify playlist paste-link & Share-to-Audra import, 1-tap Discord Rich Presence, Last.fm & ListenBrainz scrobbling, Listen Together rooms, and offline track caching."
+                ),
+                PatchChangeItem(
+                    type = PatchChangeType.UI_FIX,
+                    title = "Dark Obsidian Shimmer Loading",
+                    details = "Replaced procedural placeholder shapes with smooth dark obsidian shimmer skeletons and minimal matte-black fallback artwork across all screens."
+                )
+            )
+        )
+    )
+}

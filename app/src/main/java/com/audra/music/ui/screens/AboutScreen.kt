@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.AlertDialog
@@ -95,6 +96,7 @@ private val GcashBlue = Color(0xFF007DFE)
 fun AboutScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
+    onOpenPatchNotes: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -254,12 +256,13 @@ fun AboutScreen(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.09f))
+                        .clickable(onClick = onOpenPatchNotes)
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · What's New",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.88f)
+                        color = Color.White.copy(alpha = 0.90f)
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -287,6 +290,16 @@ fun AboutScreen(
         // Links & Support Card
         item {
             AboutCardSection(sectionLabel = "LINKS & SUPPORT") {
+                AboutActionRow(
+                    icon = Icons.Rounded.NewReleases,
+                    iconTint = Color(0xFFF3D27A),
+                    title = "Patch Notes",
+                    subtitle = "What's new, UI fixes, buffs & bugfixes",
+                    onClick = onOpenPatchNotes
+                )
+
+                AboutDividerLine()
+
                 AboutActionRow(
                     icon = Icons.Rounded.Code,
                     title = "GitHub",
