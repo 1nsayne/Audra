@@ -8,7 +8,7 @@
 
 # Audra
 
-**Native Android audiophile music player blending Local Hi-Res audio, instant YouTube Music streaming, Vinyl Turntable & Retro Cassette visualizers, silent 5-song offline queueing, 10-band DSP EQ, and synced lyrics.**
+**Native Android audiophile music player blending Local Hi-Res audio, instant YouTube Music streaming, Clear CD/SACD, Vinyl Turntable & Audio-Reactive visualizers, full Light/Dark/AMOLED themes, offline downloads, 10-band DSP EQ, and synced lyrics.**
 
 [![Release](https://img.shields.io/github/v/release/1nsayne/Audra?style=flat-square&color=1DB954&label=Release)](https://github.com/1nsayne/Audra/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/1nsayne/Audra/release.yml?style=flat-square&label=Release%20CI)](https://github.com/1nsayne/Audra/actions)
@@ -28,16 +28,38 @@
 <table align="center">
   <tr>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/homev1.png" alt="Audra Home Screen" width="235" />
+      <img src="./docs/screenshots/home.jpg" alt="Audra Hybrid Home &amp; MiniPlayer" width="205" />
       <br /><sub><b>Hybrid Home &amp; MiniPlayer</b></sub>
     </td>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/now_playing_vinyl.png" alt="Now Playing Vinyl Turntable" width="235" />
-      <br /><sub><b>Vinyl Turntable Player</b></sub>
+      <img src="./docs/screenshots/now_playing_cd.jpg" alt="Now Playing Clear CD / SACD Disc" width="205" />
+      <br /><sub><b>Clear CD / SACD Disc</b></sub>
     </td>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/lyrics.png" alt="Synced LRCLIB Lyrics" width="235" />
+      <img src="./docs/screenshots/now_playing_visualizer.jpg" alt="Real-Time Audio-Reactive Visualizer" width="205" />
+      <br /><sub><b>Audio-Reactive Visualizer</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/lyrics.jpg" alt="Synced LRCLIB Lyrics" width="205" />
       <br /><sub><b>Synced LRCLIB Lyrics</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/appearance_studio.jpg" alt="Appearance Studio Themes, Fonts &amp; Keep Screen On" width="205" />
+      <br /><sub><b>Themes, Fonts &amp; Layout</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/appearance_styles.jpg" alt="6 Now Playing Visualizers" width="205" />
+      <br /><sub><b>6 Player Visualizers</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/dsp_eq.png" alt="Equalizer &amp; 10-Band DSP" width="205" />
+      <br /><sub><b>10-Band DSP &amp; Equalizer</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="./docs/screenshots/about.jpg" alt="About Audra &amp; In-App Updates" width="205" />
+      <br /><sub><b>In-App Updates &amp; About</b></sub>
     </td>
   </tr>
 </table>
@@ -51,9 +73,9 @@
 | **Playback** | **Instant Start + Silent Offline Queue** | ~240ms stream resolution with up to 5 upcoming queued songs silently pre-cached on disk for gapless, unstable-network continuity. |
 | **Visuals** | **Appearance Studio (Themes, Fonts & Visualizers)** | **System, Light, Dark & AMOLED** themes, selectable fonts (*YT Music*, *Apple Music*, *Spotify*), spinning **Vinyl Turntable**, **Clear CD Sleeve**, **Retro Cassette**, **Real-Time Audio-Reactive Visualizer** (512-pt FFT), and live inline lyrics in Now Playing. |
 | **Offline** | **Complete Offline Downloads** | Saves songs directly into `Music/Audra` on your phone with bundled cover artwork, title/artist metadata, synced `.lrc` lyrics, and a dedicated **Downloads** manager. |
-| **Audio** | **Audiophile DSP & Local Hi-Res** | Float32 audio pipeline, 10-band graphic EQ with presets, peak limiter, loudness normalization, USB DAC awareness, and `FLAC` / `WAV` / `ALAC` playback. |
-| **Discovery** | **Spotify + YouTube Music Hybrid** | Live mood filters, country-localized **Top 20 Hits**, **New Releases**, **Moods & Genres**, real Song Radio autoplay, and instant multi-category search. |
-| **Security** | **Encrypted On-Device Credentials** | Android Keystore **AES-256-GCM** encrypted auth cookies & tokens, HTTPS-only network policy, and `allowBackup="false"`. |
+| **Audio** | **Clean Equalizer, 10-Band DSP & Local Hi-Res** | Simple **Bass / Vocals / Treble** controls with presets, expandable **Advanced 10-Band EQ**, gapless playback, loudness normalization, crossfade, USB DAC awareness, and `FLAC` / `WAV` / `ALAC` playback. |
+| **Discovery** | **Spotify + YouTube Music Hybrid** | Pull-to-refresh Home, live mood filters, clickable **Artist** profiles, country-localized **Top 20 Hits**, **New Releases**, **Moods & Genres**, real Song Radio autoplay, and instant multi-category search. |
+| **Updates & Security** | **In-App Updates & Encrypted Credentials** | Seamless in-place APK upgrades via **Check for Updates** (no uninstall needed), Android Keystore **AES-256-GCM** encrypted auth cookies & tokens, HTTPS-only network policy, and `allowBackup="false"`. |
 
 ---
 
@@ -65,11 +87,11 @@
 - **Deep UI Customization:** Live interactive preview in **Settings → Appearance** for **System, Light, Dark & AMOLED** themes, dropdown **Font Picker** (*System*, *Plus Jakarta Sans*, *Inter*, *DM Sans*), **Keep Screen On** (*Off*, *Now Playing*, *Always*), **Current Lyrics Above Title** toggle, **3 Seek Bar Styles** (*Smooth*, *Animated Wavy*, *Minimal*), **3 Bottom Nav Styles**, **3 MiniPlayer Styles**, artwork corner radius, and a global **Show `Hi-Fi · OPUS 160 KBPS` Badge** toggle.
 
 ### Home & Discovery
-- **Hybrid Spotify + YouTube Music Home:** Quick shortcut tiles, **Listen again** carousel, horizontally swipeable 4-song **Quick picks**, **Your playlists & albums**, **Top charts**, and **New releases**.
+- **Hybrid Spotify + YouTube Music Home:** Pull-to-refresh recommendations, quick shortcut tiles, **Listen again** carousel, horizontally swipeable 4-song **Quick picks**, **Your playlists & albums**, **Top charts**, and **New releases**.
 - **Smart Home Filters & Inline Live Moods:** Filter Home by **All**, **Music**, **Playlists**, or **Local**, or tap live mood pills (**Chill**, **Energize**, **Focus**, **Workout**, **Feel good**, **Romance**, **Party**, **Sleep**) to update Home inline.
-- **Country-Localized Explore:** Automatically detects your country for daily **Top 20 Hits**, **Top 20 Global**, **New Releases**, and live **Moods & Genres** hubs (including local genres such as **OPM** in the Philippines).
+- **Clickable Artists & Country-Localized Explore:** Tap any artist name to view their full profile, top songs, and discography, plus automatic country detection for daily **Top 20 Hits**, **Top 20 Global**, **New Releases**, and live **Moods & Genres** hubs (including local genres such as **OPM** in the Philippines).
 - **Responsive Across Android Devices:** Adaptive `LocalAudraLayout` metrics scale cleanly across compact phones, tall displays, split-screen windows, landscape 2-pane Now Playing, and tablets.
-- **Dark Shimmer Loading:** Pure dark obsidian shimmer placeholders while artwork and feeds load.
+- **Full Light, Dark & AMOLED Parity:** Theme-aware surfaces, sheets, dialogs, and shimmer placeholders across every screen.
 
 ### Fast Multi-Category Search
 - **Live Autocomplete Suggestions:** Instant query completions as you type with one-tap fill (`↖`) or immediate submit.
@@ -82,9 +104,10 @@
 - **Live Network Status Banner:** Subtle floating dark-glass status pill notifies you on **No connection**, **Slow connection**, and **Connected**, automatically resuming feed sync and scrobbles when online.
 - **2-Tier Smart Queue & Lockscreen Controls:** Separate **Next in queue** and **Next from** sections with left-side drag-to-reorder handles, real YouTube Music Song Radio (`RDAMVM`) autoplay, full Lockscreen / Notification / Bluetooth **Previous (`⏮`)** & **Next (`⏭`)** support, and a floating MiniPlayer with `[⏮] [▶/⏸] [⏭]`.
 
-### Audiophile DSP & Synced Lyrics
-- **10-Band Graphic Equalizer & DSP:** Built-in presets (*Flat*, *Audiophile*, *Deep Sub*, *Vocal Air*, *Late Night*, *Studio Ref*), custom band tuning, preamp gain, peak limiter, gapless playback, loudness normalization, and USB DAC / audio output detection.
-- **Dynamic Artwork Theme & Synced Lyrics:** Ambient artwork-driven player gradients in cover mode, switching automatically to a high-contrast opaque dark backdrop with synchronized **LRCLIB** lyrics when reading lyrics.
+### Audiophile DSP, Sleep Timer & Synced Lyrics
+- **Clean Equalizer + Expandable 10-Band DSP:** Quick presets (*Flat*, *Audiophile*, *Deep Sub*, *Vocal Air*, *Rock*, *Late Night*, *Studio Ref*), intuitive **Bass / Vocals / Treble** sliders, **Normalize volume**, **Gapless playback**, and **Crossfade**, plus an expandable **Advanced** section with a full 10-band graphic EQ (`31 Hz – 16 kHz`), preamp gain, peak limiter, and USB DAC / audio output detection.
+- **Separate Wi-Fi & Mobile Data Quality:** Dedicated clickable quality selectors in **Settings** for streaming over Wi-Fi vs. mobile data, plus a quick **Sleep Timer** right in the player header.
+- **Persistent Artwork Tint & Synced Lyrics:** Persistent album-driven backdrop tinting across restarts, live **Current Lyrics Above Title** inline preview, and synchronized **LRCLIB** lyrics with clean back-to-player navigation.
 
 ### Library, Listening History & Playlist Controls
 - **YouTube Music–Style Listening History:** Dedicated **History** tab & top-bar `↺` button inside **Library**, grouped by **Today**, **Yesterday**, **This week**, and **Earlier** (up to 100 tracks with Play All, Shuffle, and Clear History).
@@ -94,7 +117,7 @@
 - **Seamless YouTube Music Sign-In:** Sign in with your Google account to sync Liked Songs, personal playlists, and profile avatar—stored encrypted via Android Keystore AES-256-GCM.
 - **Spotify Playlist Import:** Paste any public Spotify playlist or album link (including `spotify.link` / `spoti.fi` short links) or use **Share → Audra** directly from Spotify.
 - **Discord Rich Presence & Scrobbling:** 1-tap sign-in via Discord Remote Auth v2 with live timestamps, native **Last.fm** and **ListenBrainz** scrobbling with offline retry queue, and encrypted **Listen Together** rooms.
-- **In-App Patch Notes:** Browse every update directly inside **Settings → About Audra → Patch Notes** with League-style highlights and category filter pills (`New`, `Improved`, `UI / UX`, `Bugfixes`, `Security`).
+- **Seamless In-App Updates & Changelog:** Automatic update prompt when a newer release ships—download in the background while keeping music playing, upgrade seamlessly in-place without uninstalling, and browse summarized release highlights inside **Settings → About → What's New**.
 
 ---
 
@@ -105,6 +128,7 @@
 2. Under **Assets**, download `Audra-v<version>.apk` (Android 8.0 / API 26 or newer).
 3. *(Optional)* Verify the APK against the attached `.sha256` checksum file (or the SHA-256 hash printed in the release notes).
 4. Open the APK on your Android device and allow installation from unknown sources if prompted.
+5. **Future Updates:** Once installed, future releases update directly inside **Settings → About → Check for Updates** (or via the automatic in-app update dialog) without uninstalling or losing your library.
 
 ### Option 2: GitHub Packages
 Every production release APK is also published as a Maven artifact under [**GitHub Packages**](https://github.com/1nsayne/Audra/packages):
@@ -194,19 +218,19 @@ The signed APK is written to `app/build/outputs/apk/release/app-release.apk`.
 [`.github/workflows/release.yml`](.github/workflows/release.yml) runs automatically whenever a version tag matching `v*` is pushed—or when triggered manually via **Actions → Release & Packages → Run workflow** (leaving the version input blank publishes the exact tested version in [`version.properties`](./version.properties)):
 
 ```bash
-git tag -a v1.1.6 -m "Audra v1.1.6"
-git push origin v1.1.6
+git tag -a v1.2.07 -m "Audra v1.2.07"
+git push origin v1.2.07
 ```
 
 ### Release Notes Compilation Rules
 Every GitHub Release automatically runs [`scripts/compile_release_notes.py`](./scripts/compile_release_notes.py):
-1. **Cumulative Patch Rollup:** Detects the previous release tag (e.g. `v1.0.0`) and compiles **every** `## Patch X.Y.Z` entry in [`PATCH_NOTES.md`](./PATCH_NOTES.md) strictly newer than the previous tag up through the current version into one unified, categorized changelog (`New Features`, `Performance & Improvements`, `UI / UX Fixes`, `Bugfixes`, `Security`).
+1. **Cumulative Patch Rollup:** Detects the previous release tag (e.g. `v1.2.05`) and compiles **every** `## Patch X.Y.Z` entry in [`PATCH_NOTES.md`](./PATCH_NOTES.md) strictly newer than the previous tag up through the current version into one unified, categorized changelog (`New`, `Improvements`, `Design & UI`, `Fixes`, `Privacy & Security`).
 2. **What's New Visual Snapshots:** Automatically embeds screenshots referenced inside the included patches plus showcase images in `docs/screenshots/` (and release-specific highlights in `docs/screenshots/whats_new/`), pinned to the release tag so historical releases never break.
-   - Recommended filenames in `docs/screenshots/`: `home.png`, `now_playing_vinyl.png`, `appearance_studio.png`, `explore.png`, `patch_notes.png` (or any custom screenshot inside `docs/screenshots/whats_new/`).
+   - Active showcase files in `docs/screenshots/`: `home.jpg`, `now_playing_cd.jpg`, `now_playing_visualizer.jpg`, `lyrics.jpg`, `appearance_studio.jpg`, `appearance_styles.jpg`, `dsp_eq.png`, `about.jpg`.
 3. **Verification & Compare Links:** Embeds the built APK's **SHA-256** checksum, GitHub Packages Maven coordinates, and the full GitHub commit comparison link (`prev_tag...current_tag`).
 
-### Optional Persistent Signing Secrets
-To keep the same signing certificate across updates so users can upgrade without uninstalling, configure these secrets in **Settings → Secrets and variables → Actions**:
+### Persistent Release Signing Secrets
+The release workflow requires a permanent release keystore in **Settings → Secrets and variables → Actions** so every release shares the exact same signing certificate and users can upgrade seamlessly in-place without uninstalling:
 - `AUDRA_KEYSTORE_BASE64` — Base64-encoded `.jks` / `.keystore` file
 - `AUDRA_KEYSTORE_PASSWORD` — Keystore password
 - `AUDRA_KEY_ALIAS` — Signing key alias (default: `audra`)
@@ -219,5 +243,7 @@ To keep the same signing certificate across updates so users can upgrade without
 Built by **Eljan F. Ajento (`1nsayne`)**
 
 - **GitHub:** [@1nsayne](https://github.com/1nsayne)
+- **Facebook:** [facebook.com/1nsayne](https://www.facebook.com/1nsayne)
+- **Instagram:** [@_yashiooo](https://www.instagram.com/_yashiooo/)
 - **Support Email:** [eljanajento2003@gmail.com](mailto:eljanajento2003@gmail.com)
-- **Buy me a coffee:** [ko-fi.com/1nsayne](https://ko-fi.com/1nsayne) *(GCash QR is also available in-app under **Settings → About Audra**)*
+- **Buy me a coffee:** [ko-fi.com/1nsayne](https://ko-fi.com/1nsayne) *(GCash QR is also available in-app under **Settings → About**)*

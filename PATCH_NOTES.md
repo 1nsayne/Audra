@@ -266,15 +266,15 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 <table align="center">
   <tr>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/homev1.png" alt="Home &amp; Quick Picks" width="220" />
+      <img src="./docs/screenshots/archive/homev1.png" alt="Home &amp; Quick Picks" width="220" />
       <br /><sub><b>Home &amp; MiniPlayer Controls</b></sub>
     </td>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/now_playing_vinyl.png" alt="Vinyl Turntable Player" width="220" />
+      <img src="./docs/screenshots/archive/now_playing_vinyl.png" alt="Vinyl Turntable Player" width="220" />
       <br /><sub><b>Now Playing · Vinyl Turntable</b></sub>
     </td>
     <td align="center" valign="top">
-      <img src="./docs/screenshots/lyrics.png" alt="Synced LRCLIB Lyrics" width="220" />
+      <img src="./docs/screenshots/archive/lyrics.png" alt="Synced LRCLIB Lyrics" width="220" />
       <br /><sub><b>LRCLIB Synced Lyrics</b></sub>
     </td>
   </tr>

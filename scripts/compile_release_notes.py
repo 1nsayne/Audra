@@ -43,23 +43,27 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 # Ordered showcase screenshots with human-friendly captions.
 CURATED_SCREENSHOTS: List[Tuple[str, str]] = [
     ("whats_new", "What's New"),
-    ("home", "Home & Quick Picks"),
+    ("home", "Hybrid Home & MiniPlayer"),
     ("homev1", "Home & Quick Picks"),
+    ("now_playing_cd", "Clear CD / SACD Disc"),
+    ("now_playing_visualizer", "Audio-Reactive Visualizer"),
     ("now_playing_vinyl", "Now Playing · Vinyl Turntable"),
     ("vinyl", "Vinyl Turntable Player"),
     ("now_playing_cassette", "Now Playing · Retro Cassette"),
     ("cassette", "Retro Cassette Deck"),
-    ("now_playing_pulse", "Now Playing · Pulse Ring"),
+    ("now_playing_pulse", "Now Playing · Audio Reactive"),
     ("now_playing", "Now Playing"),
+    ("lyrics", "Synced LRCLIB Lyrics"),
+    ("appearance_studio", "Themes, Fonts & Layout"),
+    ("appearance_styles", "6 Player Visualizers"),
     ("appearance", "Appearance Studio"),
-    ("appearance_studio", "Appearance Studio"),
+    ("dsp_eq", "10-Band DSP & Equalizer"),
     ("explore", "Explore & Local Top 20"),
     ("search", "Smart Multi-Category Search"),
     ("library", "Library & History"),
     ("queue", "2-Tier Smart Queue"),
-    ("lyrics", "Synced Lyrics"),
     ("patch_notes", "In-App Patch Notes"),
-    ("about", "About & Support"),
+    ("about", "In-App Updates & About"),
 ]
 
 CATEGORY_ORDER: List[Tuple[str, str]] = [
