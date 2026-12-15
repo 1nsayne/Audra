@@ -6,6 +6,16 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.2.06 — *Seamless In-Place Updates*
+**Date:** December 15, 2026
+
+> **Patch Highlights:** Enabled permanent release signing across local and GitHub Release builds so Audra updates smoothly in-place without uninstalling or losing your playlists, history, or downloads.
+
+### Improvements (`BUFFED`)
+- **Seamless In-Place Updates:** Every official Audra release is now signed with a permanent release certificate (V1/V2/V3) so updating to newer versions preserves all your settings, playlists, listening history, and offline downloads automatically.
+
+---
+
 ## Patch 1.2.05 — *Fix Phantom "Audra" Playlist from Downloads on Home*
 **Date:** December 15, 2026
 

@@ -118,6 +118,11 @@ object AudraPatchNotes {
                     // Improvements
                     PatchChangeItem(
                         type = PatchChangeType.IMPROVED,
+                        title = "Seamless in-place updates",
+                        details = "Official Audra releases now share a permanent signing certificate so future updates install right over your current version without uninstalling or losing your playlists and settings."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.IMPROVED,
                         title = "Complete Light Mode polish, unified headers & smoother navigation",
                         details = "Fixed Light, Dark, and AMOLED contrast across Artist pages, Playlists, Search, Moods, Settings sub-screens, dialogs, and loading shimmers, unified Home/Explore/Library headers, added Delete confirmation in Downloads, stacked top banners cleanly, and added smooth screen transitions."
                     ),
