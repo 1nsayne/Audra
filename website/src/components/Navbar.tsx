@@ -16,6 +16,7 @@ const NAV_LINKS = [
   { href: "/#player", label: "Player" },
   { href: "/#sound", label: "Sound" },
   { href: "/#screens", label: "Screens" },
+  { href: "/#install", label: "Install" },
   { href: "/changelog", label: "Changelog" },
   { href: "/#faq", label: "FAQ" },
 ];

@@ -41,6 +41,9 @@ export function Footer() {
             <Link href="/#download" className="hover:text-[var(--text-primary)]">
               Download
             </Link>
+            <Link href="/#install" className="hover:text-[var(--text-primary)]">
+              Install Guide
+            </Link>
             <Link href="/changelog" className="hover:text-[var(--text-primary)]">
               Changelog
             </Link>

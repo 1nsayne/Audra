@@ -76,6 +76,16 @@ export function HeroSection({ release }: HeroSectionProps) {
               </a>
             </div>
 
+            <Link
+              href="/#install"
+              className="mt-4 inline-flex items-center gap-1 text-xs text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-primary)]"
+            >
+              First time installing an APK?{" "}
+              <span className="underline decoration-[var(--border-strong)] underline-offset-4">
+                Read the step-by-step Android guide
+              </span>
+            </Link>
+
             {/* Quiet Technical Spec Strip (Hairline-only, no boxes) */}
             <dl className="mt-12 grid w-full max-w-lg grid-cols-2 gap-x-8 gap-y-5 border-t border-[var(--border-subtle)] pt-6 sm:grid-cols-4">
               {[
