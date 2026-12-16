@@ -17,7 +17,7 @@
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/1nsayne)
 
-[**Download Latest APK**](https://github.com/1nsayne/Audra/releases/latest) · [**Patch Notes (What's New)**](./PATCH_NOTES.md) · [**GitHub Packages**](https://github.com/1nsayne/Audra/packages) · [**Report an Issue**](https://github.com/1nsayne/Audra/issues)
+[**Official Website**](https://audra-player.vercel.app) · [**Download Latest APK**](https://github.com/1nsayne/Audra/releases/latest) · [**Patch Notes (What's New)**](./PATCH_NOTES.md) · [**GitHub Packages**](https://github.com/1nsayne/Audra/packages) · [**Report an Issue**](https://github.com/1nsayne/Audra/issues)
 
 </div>
 
@@ -247,3 +247,11 @@ Built by **Eljan F. Ajento (`1nsayne`)**
 - **Instagram:** [@_yashiooo](https://www.instagram.com/_yashiooo/)
 - **Support Email:** [eljanajento2003@gmail.com](mailto:eljanajento2003@gmail.com)
 - **Buy me a coffee:** [ko-fi.com/1nsayne](https://ko-fi.com/1nsayne) *(GCash QR is also available in-app under **Settings → About**)*
+
+---
+
+## Disclaimer & License
+
+**Disclaimer:** Audra is an independent, open-source music player and is **not affiliated with, endorsed by, or connected to Google, YouTube, Spotify, Discord, or Last.fm**. All product names, logos, and trademarks are the property of their respective owners. Audra does not host or distribute copyrighted audio; users are solely responsible for complying with applicable copyright laws and third-party terms of service.
+
+**License:** Released under the [MIT License](./LICENSE).

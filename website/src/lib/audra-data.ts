@@ -37,6 +37,7 @@ export interface FaqItem {
 
 export const AUDRA_LINKS = {
   repo: "https://github.com/1nsayne/Audra",
+  license: "https://github.com/1nsayne/Audra/blob/main/LICENSE",
   releasesLatest: "https://github.com/1nsayne/Audra/releases/latest",
   releasesAll: "https://github.com/1nsayne/Audra/releases",
   packages: "https://github.com/1nsayne/Audra/packages",

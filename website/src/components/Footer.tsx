@@ -60,10 +60,26 @@ export function Footer() {
 
         <div className="mt-6 flex flex-col justify-between gap-2 border-t border-[var(--border-subtle)] pt-6 text-[11px] text-[var(--text-tertiary)] sm:flex-row sm:items-center">
           <span>
-            © {new Date().getFullYear()} {AUDRA_META.name} · {AUDRA_META.developer}
+            © {new Date().getFullYear()} {AUDRA_META.name} · {AUDRA_META.developer} ·{" "}
+            <a
+              href={AUDRA_LINKS.license}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline decoration-[var(--border-strong)] underline-offset-4 hover:text-[var(--text-primary)]"
+            >
+              MIT License
+            </a>
           </span>
           <span className="font-mono">Android 8.0+ (API 26)</span>
         </div>
+
+        <p className="mt-4 max-w-4xl text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+          Disclaimer: Audra is an independent, open-source project and is not affiliated with,
+          endorsed by, or connected to Google, YouTube, Spotify, Discord, or Last.fm. All product
+          names, logos, and trademarks belong to their respective owners. Audra does not host or
+          distribute copyrighted music; users are solely responsible for complying with applicable
+          copyright laws and third-party terms of service.
+        </p>
       </div>
     </footer>
   );
