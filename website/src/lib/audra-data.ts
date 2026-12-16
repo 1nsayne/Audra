@@ -1,0 +1,397 @@
+export interface ScreenshotItem {
+  id: string;
+  src: string;
+  title: string;
+  subtitle: string;
+  category: "Player" | "Discovery" | "Customization" | "Audio" | "System";
+  aspect?: "tall" | "standard";
+}
+
+export interface EqPreset {
+  id: string;
+  name: string;
+  description: string;
+  bass: number;
+  vocals: number;
+  treble: number;
+  bands: [number, number, number, number, number, number, number, number, number, number];
+}
+
+export interface PatchEntry {
+  version: string;
+  title: string;
+  date: string;
+  highlight: string;
+  badge: "Latest" | "UI & UX" | "Feature" | "Fix";
+  items: {
+    tag: "NEW" | "IMPROVED" | "FIX" | "SECURITY";
+    label: string;
+    detail: string;
+  }[];
+}
+
+export interface FaqItem {
+  question: string;
+  answer: string;
+}
+
+export const AUDRA_LINKS = {
+  repo: "https://github.com/1nsayne/Audra",
+  releasesLatest: "https://github.com/1nsayne/Audra/releases/latest",
+  releasesAll: "https://github.com/1nsayne/Audra/releases",
+  packages: "https://github.com/1nsayne/Audra/packages",
+  issues: "https://github.com/1nsayne/Audra/issues",
+  patchNotes: "https://github.com/1nsayne/Audra/blob/main/PATCH_NOTES.md",
+  kofi: "https://ko-fi.com/1nsayne",
+  githubProfile: "https://github.com/1nsayne",
+  facebook: "https://www.facebook.com/1nsayne",
+  instagram: "https://www.instagram.com/_yashiooo/",
+  email: "mailto:eljanajento2003@gmail.com",
+  emailAddress: "eljanajento2003@gmail.com",
+} as const;
+
+export const AUDRA_META = {
+  name: "Audra",
+  tagline: "Native Android audiophile music player",
+  fallbackVersion: "1.2.06",
+  fallbackTag: "v1.2.06",
+  fallbackBuild: 40,
+  fallbackDate: "December 15, 2026",
+  minAndroid: "Android 8.0+ (API 26)",
+  developer: "Eljan F. Ajento",
+  handle: "1nsayne",
+  mavenCoordinates: "com.audra.music:audra-android",
+} as const;
+
+export const HERO_SHOWCASE_SCREENS = [
+  {
+    id: "cd",
+    label: "Clear CD / SACD",
+    caption: "Translucent sleeve disc, metallic tonearm & live inline lyric",
+    src: "/screenshots/now_playing_cd.jpg",
+    glow: "rgba(186, 78, 56, 0.34)",
+  },
+  {
+    id: "visualizer",
+    label: "Audio-Reactive",
+    caption: "64 symmetrical FFT spectrum bars synced to live bass, vocals & treble",
+    src: "/screenshots/now_playing_visualizer.jpg",
+    glow: "rgba(196, 86, 62, 0.32)",
+  },
+  {
+    id: "home",
+    label: "Hybrid Home",
+    caption: "Spotify + YouTube Music feed, live mood pills & floating MiniPlayer",
+    src: "/screenshots/home.jpg",
+    glow: "rgba(57, 217, 138, 0.22)",
+  },
+  {
+    id: "dsp",
+    label: "10-Band DSP",
+    caption: "31 Hz – 16 kHz graphic EQ, gapless playback, crossfade & USB DAC",
+    src: "/screenshots/dsp_eq.png",
+    glow: "rgba(57, 217, 138, 0.20)",
+  },
+  {
+    id: "lyrics",
+    label: "Synced Lyrics",
+    caption: "Time-synced LRCLIB lyrics with instant return to Now Playing",
+    src: "/screenshots/lyrics.jpg",
+    glow: "rgba(182, 92, 74, 0.28)",
+  },
+] as const;
+
+export const GALLERY_SCREENSHOTS: ScreenshotItem[] = [
+  {
+    id: "home",
+    src: "/screenshots/home.jpg",
+    title: "Hybrid Home & MiniPlayer",
+    subtitle: "Quick picks, Listen again, mood filters & frosted MiniPlayer",
+    category: "Discovery",
+  },
+  {
+    id: "cd",
+    src: "/screenshots/now_playing_cd.jpg",
+    title: "Clear CD / SACD Disc",
+    subtitle: "Album sleeve, translucent spinning disc, gold tonearm & live lyric",
+    category: "Player",
+  },
+  {
+    id: "visualizer",
+    src: "/screenshots/now_playing_visualizer.jpg",
+    title: "Real-Time Audio-Reactive",
+    subtitle: "Bit-transparent 512-pt FFT engine — 64 precision bars, zero mic permission",
+    category: "Player",
+  },
+  {
+    id: "vinyl",
+    src: "/screenshots/now_playing_vinyl.png",
+    title: "Vinyl Turntable Deck",
+    subtitle: "Spinning record, 4 hardware finishes & progress-tracking tonearm",
+    category: "Player",
+  },
+  {
+    id: "lyrics",
+    src: "/screenshots/lyrics.jpg",
+    title: "Synced LRCLIB Lyrics",
+    subtitle: "Line-by-line synchronized lyrics cached offline with every download",
+    category: "Player",
+  },
+  {
+    id: "appearance-studio",
+    src: "/screenshots/appearance_studio.jpg",
+    title: "Themes, Fonts & Layout",
+    subtitle: "System, Light, Dark & AMOLED themes plus bundled font families",
+    category: "Customization",
+  },
+  {
+    id: "appearance-styles",
+    src: "/screenshots/appearance_styles.jpg",
+    title: "6 Player Visualizers",
+    subtitle: "Interactive live preview in Settings → Appearance",
+    category: "Customization",
+  },
+  {
+    id: "dsp-eq",
+    src: "/screenshots/dsp_eq.png",
+    title: "10-Band DSP & Equalizer",
+    subtitle: "Quick Bass / Vocals / Treble controls plus expandable 10-band EQ",
+    category: "Audio",
+  },
+  {
+    id: "about",
+    src: "/screenshots/about.jpg",
+    title: "In-App Updates & About",
+    subtitle: "Seamless in-place APK upgrades & summarized What's New notes",
+    category: "System",
+  },
+];
+
+export const EQ_BAND_LABELS = ["31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"] as const;
+
+export const EQ_PRESETS: EqPreset[] = [
+  {
+    id: "audiophile",
+    name: "Audiophile",
+    description: "Gentle low-end weight and open air sparkle without coloring mids.",
+    bass: 1,
+    vocals: 0,
+    treble: 2,
+    bands: [2, 1, 0, 0, 0, 0, 1, 2, 2, 2],
+  },
+  {
+    id: "flat",
+    name: "Flat",
+    description: "Pure reference output straight through ExoPlayer & USB DACs.",
+    bass: 0,
+    vocals: 0,
+    treble: 0,
+    bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  },
+  {
+    id: "deep-sub",
+    name: "Deep Sub",
+    description: "Tactile sub-bass rumble tuned for IEMs and closed-back headphones.",
+    bass: 5,
+    vocals: -1,
+    treble: 1,
+    bands: [6, 5, 3, 1, -1, -1, 0, 1, 1, 2],
+  },
+  {
+    id: "vocal-air",
+    name: "Vocal Air",
+    description: "Forward acoustic clarity for OPM ballads, live sessions & vocals.",
+    bass: -1,
+    vocals: 4,
+    treble: 3,
+    bands: [-1, -1, 0, 1, 3, 4, 4, 3, 2, 3],
+  },
+  {
+    id: "rock",
+    name: "Rock",
+    description: "Punchy kick drums, crisp cymbals and full-bodied guitar presence.",
+    bass: 3,
+    vocals: 1,
+    treble: 3,
+    bands: [4, 3, 2, 0, -1, 1, 2, 3, 4, 3],
+  },
+  {
+    id: "late-night",
+    name: "Late Night",
+    description: "Warm, fatigue-free curve crafted for quiet low-volume listening.",
+    bass: 2,
+    vocals: 1,
+    treble: -2,
+    bands: [2, 2, 1, 1, 1, 0, -1, -2, -2, -3],
+  },
+  {
+    id: "studio-ref",
+    name: "Studio Ref",
+    description: "Micro-balanced monitoring curve with controlled upper-mid detail.",
+    bass: 0,
+    vocals: 1,
+    treble: 1,
+    bands: [1, 0, 0, 0, 1, 1, 1, 1, 0, 1],
+  },
+];
+
+export const PATCH_NOTES: PatchEntry[] = [
+  {
+    version: "1.2.06",
+    title: "Seamless In-Place Updates",
+    date: "December 15, 2026",
+    highlight:
+      "Enabled permanent release signing across local and GitHub Release builds so Audra updates smoothly in-place without uninstalling or losing playlists, history, or downloads.",
+    badge: "Latest",
+    items: [
+      {
+        tag: "IMPROVED",
+        label: "Permanent Release Certificate (V1/V2/V3)",
+        detail:
+          "Every official Audra release shares the same permanent signing key so upgrading preserves your library, settings, listening history, and offline downloads automatically.",
+      },
+    ],
+  },
+  {
+    version: "1.2.05",
+    title: "Clean Local Album Scanning",
+    date: "December 15, 2026",
+    highlight:
+      "Prevented downloaded songs in Music/Audra from spawning a duplicate 'Audra' album tile on Home and automatically pruned empty local collections.",
+    badge: "Fix",
+    items: [
+      {
+        tag: "FIX",
+        label: "No Phantom 'Audra' Playlist on Home",
+        detail:
+          "Excluded Audra's managed Music/Audra downloads directory from the local album scanner so offline downloads remain cleanly inside Downloads.",
+      },
+      {
+        tag: "FIX",
+        label: "Automatic Empty Collection Pruning",
+        detail:
+          "Deleted tracks are removed immediately from local collections without leaving ghost cards behind.",
+      },
+    ],
+  },
+  {
+    version: "1.2.04",
+    title: "Full Light Mode Parity & Calm Monochrome Polish",
+    date: "December 15, 2026",
+    highlight:
+      "Completed a full UI/UX polish pass — every screen, shimmer, dialog, and overlay adapts cleanly across Light, Dark, and AMOLED themes with unified headers and 150ms crossfade navigation.",
+    badge: "UI & UX",
+    items: [
+      {
+        tag: "IMPROVED",
+        label: "Complete Light, Dark & AMOLED Parity",
+        detail:
+          "Playlist, Artist, Search, Explore, Integrations, About, Update overlays, and loading shimmers all follow your active theme seamlessly.",
+      },
+      {
+        tag: "IMPROVED",
+        label: "Safer Downloads & Larger Touch Targets",
+        detail:
+          "Added delete confirmations in Downloads, wider 38dp–40dp touch targets across rows, and non-overlapping top status banners.",
+      },
+    ],
+  },
+  {
+    version: "1.2.03",
+    title: "Complete Offline Downloads (Art + Tags + Synced Lyrics)",
+    date: "December 15, 2026",
+    highlight:
+      "Offline downloads now bundle album cover artwork, complete title/artist metadata in Music/Audra, and synced .lrc lyrics so everything works 100% offline.",
+    badge: "Feature",
+    items: [
+      {
+        tag: "NEW",
+        label: "Bundled Offline Artwork & Lyrics",
+        detail:
+          "Every downloaded track saves cover art, tags, and synchronized .lrc lyrics directly alongside the audio file.",
+      },
+      {
+        tag: "NEW",
+        label: "One-Tap Rescan in Downloads",
+        detail:
+          "Added a spinning Rescan button directly at the top of the Downloads manager for instant library refresh.",
+      },
+    ],
+  },
+  {
+    version: "1.1.25",
+    title: "Real-Time Audio-Reactive 512-pt FFT Visualizer",
+    date: "December 15, 2026",
+    highlight:
+      "Introduced a bit-transparent 512-point FFT audio-reactive visualizer synced directly to ExoPlayer's decoded audio stream — zero microphone permission required.",
+    badge: "Feature",
+    items: [
+      {
+        tag: "NEW",
+        label: "64 Symmetrical Precision Spectrum Bars",
+        detail:
+          "Reacts to live bass, vocals, and treble with gravity peak-hold dots, contour ribbon, and beat-synced artwork pulse across speakers, Bluetooth, and USB DACs.",
+      },
+    ],
+  },
+  {
+    version: "1.1.21",
+    title: "Appearance Studio, Custom Fonts & Wi-Fi/Data Quality",
+    date: "December 15, 2026",
+    highlight:
+      "Added System/Light/Dark/AMOLED themes, bundled YT Music / Apple Music / Spotify typography styles, Keep Screen On controls, and independent Wi-Fi vs. Mobile Data bitrates.",
+    badge: "Feature",
+    items: [
+      {
+        tag: "NEW",
+        label: "Music/Audra Public Offline Storage",
+        detail:
+          "Saved tracks appear as playable .m4a audio files in Android Files and stock music apps.",
+      },
+      {
+        tag: "NEW",
+        label: "Separate Wi-Fi & Mobile Data Streaming Quality",
+        detail:
+          "Choose Lossless, High, Medium, or Low streaming independently for Wi-Fi and cellular networks.",
+      },
+    ],
+  },
+];
+
+export const FAQ_ITEMS: FaqItem[] = [
+  {
+    question: "Is Audra free, ad-free, and open source?",
+    answer:
+      "Yes. Audra is 100% free with zero ads, zero subscriptions, and fully open-source code on GitHub. Every official release APK is built automatically in GitHub Actions with a published SHA-256 checksum so you can verify exactly what you install.",
+  },
+  {
+    question: "Will installing a future update erase my playlists or offline downloads?",
+    answer:
+      "No. Starting with permanent release signing, every official Audra APK shares the exact same certificate. You can upgrade directly in-place through Settings → About → Check for Updates without uninstalling or losing playlists, listening history, settings, or saved songs.",
+  },
+  {
+    question: "How safe is signing in with YouTube Music, Discord, or Last.fm?",
+    answer:
+      "All authentication cookies and tokens stay strictly on your device and are encrypted using Android Keystore AES-256-GCM. Audra enforces an HTTPS-only network security policy and sets allowBackup=\"false\" so private credentials never leak.",
+  },
+  {
+    question: "Where are my offline downloads saved on Android?",
+    answer:
+      "Offline tracks are saved into your phone's public Music/Audra folder as real playable audio files with embedded title/artist tags, bundled cover art, and synchronized .lrc lyrics. You can manage, play, rescan, or delete them anytime inside Audra's Downloads manager.",
+  },
+  {
+    question: "Can I import my existing Spotify playlists?",
+    answer:
+      "Yes. Paste any public Spotify playlist or album URL (including spotify.link and spoti.fi short links), or tap Share → Audra directly inside the Spotify app to bring your tracks over effortlessly.",
+  },
+  {
+    question: "Does Audra work with USB DACs and local FLAC files?",
+    answer:
+      "Yes. Audra scans your device for local FLAC, WAV, ALAC, and MP3 files via MediaStore, detects wired headphones, Bluetooth codecs, and USB DAC audio outputs, and includes gapless playback, loudness normalization, crossfade, and an expandable 10-band DSP equalizer (31 Hz – 16 kHz).",
+  },
+  {
+    question: "What Android version is required — and is iOS supported?",
+    answer:
+      "Audra runs natively on Android 8.0 (API 26) and newer, including compact phones, large displays, foldables, and tablets with adaptive 2-pane landscape support. Because Audra is engineered natively in Kotlin, Jetpack Compose, and AndroidX Media3, it is currently Android-only.",
+  },
+];

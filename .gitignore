@@ -13,3 +13,6 @@
 *.keystore
 keystore.properties
 /dist
+/website/node_modules
+/website/.next
+/website/.vercel

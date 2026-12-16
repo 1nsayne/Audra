@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-base: #09090b;
+  --bg-surface: #111114;
+  --bg-elevated: #18181c;
+  --bg-hover: #202026;
+  --bg-header: rgba(9, 9, 11, 0.82);
+  --text-primary: #f5f5f7;
+  --text-secondary: #a1a1aa;
+  --text-tertiary: #71717a;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --cta-bg: #f5f5f7;
+  --cta-text: #09090b;
+  --cta-hover: #ffffff;
+  --accent: #39d98a;
+  --accent-muted: rgba(57, 217, 138, 0.12);
+  --phone-frame: #22232a;
+  --phone-ring: rgba(255, 255, 255, 0.12);
+  --phone-shadow: 0 32px 80px -16px rgba(0, 0, 0, 0.78);
+}
+
+[data-theme="amoled"] {
+  --bg-base: #000000;
+  --bg-surface: #0a0a0c;
+  --bg-elevated: #121216;
+  --bg-hover: #1b1b20;
+  --bg-header: rgba(0, 0, 0, 0.88);
+  --text-primary: #ffffff;
+  --text-secondary: #9c9ca6;
+  --text-tertiary: #666670;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --cta-bg: #ffffff;
+  --cta-text: #000000;
+  --cta-hover: #e8e8ec;
+  --accent: #39d98a;
+  --accent-muted: rgba(57, 217, 138, 0.14);
+  --phone-frame: #1b1c22;
+  --phone-ring: rgba(255, 255, 255, 0.14);
+  --phone-shadow: 0 36px 90px -14px rgba(0, 0, 0, 0.95);
+}
+
+[data-theme="light"] {
+  --bg-base: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f2f2f5;
+  --bg-hover: #e8e8ee;
+  --bg-header: rgba(250, 250, 250, 0.84);
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-tertiary: #71717a;
+  --border-subtle: rgba(9, 9, 11, 0.08);
+  --border-strong: rgba(9, 9, 11, 0.16);
+  --cta-bg: #09090b;
+  --cta-text: #ffffff;
+  --cta-hover: #27272a;
+  --accent: #149e5c;
+  --accent-muted: rgba(20, 158, 92, 0.1);
+  --phone-frame: #18181c;
+  --phone-ring: rgba(9, 9, 11, 0.14);
+  --phone-shadow: 0 28px 64px -18px rgba(9, 9, 11, 0.24);
+}
+
+[data-font="jakarta"] {
+  --font-active: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+}
+
+[data-font="inter"] {
+  --font-active: var(--font-inter), system-ui, -apple-system, sans-serif;
+}
+
+[data-font="dmsans"] {
+  --font-active: var(--font-dmsans), system-ui, -apple-system, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+}
+
+body {
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-family: var(--font-active, var(--font-jakarta), system-ui, -apple-system, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+/* Custom slim scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
