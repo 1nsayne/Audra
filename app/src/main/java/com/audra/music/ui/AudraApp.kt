@@ -1007,7 +1007,7 @@ fun AudraApp(
             )
         }
 
-        // Full-Screen Queue & Related (Up Next + Related Music, Music You Might Like, Recommended Playlists, Other Performances)
+        // Full-Screen YT Music Drawer (UP NEXT | LYRICS | RELATED)
         if (showQueueSheet) {
             QueueBottomSheet(
                 uiState = uiState,
@@ -1020,6 +1020,8 @@ fun AudraApp(
                 onClearUserQueue = viewModel::clearUserQueue,
                 onRemoveContextQueue = viewModel::removeFromContextQueue,
                 onMoveContextQueue = viewModel::moveInContextQueue,
+                onEnsureLyrics = { viewModel.ensureLyricsLoaded() },
+                onSeekToSeconds = viewModel::seekToSeconds,
                 onLoadRelated = { viewModel.loadRelatedForCurrentTrack() },
                 onPlayRelatedTrack = { track, list, label ->
                     viewModel.playTrack(track, list, sourceLabel = label)

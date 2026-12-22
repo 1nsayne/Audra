@@ -2678,6 +2678,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         maybeFetchLyricsForCurrentTrack(force = true)
     }
 
+    fun ensureLyricsLoaded(force: Boolean = false) {
+        maybeFetchLyricsForCurrentTrack(force = force)
+    }
+
     private fun maybeFetchLyricsForCurrentTrack(force: Boolean = false) {
         val state = _uiState.value
         val track = state.currentTrack
