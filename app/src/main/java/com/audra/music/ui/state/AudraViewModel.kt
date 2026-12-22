@@ -307,6 +307,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private var streamResolveJob: Job? = null
     private var autoplayJob: Job? = null
     private var fullContextList: List<Track> = emptyList()
+    private val playbackBackStack: ArrayDeque<Track> = ArrayDeque()
+
+    private fun pushToBackStack(track: Track) {
+        if (track.id.isBlank()) return
+        if (playbackBackStack.firstOrNull()?.id == track.id) return
+        playbackBackStack.addFirst(track)
+        while (playbackBackStack.size > 50) {
+            playbackBackStack.removeLast()
+        }
+    }
     private var currentFavoriteIds: Set<String> = emptySet()
     private var currentPinnedCollectionIds: Set<String> = emptySet()
     private var cachedLocalTracks: List<Track> = emptyList()
@@ -2761,6 +2771,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val updatedHistory = if (state.hasActiveTrack && state.currentTrack.id != resolvedTrack.id) {
+            pushToBackStack(state.currentTrack)
             (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
         } else state.history
 
@@ -3604,6 +3615,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val chosen = state.userQueue[index]
         val remainingUser = state.userQueue.drop(index + 1)
         val updatedHistory = if (state.hasActiveTrack && state.currentTrack.id != chosen.id) {
+            pushToBackStack(state.currentTrack)
             (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
         } else state.history
 
@@ -3626,6 +3638,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val chosen = state.contextQueue[index]
         val remainingContext = state.contextQueue.drop(index + 1)
         val updatedHistory = if (state.hasActiveTrack && state.currentTrack.id != chosen.id) {
+            pushToBackStack(state.currentTrack)
             (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
         } else state.history
 
@@ -3727,6 +3740,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         if (state.userQueue.isNotEmpty()) {
             val next = state.userQueue.first()
             val remainingUser = state.userQueue.drop(1)
+            if (state.currentTrack.id != next.id) pushToBackStack(state.currentTrack)
             val updatedHistory = (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
             _uiState.update {
                 it.copy(
@@ -3741,13 +3755,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // 2. Otherwise advance through "Next from: ..." context queue (shuffled if shuffle is ON)
+        // 2. Otherwise advance cleanly through the top of "Up Next" context queue
+        //    (contextQueue is already shuffled when shuffle is toggled ON, so UP NEXT order matches Next 1:1)
         if (state.contextQueue.isNotEmpty()) {
-            val pickIdx = if (state.shuffleEnabled && state.contextQueue.size > 1) {
-                state.contextQueue.indices.random()
-            } else 0
-            val next = state.contextQueue[pickIdx]
-            val remainingContext = state.contextQueue.toMutableList().apply { removeAt(pickIdx) }
+            val next = state.contextQueue.first()
+            val remainingContext = state.contextQueue.drop(1)
+            if (state.currentTrack.id != next.id) pushToBackStack(state.currentTrack)
             val updatedHistory = (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
             _uiState.update {
                 it.copy(
@@ -3776,6 +3789,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             val nextIdx = if (wrapped.first().id == state.currentTrack.id && wrapped.size > 1) 1 else 0
             val next = wrapped[nextIdx]
             val rest = wrapped.toMutableList().apply { removeAt(nextIdx) }
+            if (state.currentTrack.id != next.id) pushToBackStack(state.currentTrack)
             val updatedHistory = (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
             _uiState.update {
                 it.copy(
@@ -3817,6 +3831,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     val next = ordered.first()
                     val remaining = ordered.drop(1)
                     fullContextList = listOf(next) + remaining
+                    if (seed.id != next.id) pushToBackStack(seed)
                     val updatedHistory = (listOf(seed) + _uiState.value.history).distinctBy { it.id }.take(30)
                     _uiState.update {
                         it.copy(
@@ -3844,6 +3859,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             val ordered = if (state.shuffleEnabled) offlineFallback.shuffled() else offlineFallback
             val next = ordered.first()
             fullContextList = ordered
+            if (state.currentTrack.id != next.id) pushToBackStack(state.currentTrack)
             val updatedHistory = (listOf(state.currentTrack) + state.history).distinctBy { it.id }.take(30)
             _uiState.update {
                 it.copy(
@@ -3873,15 +3889,35 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(positionSec = 0) }
             return
         }
-        val prev = state.history.firstOrNull { it.id != state.currentTrack.id }
+
+        // Pop from the dedicated session back stack (never from historyStore's auto-updated history)
+        // so repeated Previous/Next presses never ping-pong or duplicate tracks in the queue.
+        var prev: Track? = null
+        while (playbackBackStack.isNotEmpty()) {
+            val candidate = playbackBackStack.removeFirst()
+            if (candidate.id != state.currentTrack.id) {
+                prev = candidate
+                break
+            }
+        }
+
         if (prev != null) {
-            val restHistory = state.history.filterNot { it.id == prev.id }
-            val pushedContext = listOf(state.currentTrack) + state.contextQueue
+            val outgoing = state.currentTrack
+            val updatedUserQueue = if (state.userQueue.isNotEmpty()) {
+                listOf(outgoing) + state.userQueue.filterNot { it.id == outgoing.id || it.id == prev.id }
+            } else {
+                state.userQueue
+            }
+            val updatedContextQueue = if (state.userQueue.isEmpty()) {
+                listOf(outgoing) + state.contextQueue.filterNot { it.id == outgoing.id || it.id == prev.id }
+            } else {
+                state.contextQueue.filterNot { it.id == outgoing.id || it.id == prev.id }
+            }
             _uiState.update {
                 it.copy(
                     currentTrack = prev,
-                    contextQueue = pushedContext,
-                    history = restHistory,
+                    userQueue = updatedUserQueue,
+                    contextQueue = updatedContextQueue,
                     positionSec = 0
                 )
             }
