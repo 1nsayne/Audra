@@ -46,7 +46,7 @@ export const metadata: Metadata = {
     template: "%s · Audra",
   },
   description:
-    "Native Android audiophile music player blending local Hi-Res FLAC/WAV/ALAC audio, instant YouTube Music streaming, Clear CD/SACD, Vinyl Turntable & real-time Audio-Reactive visualizers, offline downloads, 10-band DSP EQ, and synced lyrics.",
+    "Native Android audiophile music player blending local Hi-Res FLAC/WAV/LHDCv5 audio, instant YouTube Music streaming, EBU R128 volume normalization, full-screen Up Next · Lyrics · Related queue, Clear CD & Vinyl visualizers, resilient offline downloads, and 10-band DSP EQ.",
   keywords: [
     "Audra",
     "Android music player",
@@ -69,7 +69,7 @@ export const metadata: Metadata = {
     type: "website",
     title: "Audra — Audiophile Music Player for Android",
     description:
-      "Local Hi-Res audio, instant YouTube Music streaming, 6 live visualizers, offline downloads with artwork & lyrics, and 10-band DSP EQ. Free & open source for Android 8.0+.",
+      "Local Hi-Res FLAC & LHDCv5 audio, instant YouTube Music streaming, EBU R128 loudness normalization, full-screen Up Next · Lyrics · Related queue, 6 live visualizers, resilient offline downloads, and 10-band DSP EQ. Free & open source for Android 8.0+.",
     siteName: "Audra",
     images: [
       {

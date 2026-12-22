@@ -54,10 +54,19 @@ export const AUDRA_LINKS = {
 export const AUDRA_META = {
   name: "Audra",
   tagline: "Native Android audiophile music player",
-  fallbackVersion: "1.2.06",
-  fallbackTag: "v1.2.06",
-  fallbackBuild: 40,
-  fallbackDate: "December 15, 2026",
+  fallbackVersion: "1.2.07",
+  fallbackTag: "v1.2.07",
+  fallbackBuild: 10207,
+  fallbackDate: "December 22, 2026",
+  fallbackPublishedAt: "2026-12-22T04:27:06Z",
+  fallbackApkUrl:
+    "https://github.com/1nsayne/Audra/releases/download/v1.2.07/Audra-v1.2.07.apk",
+  fallbackApkSizeBytes: 19596178,
+  fallbackApkSizeLabel: "18.7 MB",
+  fallbackSha256Url:
+    "https://github.com/1nsayne/Audra/releases/download/v1.2.07/Audra-v1.2.07.apk.sha256",
+  fallbackSha256Hash:
+    "b623895e1584a44e2a7260597a37f0a37c9f2612cea2b8f7b92ef7238052c173",
   minAndroid: "Android 8.0+ (API 26)",
   developer: "Eljan F. Ajento",
   handle: "1nsayne",
@@ -238,12 +247,58 @@ export const EQ_PRESETS: EqPreset[] = [
 
 export const PATCH_NOTES: PatchEntry[] = [
   {
+    version: "1.2.07",
+    title: "Full-Screen Queue, EBU R128 Normalization, Resilient Downloads & LHDCv5",
+    date: "December 22, 2026",
+    highlight:
+      "Redesigned full-screen Up Next · Lyrics · Related queue with swipe-to-remove, hold-to-reorder, full ⋮ menu & scroll-to-load-more, true EBU R128 Volume Normalization for streaming and local files, LHDCv5 & Hi-Res Bluetooth playback, a resilient 5-slot offline download queue, an in-app Volume dock slider, and a fixed in-app updater.",
+    badge: "Latest",
+    items: [
+      {
+        tag: "NEW",
+        label: "Full-Screen Queue (Up Next · Lyrics · Related)",
+        detail:
+          "Swipe between Up Next, tap-to-seek Synced Lyrics, and Related (Related music, Music you might like, Recommended playlists, and Other performances) with a live mini-player header, swipe-left/right removal with smart auto-replacement, press-and-hold drag reordering, scroll-to-load-more (up to 3 batches), and a full ⋮ action sheet.",
+      },
+      {
+        tag: "NEW",
+        label: "EBU R128 Volume Normalization (Streaming + Local Files)",
+        detail:
+          "Balances quiet and loud tracks smoothly to −13.5 LUFS across YouTube Music streams and local MP3, FLAC, WAV, M4A, Opus, and OGG files with locked per-track gain, a distortion-free linear limiter, and automatic EQ headroom compensation.",
+      },
+      {
+        tag: "NEW",
+        label: "LHDCv5 & Hi-Res Bluetooth Audio Support",
+        detail:
+          "Detects live negotiated Bluetooth codecs (LHDCv5, LHDC, LDAC, aptX Lossless/Adaptive/HD, LC3, AAC, SBC) with bit depth and sample rate badges, requests unresampled Hi-Res output paths on Android 14+, and keeps the 64-bar visualizer latency-synced.",
+      },
+      {
+        tag: "NEW",
+        label: "In-App Volume Control & Download Network Rules",
+        detail:
+          "Added an expandable media Volume slider right on the Now Playing dock, plus Wi-Fi Only / Wi-Fi or Data / Mobile Data Only download rules and pause, resume, remove, and clear-queue controls in Downloads.",
+      },
+      {
+        tag: "IMPROVED",
+        label: "Resilient 5-Slot Resumable Offline Download Queue",
+        detail:
+          "Limits active downloads strictly to 5 at a time while keeping the rest queued, resumes partial .part downloads across unstable internet with exponential-backoff retries, and auto-pauses offline before resuming automatically.",
+      },
+      {
+        tag: "FIX",
+        label: "Fixed Repeated In-App Update Loop & Seamless Retry",
+        detail:
+          "Upgraded updates to Android PackageInstaller.Session with live installed-version and signing-certificate checks, pre-install APK validation, clear error messages with one-tap Try again, and automatic stale APK cache cleanup.",
+      },
+    ],
+  },
+  {
     version: "1.2.06",
     title: "Seamless In-Place Updates",
     date: "December 15, 2026",
     highlight:
       "Enabled permanent release signing across local and GitHub Release builds so Audra updates smoothly in-place without uninstalling or losing playlists, history, or downloads.",
-    badge: "Latest",
+    badge: "Feature",
     items: [
       {
         tag: "IMPROVED",
@@ -378,7 +433,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: "Where are my offline downloads saved on Android?",
     answer:
-      "Offline tracks are saved into your phone's public Music/Audra folder as real playable audio files with embedded title/artist tags, bundled cover art, and synchronized .lrc lyrics. You can manage, play, rescan, or delete them anytime inside Audra's Downloads manager.",
+      "Offline tracks are saved into your phone's public Music/Audra folder as real playable audio files with embedded title/artist tags, bundled cover art, and synchronized .lrc lyrics. Downloads run up to 5 at a time with HTTP Range resumption for unstable connections, auto-pause when offline, and let you choose Wi-Fi Only, Wi-Fi or Data, or Data Only in Settings.",
   },
   {
     question: "Can I import my existing Spotify playlists?",
@@ -386,9 +441,9 @@ export const FAQ_ITEMS: FaqItem[] = [
       "Yes. Paste any public Spotify playlist or album URL (including spotify.link and spoti.fi short links), or tap Share → Audra directly inside the Spotify app to bring your tracks over effortlessly.",
   },
   {
-    question: "Does Audra work with USB DACs and local FLAC files?",
+    question: "Does Audra work with USB DACs, LHDCv5 Bluetooth, and local FLAC files?",
     answer:
-      "Yes. Audra scans your device for local FLAC, WAV, ALAC, and MP3 files via MediaStore, detects wired headphones, Bluetooth codecs, and USB DAC audio outputs, and includes gapless playback, loudness normalization, crossfade, and an expandable 10-band DSP equalizer (31 Hz – 16 kHz).",
+      "Yes. Audra scans your device for local FLAC, WAV, ALAC, and MP3 files via MediaStore, detects wired headphones, USB DACs, and live Hi-Res Bluetooth codecs (LHDCv5, LDAC, aptX Lossless/Adaptive/HD) with unresampled Android 14+ output routing, and includes EBU R128 loudness normalization, gapless playback, crossfade, and a 10-band DSP equalizer (31 Hz – 16 kHz).",
   },
   {
     question: "What Android version is required — and is iOS supported?",

@@ -47,9 +47,10 @@ export function HeroSection({ release }: HeroSectionProps) {
 
             <p className="mt-6 max-w-lg text-[16px] leading-[1.65] text-[var(--text-secondary)] sm:text-[17px]">
               Audra is a free, open-source Android music player combining local Hi-Res{" "}
-              <span className="text-[var(--text-primary)]">FLAC, WAV &amp; ALAC</span> playback
-              with instant YouTube Music streaming, Clear CD &amp; Vinyl visualizers, offline
-              downloads, a 10-band DSP equalizer, and synced lyrics.
+              <span className="text-[var(--text-primary)]">FLAC, WAV &amp; LHDCv5</span> playback
+              with instant YouTube Music streaming, EBU R128 loudness normalization, Clear CD &amp;
+              Vinyl visualizers, resilient offline downloads, a 10-band DSP equalizer, and synced
+              lyrics.
             </p>
 
             {/* Focused Primary & Secondary Actions */}
@@ -89,9 +90,9 @@ export function HeroSection({ release }: HeroSectionProps) {
             {/* Quiet Technical Spec Strip (Hairline-only, no boxes) */}
             <dl className="mt-12 grid w-full max-w-lg grid-cols-2 gap-x-8 gap-y-5 border-t border-[var(--border-subtle)] pt-6 sm:grid-cols-4">
               {[
-                { term: "Playback", value: "~240ms start" },
-                { term: "Audio", value: "10-band DSP" },
-                { term: "Offline", value: "Art + .lrc" },
+                { term: "Loudness", value: "EBU R128" },
+                { term: "Audio", value: "LHDCv5 + DSP" },
+                { term: "Offline", value: "5-slot + .lrc" },
                 { term: "Updates", value: "In-place APK" },
               ].map((spec) => (
                 <div key={spec.term}>

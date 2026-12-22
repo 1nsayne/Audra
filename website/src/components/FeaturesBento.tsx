@@ -6,28 +6,28 @@ import { EQ_BAND_LABELS, EQ_PRESETS } from "@/lib/audra-data";
 
 const CORE_CAPABILITIES = [
   {
-    title: "~240ms Start & 5-Song Offline Queue",
-    body: "Pre-warmed InnerTube streaming with automatic NewPipeExtractor fallback starts playback almost instantly, while up to 5 upcoming queued songs silently pre-cache on disk for tunnels and weak reception.",
+    title: "Full-Screen Up Next · Lyrics · Related",
+    body: "Swipe seamlessly between Up Next, tap-to-seek Synced Lyrics, and Related music, playlists & other performances. Swipe queue rows left or right to remove & auto-replace, hold to rearrange, or scroll down to load more.",
   },
   {
-    title: "Complete Offline Downloads",
-    body: "Saves real playable .m4a tracks directly into your phone's Music/Audra folder with bundled cover artwork, full artist/album metadata, and synced .lrc lyrics — manageable from a dedicated Downloads screen.",
+    title: "Resilient 5-Slot Offline Downloads",
+    body: "Saves playable .m4a tracks into Music/Audra with cover art, tags & synced .lrc lyrics — capped at 5 concurrent downloads with HTTP Range resume, auto-pause offline, Wi-Fi/Data rules, and full queue controls.",
   },
   {
-    title: "Spotify + YouTube Music Hybrid",
-    body: "Pull-to-refresh Home, inline live mood filters, clickable Artist profiles with full discographies, country-localized Top 20 charts, real Song Radio autoplay, and one-tap Spotify playlist import via Share → Audra.",
+    title: "EBU R128 Volume Normalization",
+    body: "Measures true ITU-R BS.1770-4 K-weighted loudness across YouTube Music streams and local MP3, FLAC, WAV, M4A & Opus files using locked per-track gain and a clean linear limiter — zero pumping or distortion.",
   },
   {
-    title: "Wi-Fi & Mobile Data Bitrates",
-    body: "Configure Lossless, High, Medium, or Low audio quality independently for Wi-Fi and cellular networks, alongside a floating connection status pill and a quick Sleep Timer in the player header.",
+    title: "LHDCv5 & Hi-Res Bluetooth Audio",
+    body: "Detects live Bluetooth codecs (LHDCv5, LDAC, aptX Lossless/Adaptive/HD, LC3, AAC) with bit depth & sample rate badges, requests unresampled Android 14+ mixer paths, and keeps the visualizer latency-synced.",
   },
   {
     title: "Discord RPC & Native Scrobbling",
     body: "One-tap Discord Remote Auth v2 Rich Presence with live track timestamps, native Last.fm and ListenBrainz scrobbling with an offline retry queue, and encrypted Listen Together rooms.",
   },
   {
-    title: "Keystore Encryption & Privacy",
-    body: "Google and YouTube Music session tokens stay strictly on your device encrypted with Android Keystore AES-256-GCM, enforced by an HTTPS-only network policy and allowBackup=\"false\".",
+    title: "Keystore Encryption & In-App Volume",
+    body: "Session tokens stay encrypted on-device via Android Keystore AES-256-GCM with HTTPS-only transport, while an in-app Volume slider on the Now Playing dock protects your phone's hardware buttons.",
   },
 ];
 
@@ -79,18 +79,20 @@ export function FeaturesBento() {
             </h2>
             <p className="mt-4 text-base leading-relaxed text-[var(--text-secondary)]">
               Built on AndroidX Media3 ExoPlayer with local MediaStore scanning for{" "}
-              <span className="text-[var(--text-primary)]">FLAC, WAV, ALAC &amp; MP3</span>.
-              Dial in Bass, Vocals, and Treble quickly, or fine-tune all 10 frequency bands with
-              gapless playback, crossfade, peak limiting, and loudness normalization.
+              <span className="text-[var(--text-primary)]">FLAC, WAV, ALAC &amp; MP3</span> and
+              live <span className="text-[var(--text-primary)]">LHDCv5 / LDAC / USB DAC</span>{" "}
+              routing. Dial in Bass, Vocals, and Treble quickly, or fine-tune all 10 frequency
+              bands with gapless playback, crossfade, linear peak limiting, and EBU R128 loudness
+              normalization.
             </p>
 
             {/* Quiet Audio Spec List */}
             <dl className="mt-8 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] text-sm">
               {[
                 ["Local Hi-Res", "FLAC, WAV, ALAC, MP3 via MediaStore"],
-                ["Graphic EQ", "10 bands (31 Hz – 16 kHz) + preamp & limiter"],
-                ["Playback", "Gapless, adjustable crossfade, volume normalization"],
-                ["Output", "Phone speaker, Bluetooth & USB DAC detection"],
+                ["Graphic EQ", "10 bands (31 Hz – 16 kHz) + headroom & linear limiter"],
+                ["Loudness", "EBU R128 / BS.1770-4 normalization, gapless & crossfade"],
+                ["Output", "LHDCv5, LDAC, aptX, Bluetooth & USB DAC direct routing"],
               ].map(([label, detail]) => (
                 <div
                   key={label}
