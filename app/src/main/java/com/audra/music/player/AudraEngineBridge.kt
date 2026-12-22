@@ -2,6 +2,8 @@ package com.audra.music.player
 
 import android.os.SystemClock
 import com.audra.music.data.model.AudioFormatInfo
+import com.audra.music.data.model.DetectedAudioDevice
+import com.audra.music.data.model.OutputDeviceKind
 import com.audra.music.data.model.RepeatMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +45,15 @@ object AudraEngineBridge {
 
     private val _liveCodecDetail = MutableStateFlow<String?>(null)
     val liveCodecDetail: StateFlow<String?> = _liveCodecDetail.asStateFlow()
+
+    private val _activeOutputDevice = MutableStateFlow<DetectedAudioDevice?>(null)
+    val activeOutputDevice: StateFlow<DetectedAudioDevice?> = _activeOutputDevice.asStateFlow()
+
+    private val _liveMixerSummary = MutableStateFlow<String?>(null)
+    val liveMixerSummary: StateFlow<String?> = _liveMixerSummary.asStateFlow()
+
+    @Volatile var visualizerLatencyMs: Long = 115L
+        private set
 
     private val _shuffleEnabled = MutableStateFlow(false)
     val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
@@ -199,5 +210,20 @@ object AudraEngineBridge {
     internal fun setLiveFormat(format: AudioFormatInfo?, detail: String?) {
         _liveFormat.value = format
         _liveCodecDetail.value = detail
+    }
+
+    fun updateActiveOutputDevice(device: DetectedAudioDevice) {
+        _activeOutputDevice.value = device
+        visualizerLatencyMs = when {
+            device.kind == OutputDeviceKind.BLUETOOTH && device.isLowLatency -> 145L
+            device.kind == OutputDeviceKind.BLUETOOTH && device.isHiResWireless -> 205L
+            device.kind == OutputDeviceKind.BLUETOOTH -> 245L
+            device.kind == OutputDeviceKind.USB_DAC -> 95L
+            else -> 115L
+        }
+    }
+
+    internal fun setLiveMixerSummary(summary: String?) {
+        _liveMixerSummary.value = summary
     }
 }

@@ -926,7 +926,7 @@ private fun NowPlayingControlsSection(
                             onClick = onOpenAudioEngine
                         )
                         Text(
-                            text = uiState.audioEngine.activeOutputDevice.name.substringBefore(" "),
+                            text = uiState.audioEngine.activeOutputDevice.compactPillLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = npSubtle,
                             maxLines = 1,

@@ -21,8 +21,11 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.audra.music.BuildConfig
+import com.audra.music.data.downloads.DownloadQueueItem
+import com.audra.music.data.downloads.DownloadTaskStatus
 import com.audra.music.data.downloads.OfflineDownloadManager
 import com.audra.music.data.downloads.QueuePrefetchCacheManager
+import com.audra.music.data.downloads.StagedDownloadOutcome
 import com.audra.music.data.update.AppUpdateInstallBus
 import com.audra.music.data.update.AppUpdateInstallEvent
 import com.audra.music.data.update.AppUpdateManager
@@ -53,6 +56,7 @@ import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.DetectedAudioDevice
+import com.audra.music.data.model.DownloadNetworkPolicy
 import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
@@ -147,6 +151,7 @@ data class AudraUiState(
     val searchCategoryTab: SearchCategoryTab = SearchCategoryTab.ALL,
     val isSearchingYt: Boolean = false,
     val downloadedTracks: List<Track> = emptyList(),
+    val downloadQueue: List<DownloadQueueItem> = emptyList(),
     val downloadProgress: Map<String, Float> = emptyMap(),
     val activeDownloadTracks: Map<String, Track> = emptyMap(),
     val pendingDownloadPermissionTrack: Track? = null,
@@ -244,6 +249,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
     private val trackLoudnessAnalyzer = TrackLoudnessAnalyzer(appContext)
     private val appUpdateManager = AppUpdateManager(appContext)
+    private val maxConcurrentDownloads = 5
+    private val maxDownloadRetries = 8
+    private val downloadQueueMap = LinkedHashMap<String, DownloadQueueItem>()
+    private val activeDownloadJobs = mutableMapOf<String, Job>()
+    private var pendingCollectionDownloadTracks: List<Track> = emptyList()
     private var updateDownloadJob: Job? = null
     private var updateInstallJob: Job? = null
     private var installResumeSafeguardJob: Job? = null
@@ -505,6 +515,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         keepScreenOnMode = KeepScreenOnMode.fromSaved(saved.keepScreenOnMode),
                         wifiStreamingQuality = StreamQualityPreset.fromSaved(saved.wifiStreamingQuality, StreamQualityPreset.LOSSLESS),
                         cellularStreamingQuality = StreamQualityPreset.fromSaved(saved.cellularStreamingQuality, StreamQualityPreset.MEDIUM),
+                        downloadNetworkPolicy = DownloadNetworkPolicy.fromSaved(saved.downloadNetworkPolicy),
                         ytStreamingQuality = StreamQualityPreset.fromSaved(saved.wifiStreamingQuality, StreamQualityPreset.LOSSLESS).label,
                         appAccentStyle = runCatching { AppAccentStyle.valueOf(saved.appAccentStyle) }.getOrDefault(AppAccentStyle.DYNAMIC),
                         artworkCornerStyle = runCatching { ArtworkCornerStyle.valueOf(saved.artworkCornerStyle) }.getOrDefault(ArtworkCornerStyle.ROUNDED),
@@ -548,6 +559,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             )
             discordRpc.configure(saved.discordRpcEnabled, saved.discordToken)
             downloadManager.loadSavedDownloads(currentFavoriteIds)
+            val restoredPendingDownloads = downloadManager.loadPendingQueue(currentFavoriteIds)
+            if (restoredPendingDownloads.isNotEmpty() && checkAudioPermission()) {
+                restorePendingDownloadQueue(restoredPendingDownloads)
+            }
             customPlaylistStore.load()
             val savedSession = playbackQueueStore.load()
             if (savedSession != null) {
@@ -623,11 +638,6 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             queuePrefetchCache.cachedVideoIds.collectLatest { ids ->
                 _uiState.update { it.copy(prefetchedVideoIds = ids) }
-            }
-        }
-        viewModelScope.launch {
-            downloadManager.activeProgress.collectLatest { map ->
-                _uiState.update { it.copy(downloadProgress = map) }
             }
         }
         viewModelScope.launch {
@@ -2165,6 +2175,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 previousState = netStatus.state
                 _uiState.update { it.copy(networkStatus = netStatus) }
 
+                // Reconcile downloads with both connectivity and Download Network Policy (Wi-Fi Only / Data Only / Both)
+                reconcileDownloadsWithNetworkPolicy(announceResume = prev != null)
+
                 // Automatically recover when internet comes back after being offline
                 if (prev == NetworkConnectionState.OFFLINE && netStatus.state == NetworkConnectionState.CONNECTED) {
                     val st = _uiState.value
@@ -2190,6 +2203,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             outputMonitor.devices.collectLatest { devices ->
                 val preferred = outputMonitor.preferredDevice(devices)
+                AudraEngineBridge.updateActiveOutputDevice(preferred)
                 _uiState.update { state ->
                     val bitPerfectAllowed = preferred.supportsBitPerfect && state.audioEngine.bitPerfectEnabled
                     state.copy(
@@ -2203,6 +2217,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 pushDspToBridge()
             }
         }
+    }
+
+    fun refreshAudioOutputs() {
+        outputMonitor.refresh()
     }
 
     private fun observeLiveEngineTelemetry() {
@@ -2223,6 +2241,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             AudraEngineBridge.liveCodecDetail.collectLatest { detail ->
                 _uiState.update { it.copy(audioEngine = it.audioEngine.copy(liveCodecDetail = detail)) }
+            }
+        }
+        viewModelScope.launch {
+            AudraEngineBridge.liveMixerSummary.collectLatest { summary ->
+                _uiState.update { it.copy(audioEngine = it.audioEngine.copy(liveMixerSummary = summary)) }
             }
         }
     }
@@ -2517,10 +2540,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (effectiveGranted) {
             rescanLocalLibrary()
-            if (pendingDownload != null) {
-                startTrackDownloadInternal(pendingDownload)
+            if (pendingCollectionDownloadTracks.isNotEmpty()) {
+                val bulk = pendingCollectionDownloadTracks
+                pendingCollectionDownloadTracks = emptyList()
+                enqueueTracksForDownload(bulk)
+            } else if (pendingDownload != null) {
+                enqueueTracksForDownload(listOf(pendingDownload))
             }
         } else {
+            pendingCollectionDownloadTracks = emptyList()
             _uiState.update {
                 it.copy(
                     snackbarMessage = if (pendingDownload != null) {
@@ -3535,7 +3563,24 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleDownload(track: Track) {
         if (track.source == AudioSource.LOCAL && !track.isDownloaded) return
-        if (_uiState.value.downloadProgress.containsKey(track.id)) return
+
+        val existingInQueue = downloadQueueMap[track.id]
+        if (existingInQueue != null) {
+            when (existingInQueue.status) {
+                DownloadTaskStatus.FAILED -> retryQueuedDownload(track.id)
+                DownloadTaskStatus.PAUSED_BY_USER -> resumeQueuedDownload(track.id)
+                DownloadTaskStatus.PAUSED_NO_INTERNET -> _uiState.update {
+                    it.copy(snackbarMessage = "\"${track.title}\" is ${downloadNetworkBlockReason().lowercase()}")
+                }
+                DownloadTaskStatus.QUEUED -> _uiState.update {
+                    it.copy(snackbarMessage = "\"${track.title}\" is already waiting in the download queue")
+                }
+                else -> _uiState.update {
+                    it.copy(snackbarMessage = "\"${track.title}\" is already downloading")
+                }
+            }
+            return
+        }
 
         if (track.isDownloaded || track.source == AudioSource.DOWNLOADED) {
             removeDownloadedTrack(track)
@@ -3554,84 +3599,595 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        startTrackDownloadInternal(track)
+        enqueueTracksForDownload(listOf(track))
     }
 
-    private fun startTrackDownloadInternal(track: Track) {
-        if (_uiState.value.downloadProgress.containsKey(track.id)) return
-        val videoId = track.youtubeVideoId
-        if (videoId.isNullOrBlank()) {
-            _uiState.update { it.copy(snackbarMessage = "Search a live YouTube Music song to download offline") }
+    private fun isDownloadNetworkAllowed(): Boolean {
+        val net = networkMonitor.status.value
+        if (net.state == NetworkConnectionState.OFFLINE) return false
+        return when (_uiState.value.settings.downloadNetworkPolicy) {
+            DownloadNetworkPolicy.WIFI_AND_DATA -> true
+            DownloadNetworkPolicy.WIFI_ONLY -> net.isOnWifi
+            DownloadNetworkPolicy.DATA_ONLY -> net.isOnCellular
+        }
+    }
+
+    private fun downloadNetworkBlockReason(): String {
+        val net = networkMonitor.status.value
+        if (net.state == NetworkConnectionState.OFFLINE) return "Paused — waiting for internet"
+        return when (_uiState.value.settings.downloadNetworkPolicy) {
+            DownloadNetworkPolicy.WIFI_ONLY -> "Paused — waiting for Wi-Fi"
+            DownloadNetworkPolicy.DATA_ONLY -> "Paused — waiting for Mobile Data"
+            DownloadNetworkPolicy.WIFI_AND_DATA -> "Paused — waiting for internet"
+        }
+    }
+
+    private fun restorePendingDownloadQueue(restored: List<DownloadQueueItem>) {
+        val allowed = isDownloadNetworkAllowed()
+        val blockReason = downloadNetworkBlockReason()
+        for (item in restored) {
+            if (downloadQueueMap.containsKey(item.track.id)) continue
+            val initialStatus = when {
+                item.status == DownloadTaskStatus.FAILED -> DownloadTaskStatus.FAILED
+                item.status == DownloadTaskStatus.PAUSED_BY_USER -> DownloadTaskStatus.PAUSED_BY_USER
+                !allowed -> DownloadTaskStatus.PAUSED_NO_INTERNET
+                else -> DownloadTaskStatus.QUEUED
+            }
+            downloadQueueMap[item.track.id] = item.copy(
+                status = initialStatus,
+                statusDetail = when (initialStatus) {
+                    DownloadTaskStatus.PAUSED_BY_USER -> "Paused"
+                    DownloadTaskStatus.PAUSED_NO_INTERNET -> blockReason
+                    else -> item.statusDetail
+                }
+            )
+        }
+        syncDownloadQueueUi(persist = false)
+        if (allowed) {
+            pumpDownloadQueue()
+        }
+    }
+
+    private fun enqueueTracksForDownload(tracks: List<Track>) {
+        val allowed = isDownloadNetworkAllowed()
+        val blockReason = downloadNetworkBlockReason()
+        val addedTracks = mutableListOf<Track>()
+        for (track in tracks) {
+            if (track.source == AudioSource.LOCAL || track.isDownloaded) continue
+            if (track.youtubeVideoId.isNullOrBlank()) continue
+            if (downloadQueueMap.containsKey(track.id)) continue
+
+            val (stagedBytes, stagedTotal) = downloadManager.getStagedBytes(track.id)
+            val initProgress = if (stagedTotal > 0L && stagedBytes > 0L) {
+                (stagedBytes.toFloat() / stagedTotal.toFloat()).coerceIn(0.02f, 0.98f)
+            } else 0f
+            downloadQueueMap[track.id] = DownloadQueueItem(
+                track = track,
+                status = if (allowed) DownloadTaskStatus.QUEUED else DownloadTaskStatus.PAUSED_NO_INTERNET,
+                progress = initProgress,
+                downloadedBytes = stagedBytes,
+                totalBytes = stagedTotal,
+                statusDetail = if (allowed) null else blockReason
+            )
+            addedTracks.add(track)
+        }
+
+        if (addedTracks.isEmpty()) {
+            if (tracks.size == 1 && tracks.first().youtubeVideoId.isNullOrBlank()) {
+                _uiState.update { it.copy(snackbarMessage = "Search a live YouTube Music song to download offline") }
+            }
             return
         }
 
-        downloadManager.markPreparing(track.id)
+        syncDownloadQueueUi(persist = true)
+
+        val message = when {
+            !allowed -> if (addedTracks.size == 1) {
+                "$blockReason — \"${addedTracks.first().title}\" queued"
+            } else {
+                "$blockReason — ${addedTracks.size} songs queued"
+            }
+            addedTracks.size == 1 -> {
+                if (activeDownloadJobs.size >= maxConcurrentDownloads) {
+                    "Added \"${addedTracks.first().title}\" to download queue"
+                } else {
+                    "Downloading \"${addedTracks.first().title}\" to Music/Audra…"
+                }
+            }
+            else -> "Queued ${addedTracks.size} songs (downloading up to $maxConcurrentDownloads at a time)"
+        }
+        _uiState.update { it.copy(snackbarMessage = message) }
+
+        if (allowed) {
+            pumpDownloadQueue()
+        }
+    }
+
+    private fun syncDownloadQueueUi(persist: Boolean) {
+        val ordered = downloadQueueMap.values.toList()
+        val progressMap = ordered
+            .filter { it.status != DownloadTaskStatus.FAILED }
+            .associate { item ->
+                val floor = if (item.status == DownloadTaskStatus.QUEUED) 0.01f else 0.02f
+                item.track.id to item.progress.coerceAtLeast(floor)
+            }
+        val trackMap = ordered.associate { it.track.id to it.track }
         _uiState.update {
             it.copy(
-                activeDownloadTracks = it.activeDownloadTracks + (track.id to track),
-                snackbarMessage = "Downloading \"${track.title}\" to Music/Audra..."
+                downloadQueue = ordered,
+                downloadProgress = progressMap,
+                activeDownloadTracks = trackMap
             )
         }
+        if (persist) {
+            viewModelScope.launch {
+                downloadManager.persistPendingQueue(ordered)
+            }
+        }
+    }
 
-        viewModelScope.launch {
-            try {
-                // Fetch synced lyrics in parallel so audio, cover logo, artist & lyrics all work 100% offline
-                val lyricsDeferred = async {
-                    if (track.lyrics.isNotEmpty()) track.lyrics
-                    else runCatching {
-                        withTimeoutOrNull(4_500L) {
-                            lrclibClient.fetchSyncedLyrics(
-                                trackId = track.id,
-                                title = track.title,
-                                artist = track.artist,
-                                album = track.album,
-                                durationSec = track.durationSec
-                            )
-                        }.orEmpty()
-                    }.getOrDefault(emptyList())
-                }
+    private fun reconcileDownloadsWithNetworkPolicy(announceResume: Boolean) {
+        if (!isDownloadNetworkAllowed()) {
+            pauseDownloadsForNetworkPolicy()
+        } else {
+            resumeDownloadsAfterNetworkPolicyReady(announceResume)
+        }
+    }
 
-                val stream = ytMusicClient.resolveAudioStream(videoId, preferM4a = true)
-                if (stream == null) {
-                    lyricsDeferred.cancel()
-                    downloadManager.clearProgress(track.id)
-                    _uiState.update {
-                        it.copy(
-                            activeDownloadTracks = it.activeDownloadTracks - track.id,
-                            snackbarMessage = "Could not resolve audio stream for \"${track.title}\""
-                        )
-                    }
-                    return@launch
-                }
+    private fun pauseDownloadsForNetworkPolicy() {
+        if (downloadQueueMap.isEmpty() && activeDownloadJobs.isEmpty()) return
+        val reason = downloadNetworkBlockReason()
+        val runningJobs = activeDownloadJobs.values.toList()
+        activeDownloadJobs.clear()
+        runningJobs.forEach { it.cancel() }
 
-                val offlineLyrics = runCatching { lyricsDeferred.await() }.getOrDefault(track.lyrics)
-                val saved = downloadManager.downloadTrack(
-                    track = track,
-                    resolved = stream,
-                    offlineLyrics = offlineLyrics
+        var changed = false
+        for (key in downloadQueueMap.keys.toList()) {
+            val cur = downloadQueueMap[key] ?: continue
+            if (cur.status in setOf(
+                    DownloadTaskStatus.DOWNLOADING,
+                    DownloadTaskStatus.RETRYING,
+                    DownloadTaskStatus.QUEUED,
+                    DownloadTaskStatus.PAUSED_NO_INTERNET
                 )
-                val extrasNote = buildString {
-                    if (saved != null && saved.lyrics.isNotEmpty()) append(" + lyrics")
-                }
-                _uiState.update {
-                    it.copy(
-                        activeDownloadTracks = it.activeDownloadTracks - track.id,
-                        snackbarMessage = if (saved != null) {
-                            "Saved \"${track.title}\" to Music/Audra (${saved.format.compactSpec}$extrasNote)"
-                        } else {
-                            "Download failed for \"${track.title}\""
-                        }
+            ) {
+                if (cur.status != DownloadTaskStatus.PAUSED_NO_INTERNET || cur.statusDetail != reason) {
+                    downloadQueueMap[key] = cur.copy(
+                        status = DownloadTaskStatus.PAUSED_NO_INTERNET,
+                        statusDetail = reason
                     )
-                }
-            } finally {
-                downloadManager.clearProgress(track.id)
-                _uiState.update {
-                    if (it.activeDownloadTracks.containsKey(track.id)) {
-                        it.copy(activeDownloadTracks = it.activeDownloadTracks - track.id)
-                    } else it
+                    changed = true
                 }
             }
         }
+        if (changed) {
+            syncDownloadQueueUi(persist = true)
+        }
+    }
+
+    private fun resumeDownloadsAfterNetworkPolicyReady(announce: Boolean) {
+        var resumedCount = 0
+        for (key in downloadQueueMap.keys.toList()) {
+            val cur = downloadQueueMap[key] ?: continue
+            if (cur.status == DownloadTaskStatus.PAUSED_NO_INTERNET) {
+                downloadQueueMap[key] = cur.copy(
+                    status = DownloadTaskStatus.QUEUED,
+                    attempt = 0,
+                    statusDetail = null
+                )
+                resumedCount++
+            }
+        }
+        if (resumedCount > 0) {
+            syncDownloadQueueUi(persist = true)
+            if (announce) {
+                _uiState.update {
+                    it.copy(
+                        snackbarMessage = if (resumedCount == 1) {
+                            "Resuming download"
+                        } else {
+                            "Resuming $resumedCount downloads"
+                        }
+                    )
+                }
+            }
+            pumpDownloadQueue()
+        }
+    }
+
+    private fun pumpDownloadQueue() {
+        if (!isDownloadNetworkAllowed()) {
+            pauseDownloadsForNetworkPolicy()
+            return
+        }
+
+        while (activeDownloadJobs.size < maxConcurrentDownloads) {
+            val next = downloadQueueMap.values.firstOrNull {
+                it.status == DownloadTaskStatus.QUEUED && !activeDownloadJobs.containsKey(it.track.id)
+            } ?: break
+
+            val trackId = next.track.id
+            downloadQueueMap[trackId] = next.copy(
+                status = DownloadTaskStatus.DOWNLOADING,
+                progress = next.progress.coerceAtLeast(0.02f),
+                statusDetail = if (next.downloadedBytes > 0L) "Resuming…" else "Preparing…"
+            )
+            syncDownloadQueueUi(persist = false)
+
+            activeDownloadJobs[trackId] = viewModelScope.launch {
+                runDownloadWorker(trackId)
+            }
+        }
+    }
+
+    private suspend fun runDownloadWorker(trackId: String) {
+        val initialItem = downloadQueueMap[trackId] ?: return
+        val track = initialItem.track
+        val videoId = track.youtubeVideoId
+        if (videoId.isNullOrBlank()) {
+            downloadQueueMap.remove(trackId)
+            activeDownloadJobs.remove(trackId)
+            syncDownloadQueueUi(persist = true)
+            pumpDownloadQueue()
+            return
+        }
+
+        val backoffMs = longArrayOf(1_500L, 3_000L, 5_000L, 8_000L, 12_000L, 15_000L, 20_000L, 25_000L)
+
+        // Fetch synced lyrics once in parallel (never blocks or fails audio download)
+        val lyricsDeferred = viewModelScope.async {
+            if (track.lyrics.isNotEmpty()) track.lyrics
+            else runCatching {
+                withTimeoutOrNull(4_500L) {
+                    lrclibClient.fetchSyncedLyrics(
+                        trackId = track.id,
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album,
+                        durationSec = track.durationSec
+                    )
+                }.orEmpty()
+            }.getOrDefault(emptyList())
+        }
+
+        var cachedStream: com.audra.music.data.remote.ResolvedAudioStream? = null
+        var forceRefreshUrl = false
+
+        try {
+            for (attempt in 1..maxDownloadRetries) {
+                if (!isDownloadNetworkAllowed()) {
+                    markItemPausedOffline(trackId)
+                    return
+                }
+
+                if (cachedStream == null || forceRefreshUrl) {
+                    updateQueueItem(trackId) {
+                        it.copy(
+                            status = DownloadTaskStatus.DOWNLOADING,
+                            attempt = attempt,
+                            statusDetail = if (forceRefreshUrl) "Refreshing link…" else if (it.downloadedBytes > 0L) "Resuming…" else "Preparing…"
+                        )
+                    }
+                    cachedStream = ytMusicClient.resolveAudioStream(
+                        videoId = videoId,
+                        forceRefresh = forceRefreshUrl,
+                        preferM4a = true
+                    )
+                    forceRefreshUrl = false
+                }
+
+                val stream = cachedStream
+                if (stream == null) {
+                    if (!isDownloadNetworkAllowed()) {
+                        markItemPausedOffline(trackId)
+                        return
+                    }
+                    if (attempt >= maxDownloadRetries) {
+                        markItemFailed(trackId, "Could not resolve audio stream — tap Retry")
+                        return
+                    }
+                    val waitMs = backoffMs[(attempt - 1).coerceIn(0, backoffMs.lastIndex)]
+                    updateQueueItem(trackId) {
+                        it.copy(
+                            status = DownloadTaskStatus.RETRYING,
+                            attempt = attempt,
+                            statusDetail = "Unstable internet • Retry $attempt/$maxDownloadRetries…"
+                        )
+                    }
+                    delay(waitMs)
+                    continue
+                }
+
+                val offlineLyrics = if (lyricsDeferred.isCompleted) {
+                    runCatching { lyricsDeferred.await() }.getOrDefault(track.lyrics)
+                } else {
+                    track.lyrics
+                }
+
+                updateQueueItem(trackId) {
+                    it.copy(
+                        status = DownloadTaskStatus.DOWNLOADING,
+                        attempt = attempt,
+                        statusDetail = null
+                    )
+                }
+
+                val outcome = downloadManager.downloadTrackResumable(
+                    track = track,
+                    resolved = stream,
+                    offlineLyrics = offlineLyrics,
+                    isOnline = { isDownloadNetworkAllowed() },
+                    onProgress = { dlBytes, totBytes, pct ->
+                        viewModelScope.launch {
+                            updateQueueItem(trackId) { cur ->
+                                if (cur.status == DownloadTaskStatus.PAUSED_NO_INTERNET ||
+                                    cur.status == DownloadTaskStatus.PAUSED_BY_USER
+                                ) cur
+                                else cur.copy(
+                                    status = DownloadTaskStatus.DOWNLOADING,
+                                    downloadedBytes = dlBytes,
+                                    totalBytes = totBytes,
+                                    progress = pct,
+                                    statusDetail = null
+                                )
+                            }
+                        }
+                    }
+                )
+
+                when (outcome) {
+                    is StagedDownloadOutcome.Completed -> {
+                        val saved = outcome.savedTrack
+                        downloadQueueMap.remove(trackId)
+                        activeDownloadJobs.remove(trackId)
+                        syncDownloadQueueUi(persist = true)
+                        if (downloadQueueMap.isEmpty()) {
+                            val extrasNote = if (saved.lyrics.isNotEmpty()) " + lyrics" else ""
+                            _uiState.update {
+                                it.copy(snackbarMessage = "Saved \"${saved.title}\" to Music/Audra (${saved.format.compactSpec}$extrasNote)")
+                            }
+                        }
+                        pumpDownloadQueue()
+                        return
+                    }
+
+                    StagedDownloadOutcome.PausedNoInternet -> {
+                        markItemPausedOffline(trackId)
+                        return
+                    }
+
+                    is StagedDownloadOutcome.UrlExpired -> {
+                        forceRefreshUrl = true
+                        cachedStream = null
+                        updateQueueItem(trackId) {
+                            it.copy(
+                                status = DownloadTaskStatus.RETRYING,
+                                attempt = attempt,
+                                downloadedBytes = outcome.downloadedBytes,
+                                totalBytes = outcome.totalBytes,
+                                statusDetail = "Refreshing expired link…"
+                            )
+                        }
+                        delay(900L)
+                    }
+
+                    is StagedDownloadOutcome.RetryableError -> {
+                        if (!isDownloadNetworkAllowed()) {
+                            markItemPausedOffline(trackId)
+                            return
+                        }
+                        if (attempt >= maxDownloadRetries) {
+                            markItemFailed(trackId, "Unstable internet — tap Retry to resume")
+                            return
+                        }
+                        val waitMs = backoffMs[(attempt - 1).coerceIn(0, backoffMs.lastIndex)]
+                        if (attempt >= 3) {
+                            forceRefreshUrl = true
+                            cachedStream = null
+                        }
+                        updateQueueItem(trackId) {
+                            it.copy(
+                                status = DownloadTaskStatus.RETRYING,
+                                attempt = attempt,
+                                downloadedBytes = outcome.downloadedBytes,
+                                totalBytes = outcome.totalBytes,
+                                statusDetail = "${outcome.reason} ($attempt/$maxDownloadRetries)"
+                            )
+                        }
+                        delay(waitMs)
+                    }
+
+                    is StagedDownloadOutcome.PermanentFailure -> {
+                        markItemFailed(trackId, outcome.reason)
+                        return
+                    }
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } finally {
+            lyricsDeferred.cancel()
+            activeDownloadJobs.remove(trackId)
+            downloadManager.clearProgress(trackId)
+        }
+    }
+
+    private fun updateQueueItem(trackId: String, transform: (DownloadQueueItem) -> DownloadQueueItem) {
+        val current = downloadQueueMap[trackId] ?: return
+        downloadQueueMap[trackId] = transform(current)
+        syncDownloadQueueUi(persist = false)
+    }
+
+    private fun markItemPausedOffline(trackId: String) {
+        activeDownloadJobs.remove(trackId)
+        val cur = downloadQueueMap[trackId] ?: return
+        if (cur.status == DownloadTaskStatus.PAUSED_BY_USER) return
+        downloadQueueMap[trackId] = cur.copy(
+            status = DownloadTaskStatus.PAUSED_NO_INTERNET,
+            statusDetail = downloadNetworkBlockReason()
+        )
+        syncDownloadQueueUi(persist = true)
+    }
+
+    private fun markItemFailed(trackId: String, reason: String) {
+        activeDownloadJobs.remove(trackId)
+        val cur = downloadQueueMap[trackId] ?: return
+        downloadQueueMap[trackId] = cur.copy(
+            status = DownloadTaskStatus.FAILED,
+            statusDetail = reason
+        )
+        syncDownloadQueueUi(persist = true)
+        pumpDownloadQueue()
+    }
+
+    fun pauseQueuedDownload(trackId: String) {
+        activeDownloadJobs.remove(trackId)?.cancel()
+        val cur = downloadQueueMap[trackId] ?: return
+        downloadQueueMap[trackId] = cur.copy(
+            status = DownloadTaskStatus.PAUSED_BY_USER,
+            statusDetail = "Paused"
+        )
+        syncDownloadQueueUi(persist = true)
+        pumpDownloadQueue()
+    }
+
+    fun resumeQueuedDownload(trackId: String) {
+        val cur = downloadQueueMap[trackId] ?: return
+        val allowed = isDownloadNetworkAllowed()
+        val blockReason = downloadNetworkBlockReason()
+        downloadQueueMap[trackId] = cur.copy(
+            status = if (allowed) DownloadTaskStatus.QUEUED else DownloadTaskStatus.PAUSED_NO_INTERNET,
+            attempt = 0,
+            statusDetail = if (allowed) null else blockReason
+        )
+        syncDownloadQueueUi(persist = true)
+        if (allowed) {
+            pumpDownloadQueue()
+        } else {
+            _uiState.update { it.copy(snackbarMessage = "$blockReason — will resume automatically") }
+        }
+    }
+
+    fun pauseAllDownloads() {
+        if (downloadQueueMap.isEmpty()) return
+        val runningJobs = activeDownloadJobs.values.toList()
+        activeDownloadJobs.clear()
+        runningJobs.forEach { it.cancel() }
+
+        var count = 0
+        for (key in downloadQueueMap.keys.toList()) {
+            val cur = downloadQueueMap[key] ?: continue
+            if (cur.status != DownloadTaskStatus.PAUSED_BY_USER && cur.status != DownloadTaskStatus.FAILED) {
+                downloadQueueMap[key] = cur.copy(
+                    status = DownloadTaskStatus.PAUSED_BY_USER,
+                    statusDetail = "Paused"
+                )
+                count++
+            }
+        }
+        if (count > 0) {
+            syncDownloadQueueUi(persist = true)
+            _uiState.update { it.copy(snackbarMessage = "Paused $count download${if (count == 1) "" else "s"}") }
+        }
+    }
+
+    fun resumeAllDownloads() {
+        val allowed = isDownloadNetworkAllowed()
+        val blockReason = downloadNetworkBlockReason()
+        var count = 0
+        for (key in downloadQueueMap.keys.toList()) {
+            val cur = downloadQueueMap[key] ?: continue
+            if (cur.status == DownloadTaskStatus.PAUSED_BY_USER || cur.status == DownloadTaskStatus.FAILED) {
+                downloadQueueMap[key] = cur.copy(
+                    status = if (allowed) DownloadTaskStatus.QUEUED else DownloadTaskStatus.PAUSED_NO_INTERNET,
+                    attempt = 0,
+                    statusDetail = if (allowed) null else blockReason
+                )
+                count++
+            }
+        }
+        if (count > 0) {
+            syncDownloadQueueUi(persist = true)
+            if (allowed) {
+                pumpDownloadQueue()
+                _uiState.update { it.copy(snackbarMessage = "Resuming $count download${if (count == 1) "" else "s"}") }
+            } else {
+                _uiState.update { it.copy(snackbarMessage = "$blockReason — will resume automatically") }
+            }
+        }
+    }
+
+    fun cancelQueuedDownload(trackId: String) {
+        activeDownloadJobs.remove(trackId)?.cancel()
+        downloadQueueMap.remove(trackId)
+        downloadManager.clearProgress(trackId)
+        viewModelScope.launch {
+            downloadManager.deleteStagingFiles(trackId)
+        }
+        syncDownloadQueueUi(persist = true)
+        pumpDownloadQueue()
+    }
+
+    fun removeAllWaitingInQueue() {
+        val waitingIds = downloadQueueMap.values
+            .filter { it.status == DownloadTaskStatus.QUEUED }
+            .map { it.track.id }
+        if (waitingIds.isEmpty()) return
+        waitingIds.forEach { id ->
+            downloadQueueMap.remove(id)
+            downloadManager.clearProgress(id)
+        }
+        viewModelScope.launch {
+            waitingIds.forEach { downloadManager.deleteStagingFiles(it) }
+        }
+        syncDownloadQueueUi(persist = true)
+        _uiState.update {
+            it.copy(snackbarMessage = "Removed ${waitingIds.size} song${if (waitingIds.size == 1) "" else "s"} from queue")
+        }
+    }
+
+    fun retryQueuedDownload(trackId: String) {
+        resumeQueuedDownload(trackId)
+    }
+
+    fun retryAllFailedDownloads() {
+        val allowed = isDownloadNetworkAllowed()
+        val blockReason = downloadNetworkBlockReason()
+        var count = 0
+        for (key in downloadQueueMap.keys.toList()) {
+            val cur = downloadQueueMap[key] ?: continue
+            if (cur.status == DownloadTaskStatus.FAILED) {
+                downloadQueueMap[key] = cur.copy(
+                    status = if (allowed) DownloadTaskStatus.QUEUED else DownloadTaskStatus.PAUSED_NO_INTERNET,
+                    attempt = 0,
+                    statusDetail = if (allowed) null else blockReason
+                )
+                count++
+            }
+        }
+        if (count > 0) {
+            syncDownloadQueueUi(persist = true)
+            if (allowed) {
+                pumpDownloadQueue()
+            } else {
+                _uiState.update { it.copy(snackbarMessage = "$blockReason — $count downloads will resume automatically") }
+            }
+        }
+    }
+
+    fun clearDownloadQueue() {
+        val ids = downloadQueueMap.keys.toList()
+        activeDownloadJobs.values.forEach { it.cancel() }
+        activeDownloadJobs.clear()
+        downloadQueueMap.clear()
+        ids.forEach { id ->
+            downloadManager.clearProgress(id)
+        }
+        viewModelScope.launch {
+            ids.forEach { downloadManager.deleteStagingFiles(it) }
+        }
+        syncDownloadQueueUi(persist = true)
+        _uiState.update { it.copy(snackbarMessage = "Removed all songs in download queue") }
     }
 
     fun toggleDownloadById(trackId: String) {
@@ -3787,18 +4343,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadCollectionTracks(tracks: List<Track>) {
         val eligible = tracks.filter {
-            it.source != AudioSource.LOCAL && !it.isDownloaded && !it.youtubeVideoId.isNullOrBlank()
+            it.source != AudioSource.LOCAL &&
+                !it.isDownloaded &&
+                !it.youtubeVideoId.isNullOrBlank() &&
+                !downloadQueueMap.containsKey(it.id)
         }
         if (eligible.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "All streamable tracks are already offline") }
+            _uiState.update { it.copy(snackbarMessage = "All streamable tracks are already offline or queued") }
             return
         }
-        _uiState.update { it.copy(snackbarMessage = "Downloading ${eligible.size} tracks offline...") }
-        viewModelScope.launch {
-            for (t in eligible) {
-                toggleDownload(t)
+        if (!checkAudioPermission()) {
+            pendingCollectionDownloadTracks = eligible
+            _uiState.update {
+                it.copy(
+                    hasAudioPermission = false,
+                    pendingDownloadPermissionTrack = eligible.first()
+                )
             }
+            return
         }
+        enqueueTracksForDownload(eligible)
     }
 
     fun togglePinCollection(collectionId: String) {
@@ -4317,6 +4881,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectOutputDevice(device: DetectedAudioDevice) {
+        AudraEngineBridge.updateActiveOutputDevice(device)
         _uiState.update { state ->
             state.copy(
                 audioEngine = state.audioEngine.copy(
@@ -4362,6 +4927,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSettings(transform: (SettingsState) -> SettingsState) {
         val prevLocalOnly = _uiState.value.settings.localOnlyMode
         val prevInlineLyrics = _uiState.value.settings.showInlineLyricsInPlayer
+        val prevDownloadPolicy = _uiState.value.settings.downloadNetworkPolicy
         _uiState.update { it.copy(settings = transform(it.settings)) }
         val s = _uiState.value.settings
         if (s.localOnlyMode != prevLocalOnly) {
@@ -4372,6 +4938,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     snackbarMessage = if (s.localOnlyMode) "App mode: Local files only" else "App mode: Online & Local"
                 )
             }
+        }
+        if (s.downloadNetworkPolicy != prevDownloadPolicy) {
+            reconcileDownloadsWithNetworkPolicy(announceResume = true)
         }
         if (s.showInlineLyricsInPlayer && !prevInlineLyrics && _uiState.value.hasActiveTrack && _uiState.value.currentTrack.lyrics.isEmpty()) {
             maybeFetchLyricsForCurrentTrack()
@@ -4395,6 +4964,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 keepScreenOnMode = s.keepScreenOnMode.name,
                 wifiStreamingQuality = s.wifiStreamingQuality.name,
                 cellularStreamingQuality = s.cellularStreamingQuality.name,
+                downloadNetworkPolicy = s.downloadNetworkPolicy.name,
                 appAccentStyle = s.appAccentStyle.name,
                 artworkCornerStyle = s.artworkCornerStyle.name,
                 nowPlayingAmbientGlow = s.nowPlayingAmbientGlow,

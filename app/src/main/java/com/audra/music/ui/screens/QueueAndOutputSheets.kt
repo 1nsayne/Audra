@@ -1,5 +1,8 @@
 package com.audra.music.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -32,6 +35,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.OutputDeviceKind
 import com.audra.music.data.model.Track
@@ -760,10 +767,33 @@ private fun formatSleepCountdown(totalSec: Int): String {
 fun AudioOutputSheet(
     detectedDevices: List<DetectedAudioDevice>,
     activeDevice: DetectedAudioDevice,
+    currentTrackFormat: AudioFormatInfo? = null,
+    liveMixerSummary: String? = null,
     onDismiss: () -> Unit,
-    onSelectOutput: (DetectedAudioDevice) -> Unit
+    onSelectOutput: (DetectedAudioDevice) -> Unit,
+    onRequestBluetoothPermission: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val hasBluetoothDevice = detectedDevices.any { it.kind == OutputDeviceKind.BLUETOOTH }
+    val needsBtPerm = detectedDevices.any { it.needsBluetoothPermission }
+
+    val trackIsHiRes = currentTrackFormat != null &&
+        (currentTrackFormat.sampleRateHz > 48_000 || (currentTrackFormat.bitDepth ?: 16) >= 24)
+    val isDownsamplingHiResOnBt = trackIsHiRes &&
+        activeDevice.kind == OutputDeviceKind.BLUETOOTH &&
+        !activeDevice.needsBluetoothPermission &&
+        activeDevice.negotiatedSampleRateHz in 1..48_000 &&
+        !activeDevice.isHiResWireless
+
+    fun openBluetoothSettings() {
+        runCatching {
+            val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -779,7 +809,7 @@ fun AudioOutputSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
@@ -792,10 +822,92 @@ fun AudioOutputSheet(
                     color = PlayerSheetTextPrimary
                 )
                 Text(
-                    text = "Choose where your music plays",
+                    text = liveMixerSummary?.let { "Active path: $it" }
+                        ?: "Choose where your music plays",
                     style = MaterialTheme.typography.bodySmall,
                     color = PlayerSheetMuted
                 )
+            }
+
+            // Optional one-tap permission card to show live Bluetooth codec (LHDCv5 / LDAC / aptX)
+            if (needsBtPerm) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(PlayerSheetCardBg)
+                        .clickable(onClick = onRequestBluetoothPermission)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BluetoothAudio,
+                        contentDescription = null,
+                        tint = PlayerSheetTextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Detect Bluetooth codec",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = PlayerSheetTextPrimary
+                        )
+                        Text(
+                            text = "Allow Bluetooth access to display LHDCv5, LDAC, aptX & bit depth",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PlayerSheetMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(PlayerSheetPrimaryBtnBg)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Allow",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = PlayerSheetPrimaryBtnFg
+                        )
+                    }
+                }
+            }
+
+            // Subtle Hi-Res downsampling warning when a 96/192kHz track plays over 48kHz SBC/AAC Bluetooth
+            if (isDownsamplingHiResOnBt && currentTrackFormat != null) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (LocalAudraPalette.current.isLight) Color(0xFFFFF7ED) else Color(0xFF231D15))
+                        .clickable { openBluetoothSettings() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = Color(0xFFF59E0B),
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hi-Res downsampled to ${activeDevice.maxSampleRateLabel}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = PlayerSheetTextPrimary
+                        )
+                        Text(
+                            text = "${currentTrackFormat.compactSpec} is playing over ${activeDevice.codecName ?: "standard Bluetooth"}. Tap to open Bluetooth settings and enable LHDCv5 or LDAC.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PlayerSheetMuted
+                        )
+                    }
+                }
             }
 
             Column(
@@ -840,17 +952,40 @@ fun AudioOutputSheet(
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text(
+                                    text = device.name,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = PlayerSheetTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (device.isHiResWireless && !device.codecName.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(PlayerSheetSubtleIconBg)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = device.codecName,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = PlayerSheetTextPrimary
+                                        )
+                                    }
+                                }
+                            }
                             Text(
-                                text = device.name,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = PlayerSheetTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${device.detail} · ${device.maxSampleRateLabel}",
+                                text = device.codecSpecLabel ?: "${device.detail} · ${device.maxSampleRateLabel}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = PlayerSheetMuted,
                                 maxLines = 1,
@@ -874,6 +1009,33 @@ fun AudioOutputSheet(
                             modifier = Modifier.padding(start = 68.dp, end = 16.dp)
                         )
                     }
+                }
+            }
+
+            if (hasBluetoothDevice) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(CircleShape)
+                        .background(PlayerSheetCardBg)
+                        .clickable { openBluetoothSettings() }
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = PlayerSheetTextPrimary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Device Bluetooth & Codec Settings",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = PlayerSheetTextPrimary
+                    )
                 }
             }
         }

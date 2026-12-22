@@ -32,10 +32,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
@@ -64,8 +69,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.audra.music.data.downloads.DownloadQueueItem
+import com.audra.music.data.downloads.DownloadTaskStatus
 import com.audra.music.data.model.AudioSource
+import com.audra.music.data.model.DownloadNetworkPolicy
 import com.audra.music.data.model.Track
+import com.audra.music.data.network.NetworkConnectionState
 import com.audra.music.ui.components.AnimatedEqualizerBars
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.AudraBackButton
@@ -83,7 +92,16 @@ fun DownloadsScreen(
     onRemoveDownload: (Track) -> Unit,
     onTrackMore: (Track) -> Unit,
     onRescanDownloads: () -> Unit,
-    onRequestPermission: () -> Unit
+    onRequestPermission: () -> Unit,
+    onPauseQueuedDownload: (String) -> Unit = {},
+    onResumeQueuedDownload: (String) -> Unit = {},
+    onPauseAllDownloads: () -> Unit = {},
+    onResumeAllDownloads: () -> Unit = {},
+    onCancelQueuedDownload: (String) -> Unit = {},
+    onRemoveAllWaitingInQueue: () -> Unit = {},
+    onRetryQueuedDownload: (String) -> Unit = {},
+    onRetryAllFailedDownloads: () -> Unit = {},
+    onClearDownloadQueue: () -> Unit = {}
 ) {
     val palette = LocalAudraPalette.current
     val isLight = palette.isLight
@@ -152,14 +170,30 @@ fun DownloadsScreen(
         label = "rescanDeg"
     )
 
-    val activeDownloadItems = remember(uiState.downloadProgress, uiState.activeDownloadTracks, uiState.tracks) {
-        uiState.downloadProgress.entries.map { (trackId, progress) ->
-            val track = uiState.activeDownloadTracks[trackId]
-                ?: uiState.tracks.find { it.id == trackId }
-                ?: if (uiState.currentTrack.id == trackId) uiState.currentTrack else null
-            Triple(trackId, track, progress)
+    val downloadQueue = uiState.downloadQueue
+    val activeDownloadingItems = remember(downloadQueue) {
+        downloadQueue.filter {
+            it.status == DownloadTaskStatus.DOWNLOADING || it.status == DownloadTaskStatus.RETRYING
         }
     }
+    val pausedNetworkItems = remember(downloadQueue) {
+        downloadQueue.filter { it.status == DownloadTaskStatus.PAUSED_NO_INTERNET }
+    }
+    val pausedUserItems = remember(downloadQueue) {
+        downloadQueue.filter { it.status == DownloadTaskStatus.PAUSED_BY_USER }
+    }
+    val allPausedItems = remember(pausedUserItems, pausedNetworkItems) {
+        pausedUserItems + pausedNetworkItems
+    }
+    val waitingQueueItems = remember(downloadQueue) {
+        downloadQueue.filter { it.status == DownloadTaskStatus.QUEUED }
+    }
+    val failedItems = remember(downloadQueue) {
+        downloadQueue.filter { it.status == DownloadTaskStatus.FAILED }
+    }
+    val hasAnyQueuedOrActive = downloadQueue.isNotEmpty()
+    val canPauseAny = activeDownloadingItems.isNotEmpty() || waitingQueueItems.isNotEmpty() || pausedNetworkItems.isNotEmpty()
+    val canResumeAny = pausedUserItems.isNotEmpty() || failedItems.isNotEmpty()
 
     LazyColumn(
         modifier = Modifier
@@ -291,10 +325,177 @@ fun DownloadsScreen(
             }
         }
 
-        // Downloading Now Section (only shown while songs are actively downloading)
+        // Network / Policy Auto-Paused Banner
         item {
             AnimatedVisibility(
-                visible = activeDownloadItems.isNotEmpty(),
+                visible = pausedNetworkItems.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                val isOffline = uiState.networkStatus.state == NetworkConnectionState.OFFLINE
+                val policy = uiState.settings.downloadNetworkPolicy
+                val bannerTitle = when {
+                    isOffline -> "Downloads paused — No internet"
+                    policy == DownloadNetworkPolicy.WIFI_ONLY -> "Downloads paused — Waiting for Wi-Fi"
+                    policy == DownloadNetworkPolicy.DATA_ONLY -> "Downloads paused — Waiting for Mobile Data"
+                    else -> "Downloads paused"
+                }
+                val bannerBody = when {
+                    isOffline -> "Progress is saved. Downloads will resume automatically once you're back online."
+                    policy == DownloadNetworkPolicy.WIFI_ONLY -> "Download Network is set to Wi-Fi Only in Settings. Progress is saved and will resume on Wi-Fi."
+                    policy == DownloadNetworkPolicy.DATA_ONLY -> "Download Network is set to Mobile Data Only in Settings. Progress is saved and will resume on Mobile Data."
+                    else -> "Progress is saved and will resume automatically."
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (isLight) Color(0xFFFFF7ED) else Color(0xFF231D15))
+                        .border(
+                            0.75.dp,
+                            if (isLight) Color(0xFFFED7AA) else Color(0xFF4A3720),
+                            RoundedCornerShape(18.dp)
+                        )
+                        .padding(horizontal = 15.dp, vertical = 13.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (isLight) Color(0xFFFFEDD5) else Color(0xFF362A1B))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = Color(0xFFF59E0B),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = bannerTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = textPrimary
+                        )
+                        Text(
+                            text = bannerBody,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = textSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Quick Queue Controls Bar (Pause All / Unpause All / Remove All in Queue)
+        item {
+            AnimatedVisibility(
+                visible = hasAnyQueuedOrActive,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    if (canPauseAny) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(cardBg)
+                                .border(0.75.dp, palette.borderColor, CircleShape)
+                                .clickable(onClick = onPauseAllDownloads)
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Pause,
+                                contentDescription = null,
+                                tint = textPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Pause all",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = textPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (canResumeAny) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(primaryBtnBg)
+                                .clickable(onClick = onResumeAllDownloads)
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = primaryBtnFg,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Resume all",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = primaryBtnFg,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(cardBg)
+                            .border(0.75.dp, palette.borderColor, CircleShape)
+                            .clickable(onClick = onClearDownloadQueue)
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = if (isLight) Color(0xFFDC2626) else Color(0xFFFF8E8E),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Remove all",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isLight) Color(0xFFDC2626) else Color(0xFFFF8E8E),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // Active Downloading Section (max 5 concurrent)
+        item {
+            AnimatedVisibility(
+                visible = activeDownloadingItems.isNotEmpty(),
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
@@ -304,7 +505,7 @@ fun DownloadsScreen(
                         .padding(horizontal = 16.dp)
                 ) {
                     Text(
-                        text = "DOWNLOADING NOW (${activeDownloadItems.size})",
+                        text = "DOWNLOADING NOW (${activeDownloadingItems.size}/5)",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -318,89 +519,318 @@ fun DownloadsScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .background(cardBg)
+                            .border(0.75.dp, palette.borderColor, RoundedCornerShape(18.dp))
                     ) {
-                        activeDownloadItems.forEachIndexed { idx, (_, track, progress) ->
-                            val pct = (progress.coerceIn(0f, 1f) * 100).toInt()
+                        activeDownloadingItems.forEachIndexed { idx, item ->
+                            DownloadQueueActiveRow(
+                                item = item,
+                                textPrimary = textPrimary,
+                                textSecondary = textSecondary,
+                                isRetrying = item.status == DownloadTaskStatus.RETRYING,
+                                onPause = { onPauseQueuedDownload(item.track.id) },
+                                onRemove = { onCancelQueuedDownload(item.track.id) }
+                            )
+                            if (idx < activeDownloadingItems.lastIndex) {
+                                HorizontalDivider(
+                                    color = dividerColor,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(start = 72.dp, end = 14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Paused Section (Manual Pause + Network/Policy Auto-Pause)
+        item {
+            AnimatedVisibility(
+                visible = allPausedItems.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Text(
+                        text = "PAUSED (${allPausedItems.size})",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        ),
+                        color = textSecondary,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(cardBg)
+                            .border(0.75.dp, palette.borderColor, RoundedCornerShape(18.dp))
+                    ) {
+                        allPausedItems.forEachIndexed { idx, item ->
+                            val isManualPause = item.status == DownloadTaskStatus.PAUSED_BY_USER
+                            DownloadQueueActiveRow(
+                                item = item,
+                                textPrimary = textPrimary,
+                                textSecondary = textSecondary,
+                                isPausedOffline = !isManualPause,
+                                isPausedByUser = isManualPause,
+                                onResume = { onResumeQueuedDownload(item.track.id) },
+                                onRemove = { onCancelQueuedDownload(item.track.id) }
+                            )
+                            if (idx < allPausedItems.lastIndex) {
+                                HorizontalDivider(
+                                    color = dividerColor,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(start = 72.dp, end = 14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Waiting in Queue Section (tracks #6+ waiting for one of the 5 slots)
+        item {
+            AnimatedVisibility(
+                visible = waitingQueueItems.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 6.dp, end = 4.dp, bottom = 8.dp)
+                    ) {
+                        Text(
+                            text = "WAITING IN QUEUE (${waitingQueueItems.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = textSecondary
+                        )
+                        Text(
+                            text = "Remove all in queue",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isLight) Color(0xFFDC2626) else Color(0xFFFF8E8E),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onRemoveAllWaitingInQueue)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(cardBg)
+                            .border(0.75.dp, palette.borderColor, RoundedCornerShape(18.dp))
+                    ) {
+                        waitingQueueItems.forEachIndexed { idx, item ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp)
                             ) {
-                                if (track != null) {
-                                    AudraArtwork(
-                                        spec = track.artwork,
-                                        modifier = Modifier.size(46.dp),
-                                        cornerRadius = 10.dp
-                                    )
-                                } else {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(46.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(pillBg)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CloudDownload,
-                                            contentDescription = null,
-                                            tint = textPrimary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
+                                AudraArtwork(
+                                    spec = item.track.artwork,
+                                    modifier = Modifier.size(44.dp),
+                                    cornerRadius = 10.dp
+                                )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.track.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        Text(
-                                            text = track?.title ?: "Downloading track...",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                        Icon(
+                                            imageVector = Icons.Rounded.HourglassEmpty,
+                                            contentDescription = null,
+                                            tint = textSecondary,
+                                            modifier = Modifier.size(12.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "$pct%",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            color = textPrimary
-                                        )
-                                    }
-                                    if (!track?.artist.isNullOrBlank()) {
-                                        Text(
-                                            text = track?.artist.orEmpty(),
+                                            text = "#${idx + 1} Waiting · ${item.track.artist}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = textSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(7.dp))
-                                    LinearProgressIndicator(
-                                        progress = { progress.coerceIn(0.02f, 1f) },
-                                        color = textPrimary,
-                                        trackColor = textPrimary.copy(alpha = 0.14f),
-                                        strokeCap = StrokeCap.Round,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(3.5.dp)
-                                            .clip(CircleShape)
+                                }
+                                IconButton(
+                                    onClick = { onPauseQueuedDownload(item.track.id) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Pause,
+                                        contentDescription = "Pause",
+                                        tint = textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onCancelQueuedDownload(item.track.id) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Remove from queue",
+                                        tint = textSecondary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
-                            if (idx < activeDownloadItems.lastIndex) {
+                            if (idx < waitingQueueItems.lastIndex) {
                                 HorizontalDivider(
                                     color = dividerColor,
                                     thickness = 0.6.dp,
-                                    modifier = Modifier.padding(start = 72.dp, end = 14.dp)
+                                    modifier = Modifier.padding(start = 70.dp, end = 14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Needs Retry Section (failed downloads with preserved .part progress)
+        item {
+            AnimatedVisibility(
+                visible = failedItems.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 6.dp, end = 4.dp, bottom = 8.dp)
+                    ) {
+                        Text(
+                            text = "NEEDS RETRY (${failedItems.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = Color(0xFFEF4444)
+                        )
+                        Text(
+                            text = "Retry all",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = textPrimary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .clickable(onClick = onRetryAllFailedDownloads)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(cardBg)
+                            .border(0.75.dp, palette.borderColor, RoundedCornerShape(18.dp))
+                    ) {
+                        failedItems.forEachIndexed { idx, item ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp)
+                            ) {
+                                AudraArtwork(
+                                    spec = item.track.artwork,
+                                    modifier = Modifier.size(44.dp),
+                                    cornerRadius = 10.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.track.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = Color(0xFFEF4444),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = item.statusDetail ?: "Download interrupted — tap Retry",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isLight) Color(0xFFDC2626) else Color(0xFFFF9B9B),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onRetryQueuedDownload(item.track.id) },
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Retry download",
+                                        tint = textPrimary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onCancelQueuedDownload(item.track.id) },
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss",
+                                        tint = textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (idx < failedItems.lastIndex) {
+                                HorizontalDivider(
+                                    color = dividerColor,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(start = 70.dp, end = 14.dp)
                                 )
                             }
                         }
@@ -607,7 +1037,7 @@ fun DownloadsScreen(
                     }
                 }
             }
-        } else if (activeDownloadItems.isEmpty()) {
+        } else if (!hasAnyQueuedOrActive) {
             // Clean Empty State
             item {
                 Column(
@@ -650,6 +1080,131 @@ fun DownloadsScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DownloadQueueActiveRow(
+    item: DownloadQueueItem,
+    textPrimary: Color,
+    textSecondary: Color,
+    isRetrying: Boolean = false,
+    isPausedOffline: Boolean = false,
+    isPausedByUser: Boolean = false,
+    onPause: (() -> Unit)? = null,
+    onResume: (() -> Unit)? = null,
+    onRemove: () -> Unit
+) {
+    val pct = (item.progress.coerceIn(0f, 1f) * 100).toInt()
+    val statusColor = when {
+        isPausedOffline || isRetrying -> Color(0xFFF59E0B)
+        isPausedByUser -> textSecondary
+        else -> textPrimary
+    }
+    val subtitleText = when {
+        !item.statusDetail.isNullOrBlank() -> item.statusDetail
+        item.totalBytes > 0L -> {
+            val dlMb = item.downloadedBytes / (1024.0 * 1024.0)
+            val totMb = item.totalBytes / (1024.0 * 1024.0)
+            "%.1f / %.1f MB · %s".format(dlMb, totMb, item.track.artist)
+        }
+        else -> item.track.artist
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
+    ) {
+        AudraArtwork(
+            spec = item.track.artwork,
+            modifier = Modifier.size(46.dp),
+            cornerRadius = 10.dp
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = item.track.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isPausedOffline || isPausedByUser) "Paused · $pct%" else "$pct%",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = statusColor
+                )
+            }
+            if (subtitleText.isNotBlank()) {
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isRetrying || isPausedOffline) statusColor else textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(7.dp))
+            LinearProgressIndicator(
+                progress = { item.progress.coerceIn(0.02f, 1f) },
+                color = statusColor,
+                trackColor = textPrimary.copy(alpha = 0.14f),
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.5.dp)
+                    .clip(CircleShape)
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        if (isPausedByUser && onResume != null) {
+            IconButton(
+                onClick = onResume,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Resume download",
+                    tint = textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        } else if (!isPausedOffline && !isPausedByUser && onPause != null) {
+            IconButton(
+                onClick = onPause,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Pause,
+                    contentDescription = "Pause download",
+                    tint = textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Remove download",
+                tint = textSecondary,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

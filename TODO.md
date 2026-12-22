@@ -26,19 +26,19 @@ Planned bug fixes, audio engine, playback, and UX enhancements for **Audra**.
 
 ## High Priority
 
-### Resilient Offline Download Queue (Max 5 Concurrent + Auto-Pause/Resume)
+### ✅ Resilient Offline Download Queue (Max 5 Concurrent + Auto-Pause/Resume) (Completed)
 > **Goal:** Limit active offline downloads to **5 at a time** with the rest cleanly shown as **Queued / Waiting**, finish downloads reliably even on slow or unstable connections without corrupt/partial files, and automatically pause when internet drops and resume when back online.
 
-- [ ] **Concurrency Limit (5 Active) & Download Queue (`AudraViewModel.kt` + `OfflineDownloadManager.kt` + `DownloadsScreen.kt`)**
-  - Replace unbounded per-track `viewModelScope.launch` downloads with a centralized FIFO download queue capped at **5 concurrent downloads** at a time.
-  - Track distinct per-item states (`QUEUED`, `DOWNLOADING`, `PAUSED_NO_INTERNET`, `RETRYING`, `FAILED`, `COMPLETED`) so tracks beyond the active 5 clearly show as **Waiting / Queued** in `DownloadsScreen.kt` (with cancel/retry controls).
-  - Persist queued/in-progress download metadata so pending downloads survive backgrounding or app restarts cleanly.
-- [ ] **Resilient & Resumable Downloads for Unstable Internet (`OfflineDownloadManager.kt`)**
-  - Stage downloads to a local `.part` file instead of streaming directly into `MediaStore`, and only commit the verified, complete file into `Music/Audra/` once all bytes are received (never leaving corrupt or half-downloaded files).
-  - Support HTTP `Range: bytes=<downloaded>-` resumption with automatic exponential backoff retries on socket drops/timeouts, and automatically re-resolve fresh YouTube stream URLs if a signed URL expires mid-download (`HTTP 403`).
-- [ ] **Auto-Pause Offline & Auto-Resume Online (`NetworkMonitor` + `OfflineDownloadManager.kt` + `DownloadsScreen.kt`)**
-  - Observe `NetworkMonitor` connectivity state: when internet drops, immediately auto-pause active downloads while preserving `.part` progress (instead of failing and discarding them) and show a clear **"Paused — No internet"** status.
-  - Automatically resume paused downloads (5 at a time) from their saved byte offset as soon as internet connectivity is restored.
+- [x] **Concurrency Limit (5 Active) & Download Queue (`AudraViewModel.kt` + `OfflineDownloadManager.kt` + `DownloadsScreen.kt`)**
+  - Replaced unbounded per-track downloads with a centralized FIFO download queue capped strictly at **5 concurrent downloads** at a time.
+  - Added distinct per-item states (`QUEUED`, `DOWNLOADING`, `RETRYING`, `PAUSED_NO_INTERNET`, `FAILED`) and upgraded `DownloadsScreen.kt` with `DOWNLOADING NOW (x/5)`, `PAUSED`, `WAITING IN QUEUE`, and `NEEDS RETRY` sections plus cancel/retry/clear-all controls.
+  - Persists pending/in-progress download queue metadata to `pending_queue.json` (reusing `.part` staging files) so unfinished downloads survive app restarts cleanly.
+- [x] **Resilient & Resumable Downloads for Unstable Internet (`OfflineDownloadManager.kt`)**
+  - Stages downloads to local `.part` files and only commits verified, complete files into `Music/Audra/` once all expected bytes are received (preventing corrupt or half-downloaded files).
+  - Supports HTTP `Range: bytes=<offset>-` resumption, premature-EOF detection, up to 8 exponential-backoff retries on socket/timeout drops, and automatic fresh YouTube stream URL re-resolution on `HTTP 403/410` expiry.
+- [x] **Auto-Pause Offline & Auto-Resume Online (`NetworkStatusMonitor` + `OfflineDownloadManager.kt` + `DownloadsScreen.kt`)**
+  - Hooks directly into `NetworkStatusMonitor`: immediately auto-pauses active downloads when offline while preserving `.part` progress and showing the **"Downloads paused — No internet"** banner.
+  - Automatically resumes paused downloads (up to 5 at a time) from their exact saved byte offset as soon as connectivity returns.
 
 ### LHDCv5 & Hi-Res Bluetooth Audio Playback Support
 > **Context:** LHDCv5 (up to 24-bit / 192 kHz over Bluetooth A2DP) is negotiated at the Android Bluetooth stack level, so Audra already outputs over an active LHDCv5 connection when enabled in system settings. However, Audra does not yet detect/display LHDCv5 or preserve a native 24-bit / 96–192 kHz output path without Android AudioFlinger downsampling to 48 kHz.

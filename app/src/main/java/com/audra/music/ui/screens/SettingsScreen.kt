@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import com.audra.music.BuildConfig
 import com.audra.music.R
 import com.audra.music.data.AudraAppInfo
+import com.audra.music.data.model.DownloadNetworkPolicy
 import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.StreamQualityPreset
 import com.audra.music.ui.state.AudraUiState
@@ -126,6 +128,18 @@ fun SettingsScreen(
 
     BackHandler(enabled = activeQualityTarget != null) {
         activeQualityTarget = null
+    }
+
+    if (activeQualityTarget == "DOWNLOAD_NETWORK") {
+        DownloadNetworkPickerScreen(
+            selectedPolicy = settings.downloadNetworkPolicy,
+            bottomContentPadding = bottomContentPadding,
+            onSelect = { policy ->
+                onUpdateSettings { it.copy(downloadNetworkPolicy = policy) }
+            },
+            onBack = { activeQualityTarget = null }
+        )
+        return
     }
 
     if (activeQualityTarget != null) {
@@ -375,14 +389,15 @@ fun SettingsScreen(
                         SettingsRowDivider()
                     }
 
-                    if (matches("bit-perfect", "dac", "usb", "exclusive", "audio")) {
+                    if (matches("bit-perfect", "direct", "dac", "usb", "exclusive", "lhdc", "lhdcv5", "ldac", "bluetooth", "hi-res", "audio")) {
                         SettingsSwitchRow(
                             icon = Icons.Rounded.Usb,
-                            title = "Bit-Perfect USB Output",
+                            title = "Bit-Perfect / Direct Mode",
                             subtitle = if (engine.activeOutputDevice.supportsBitPerfect) {
-                                "Bypass DSP for pure PCM to ${engine.activeOutputDevice.name}"
+                                val codecInfo = engine.activeOutputDevice.codecSpecLabel?.let { " ($it)" } ?: ""
+                                "Bypass DSP for pure Hi-Res PCM to ${engine.activeOutputDevice.name}$codecInfo"
                             } else {
-                                "Exclusive DAC output stays Bit-Perfect when USB DAC connects"
+                                "Available with a USB-C DAC or Hi-Res Bluetooth (LHDCv5 / LDAC / aptX)"
                             },
                             badgeText = if (engine.bitPerfectEnabled) "IN USE" else null,
                             checked = engine.bitPerfectEnabled,
@@ -408,7 +423,7 @@ fun SettingsScreen(
                             icon = Icons.Rounded.GraphicEq,
                             title = "Normalize Volume",
                             subtitle = if (engine.bitPerfectEnabled) {
-                                "Paused while Bit-Perfect USB Output is active"
+                                "Paused while Bit-Perfect / Direct Mode is active"
                             } else {
                                 "Keep local files (.mp3, .flac, .wav) and streams at a steady volume"
                             },
@@ -436,6 +451,17 @@ fun SettingsScreen(
                             badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnCellular) "IN USE" else null,
                             trailingValue = settings.cellularStreamingQuality.label,
                             onClick = { activeQualityTarget = "DATA" }
+                        )
+                        SettingsRowDivider()
+                    }
+
+                    if (matches("download", "wifi", "wi-fi", "data", "mobile", "cellular", "network", "offline")) {
+                        SettingsNavRow(
+                            icon = Icons.Rounded.Download,
+                            title = "Download Network",
+                            subtitle = settings.downloadNetworkPolicy.subtitle,
+                            trailingValue = settings.downloadNetworkPolicy.label,
+                            onClick = { activeQualityTarget = "DOWNLOAD_NETWORK" }
                         )
                         SettingsRowDivider()
                     }
@@ -645,6 +671,120 @@ private fun StreamQualityPickerScreen(
                 Text(
                     text = footerNote,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = SettingsLabelGray
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadNetworkPickerScreen(
+    selectedPolicy: DownloadNetworkPolicy,
+    bottomContentPadding: Dp,
+    onSelect: (DownloadNetworkPolicy) -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SettingsBg)
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding)
+    ) {
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(SettingsCardBg)
+                        .border(0.75.dp, LocalAudraPalette.current.borderColor, CircleShape)
+                        .clickable(onClick = onBack)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Back",
+                        tint = SettingsTextPrimary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = "Download Network",
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.7).sp
+                    ),
+                    color = SettingsTextPrimary
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                DownloadNetworkPolicy.entries.forEachIndexed { idx, policy ->
+                    val selected = policy == selectedPolicy
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(policy) }
+                            .padding(vertical = 16.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = policy.label,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 16.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = SettingsTextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = policy.subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                ),
+                                color = SettingsLabelGray
+                            )
+                        }
+                        if (selected) {
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = SettingsTextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    if (idx < DownloadNetworkPolicy.entries.lastIndex) {
+                        HorizontalDivider(
+                            color = SettingsDivider,
+                            thickness = 0.6.dp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = "Active downloads pause automatically when your connection doesn't match and resume with saved progress when eligible.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
                     color = SettingsLabelGray
                 )
             }

@@ -94,7 +94,13 @@ class AudraSpectrumAudioProcessor : BaseAudioProcessor() {
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val enc = inputAudioFormat.encoding
-        if (enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) {
+        if (enc != C.ENCODING_PCM_16BIT &&
+            enc != C.ENCODING_PCM_24BIT &&
+            enc != C.ENCODING_PCM_24BIT_BIG_ENDIAN &&
+            enc != C.ENCODING_PCM_32BIT &&
+            enc != C.ENCODING_PCM_32BIT_BIG_ENDIAN &&
+            enc != C.ENCODING_PCM_FLOAT
+        ) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
         activeSampleRate = if (inputAudioFormat.sampleRate > 0) inputAudioFormat.sampleRate else 48_000
@@ -108,35 +114,101 @@ class AudraSpectrumAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
 
-        // Non-destructively tap samples before copying verbatim to output
+        // Non-destructively tap samples before copying verbatim to output (24-bit/32-bit Hi-Res safe!)
         val startPos = inputBuffer.position()
         val endPos = inputBuffer.limit()
         val channels = activeChannels
 
-        if (activeEncoding == C.ENCODING_PCM_FLOAT) {
-            val frameBytes = channels * 4
-            var pos = startPos
-            while (pos + frameBytes <= endPos) {
-                var mono = 0f
-                for (c in 0 until channels) {
-                    mono += inputBuffer.getFloat(pos + c * 4)
+        when (activeEncoding) {
+            C.ENCODING_PCM_FLOAT -> {
+                val frameBytes = channels * 4
+                var pos = startPos
+                while (pos + frameBytes <= endPos) {
+                    var mono = 0f
+                    for (c in 0 until channels) {
+                        mono += inputBuffer.getFloat(pos + c * 4)
+                    }
+                    pushMonoSample(mono / channels)
+                    pos += frameBytes
                 }
-                mono /= channels
-                pushMonoSample(mono)
-                pos += frameBytes
             }
-        } else if (activeEncoding == C.ENCODING_PCM_16BIT) {
-            val frameBytes = channels * 2
-            var pos = startPos
-            val invScale = 1f / 32768f
-            while (pos + frameBytes <= endPos) {
-                var mono = 0f
-                for (c in 0 until channels) {
-                    mono += inputBuffer.getShort(pos + c * 2).toFloat() * invScale
+            C.ENCODING_PCM_16BIT -> {
+                val frameBytes = channels * 2
+                var pos = startPos
+                val invScale = 1f / 32768f
+                while (pos + frameBytes <= endPos) {
+                    var mono = 0f
+                    for (c in 0 until channels) {
+                        mono += inputBuffer.getShort(pos + c * 2).toFloat() * invScale
+                    }
+                    pushMonoSample(mono / channels)
+                    pos += frameBytes
                 }
-                mono /= channels
-                pushMonoSample(mono)
-                pos += frameBytes
+            }
+            C.ENCODING_PCM_24BIT -> {
+                val frameBytes = channels * 3
+                var pos = startPos
+                val inv24 = 1f / 8388608f
+                while (pos + frameBytes <= endPos) {
+                    var mono = 0f
+                    for (c in 0 until channels) {
+                        val o = pos + c * 3
+                        val raw = (inputBuffer.get(o).toInt() and 0xFF) or
+                            ((inputBuffer.get(o + 1).toInt() and 0xFF) shl 8) or
+                            (inputBuffer.get(o + 2).toInt() shl 16)
+                        mono += raw.toFloat() * inv24
+                    }
+                    pushMonoSample(mono / channels)
+                    pos += frameBytes
+                }
+            }
+            C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
+                val frameBytes = channels * 3
+                var pos = startPos
+                val inv24 = 1f / 8388608f
+                while (pos + frameBytes <= endPos) {
+                    var mono = 0f
+                    for (c in 0 until channels) {
+                        val o = pos + c * 3
+                        val raw = (inputBuffer.get(o).toInt() shl 16) or
+                            ((inputBuffer.get(o + 1).toInt() and 0xFF) shl 8) or
+                            (inputBuffer.get(o + 2).toInt() and 0xFF)
+                        mono += raw.toFloat() * inv24
+                    }
+                    pushMonoSample(mono / channels)
+                    pos += frameBytes
+                }
+            }
+            C.ENCODING_PCM_32BIT -> {
+                val frameBytes = channels * 4
+                var pos = startPos
+                val inv32 = 1.0 / 2147483648.0
+                while (pos + frameBytes <= endPos) {
+                    var mono = 0f
+                    for (c in 0 until channels) {
+                        mono += (inputBuffer.getInt(pos + c * 4).toDouble() * inv32).toFloat()
+                    }
+                    pushMonoSample(mono / channels)
+                    pos += frameBytes
+                }
+            }
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> {
+                val frameBytes = channels * 4
+                var pos = startPos
+                val inv32 = 1.0 / 2147483648.0
+                while (pos + frameBytes <= endPos) {
+                    var mono = 0f
+                    for (c in 0 until channels) {
+                        val o = pos + c * 4
+                        val raw = (inputBuffer.get(o).toInt() shl 24) or
+                            ((inputBuffer.get(o + 1).toInt() and 0xFF) shl 16) or
+                            ((inputBuffer.get(o + 2).toInt() and 0xFF) shl 8) or
+                            (inputBuffer.get(o + 3).toInt() and 0xFF)
+                        mono += (raw.toDouble() * inv32).toFloat()
+                    }
+                    pushMonoSample(mono / channels)
+                    pos += frameBytes
+                }
             }
         }
 
@@ -257,7 +329,7 @@ class AudraSpectrumAudioProcessor : BaseAudioProcessor() {
         smoothedBassAvg = smoothedBassAvg * 0.84f + bassEnergy * 0.16f
         val beatPunch = (flux * 2.8f + bassEnergy * 0.35f).coerceIn(0f, 1f)
 
-        val playAtMs = SystemClock.elapsedRealtime() + AUDIO_PIPELINE_DELAY_MS
+        val playAtMs = SystemClock.elapsedRealtime() + AudraEngineBridge.visualizerLatencyMs
         AudraEngineBridge.publishSpectrumFrame(
             playAtMs = playAtMs,
             bands = bandValues,

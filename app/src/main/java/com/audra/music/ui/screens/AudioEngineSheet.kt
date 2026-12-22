@@ -247,7 +247,7 @@ fun AudioEngineBottomSheet(
                 SimpleToggleRow(
                     title = "Normalize volume",
                     subtitle = if (engine.bitPerfectEnabled) {
-                        "Paused while Bit-Perfect USB Output is active"
+                        "Paused while Bit-Perfect / Direct Mode is active"
                     } else {
                         "Match volume across local files (.mp3, .flac, .wav) and streams"
                     },
@@ -469,11 +469,12 @@ fun AudioEngineBottomSheet(
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                         SimpleToggleRow(
-                            title = "Bit-perfect USB output",
+                            title = "Bit-perfect / Direct mode",
                             subtitle = if (engine.activeOutputDevice.supportsBitPerfect) {
-                                "Direct PCM to ${engine.activeOutputDevice.name}"
+                                val codecSuffix = engine.activeOutputDevice.codecSpecLabel?.let { " ($it)" } ?: ""
+                                "Bypass DSP for pure Hi-Res PCM to ${engine.activeOutputDevice.name}$codecSuffix"
                             } else {
-                                "Requires a USB-C DAC"
+                                "Available on USB-C DAC or Hi-Res Bluetooth (LHDCv5 / LDAC / aptX)"
                             },
                             checked = engine.bitPerfectEnabled,
                             enabled = engine.activeOutputDevice.supportsBitPerfect,
@@ -506,13 +507,16 @@ fun AudioEngineBottomSheet(
                         )
                         SignalInfoRow(
                             label = "Engine",
-                            value = if (engine.bitPerfectEnabled) "Direct PCM"
-                            else if (engine.dspHardwareAttached) "Float32 DSP (Active)"
-                            else "Float32 PCM"
+                            value = engine.liveMixerSummary
+                                ?: if (engine.bitPerfectEnabled) "Direct PCM (Bypass DSP)"
+                                else if (engine.dspHardwareAttached) "Float32 DSP (Active)"
+                                else "Float32 PCM"
                         )
                         SignalInfoRow(
                             label = "Output",
-                            value = "${engine.activeOutputDevice.name} • ${engine.activeOutputDevice.maxSampleRateLabel}"
+                            value = engine.activeOutputDevice.codecSpecLabel?.let {
+                                "${engine.activeOutputDevice.name} • $it"
+                            } ?: "${engine.activeOutputDevice.name} • ${engine.activeOutputDevice.maxSampleRateLabel}"
                         )
                     }
                 }

@@ -3,6 +3,11 @@ package com.audra.music.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioMixerAttributes
+import android.os.Build
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -63,6 +68,8 @@ class AudraPlaybackService : MediaSessionService() {
     private val loudnessProcessor = AudraLoudnessAudioProcessor()
     private val spectrumProcessor = AudraSpectrumAudioProcessor()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var lastAudioInputFormat: Format? = null
+    private var lastPreferredMixerDevice: AudioDeviceInfo? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -138,6 +145,7 @@ class AudraPlaybackService : MediaSessionService() {
                 format: Format,
                 decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?
             ) {
+                lastAudioInputFormat = format
                 val info = format.toAudraAudioFormat()
                 val detail = buildString {
                     append(info.compactSpec)
@@ -147,6 +155,7 @@ class AudraPlaybackService : MediaSessionService() {
                 extractReplayGainHint(format.metadata)?.let { (gainDb, isR128) ->
                     loudnessProcessor.onReplayGainHint(gainDb, isR128)
                 }
+                applyPreferredHiResMixer(format, AudraEngineBridge.dspConfig.value)
             }
         })
 
@@ -180,6 +189,13 @@ class AudraPlaybackService : MediaSessionService() {
                     dsp.attachToSession(player.audioSessionId, cfg)
                     AudraEngineBridge.setDspAttached(dsp.isAttached)
                 }
+                applyPreferredHiResMixer(lastAudioInputFormat, cfg)
+            }
+        }
+
+        serviceScope.launch {
+            AudraEngineBridge.activeOutputDevice.collectLatest {
+                applyPreferredHiResMixer(lastAudioInputFormat, AudraEngineBridge.dspConfig.value)
             }
         }
 
@@ -396,6 +412,7 @@ class AudraPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         AudraEngineBridge.onLateLoudnessDb = null
+        clearPreferredHiResMixer()
         serviceScope.cancel()
         dsp.release()
         AudraEngineBridge.setDspAttached(false)
@@ -528,5 +545,137 @@ class AudraPlaybackService : MediaSessionService() {
         val q78 = raw.trim().toIntOrNull() ?: return null
         val db = q78 / 256f
         return db.takeIf { it.isFinite() && it in -30f..30f }
+    }
+
+    /**
+     * On Android 14+ (API 34+), requests native unresampled Hi-Res PCM or Bit-Perfect mixer
+     * attributes on USB DAC / LHDCv5 / LDAC Bluetooth sinks so AudioFlinger avoids downsampling
+     * 24-bit / 96–192 kHz tracks down to 48 kHz before output or Bluetooth encoding.
+     */
+    private fun applyPreferredHiResMixer(format: Format?, cfg: DspConfig) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            AudraEngineBridge.setLiveMixerSummary(null)
+            return
+        }
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val platformAttrs = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+        val desiredDevice = AudraEngineBridge.activeOutputDevice.value
+        val outputDevices = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        }.getOrNull().orEmpty()
+
+        val targetInfo = outputDevices.firstOrNull { desiredDevice != null && it.id == desiredDevice.id }
+            ?: outputDevices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+            }
+
+        if (targetInfo == null) {
+            clearPreferredHiResMixer()
+            return
+        }
+
+        val trackRate = format?.sampleRate?.takeIf { it > 0 } ?: 48_000
+        val trackIsHiRes = trackRate > 48_000 ||
+            format?.pcmEncoding in setOf(
+                C.ENCODING_PCM_24BIT,
+                C.ENCODING_PCM_24BIT_BIG_ENDIAN,
+                C.ENCODING_PCM_32BIT,
+                C.ENCODING_PCM_32BIT_BIG_ENDIAN,
+                C.ENCODING_PCM_FLOAT
+            )
+
+        val eligibleSink = targetInfo.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            targetInfo.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            targetInfo.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            targetInfo.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+
+        if (!eligibleSink || (!trackIsHiRes && !cfg.bitPerfectEnabled)) {
+            clearPreferredHiResMixer()
+            return
+        }
+
+        val supported = runCatching {
+            audioManager.getSupportedMixerAttributes(targetInfo)
+        }.getOrNull().orEmpty()
+
+        if (supported.isEmpty()) {
+            AudraEngineBridge.setLiveMixerSummary(null)
+            return
+        }
+
+        val best = supported.maxByOrNull { attr ->
+            val af = attr.format
+            val rate = af.sampleRate
+            val enc = af.encoding
+            val isBitPerfect = attr.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+            val bitPerfectScore = when {
+                cfg.bitPerfectEnabled && isBitPerfect -> 10_000_000
+                !cfg.bitPerfectEnabled && isBitPerfect -> -10_000_000
+                else -> 0
+            }
+            val rateScore = when {
+                rate == trackRate -> 1_000_000
+                rate in 48_001..trackRate -> 500_000 + rate
+                rate > trackRate -> 250_000 - (rate - trackRate) / 10
+                else -> rate
+            }
+            val encScore = when (enc) {
+                AudioFormat.ENCODING_PCM_FLOAT -> 40_000
+                AudioFormat.ENCODING_PCM_32BIT -> 35_000
+                AudioFormat.ENCODING_PCM_24BIT_PACKED -> 30_000
+                AudioFormat.ENCODING_PCM_16BIT -> 10_000
+                else -> 0
+            }
+            bitPerfectScore + rateScore + encScore
+        } ?: return
+
+        if (lastPreferredMixerDevice != null && lastPreferredMixerDevice?.id != targetInfo.id) {
+            clearPreferredHiResMixer()
+        }
+
+        val applied = runCatching {
+            audioManager.setPreferredMixerAttributes(platformAttrs, targetInfo, best)
+        }.getOrDefault(false)
+
+        if (applied) {
+            lastPreferredMixerDevice = targetInfo
+            val af = best.format
+            val khz = af.sampleRate / 1000.0
+            val rateStr = if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else "${"%.1f".format(khz)} kHz"
+            val bitsStr = when (af.encoding) {
+                AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> "32-bit"
+                AudioFormat.ENCODING_PCM_24BIT_PACKED -> "24-bit"
+                else -> "16-bit"
+            }
+            val modeStr = if (best.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT) {
+                "Bit-Perfect"
+            } else {
+                "Direct Mixer"
+            }
+            AudraEngineBridge.setLiveMixerSummary("$modeStr · $bitsStr / $rateStr")
+        } else {
+            AudraEngineBridge.setLiveMixerSummary(null)
+        }
+    }
+
+    private fun clearPreferredHiResMixer() {
+        val prev = lastPreferredMixerDevice ?: return
+        lastPreferredMixerDevice = null
+        AudraEngineBridge.setLiveMixerSummary(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val platformAttrs = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            runCatching { audioManager.clearPreferredMixerAttributes(platformAttrs, prev) }
+        }
     }
 }

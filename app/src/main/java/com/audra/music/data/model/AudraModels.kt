@@ -164,8 +164,46 @@ data class DetectedAudioDevice(
     val detail: String,
     val maxSampleRateLabel: String,
     val kind: OutputDeviceKind,
-    val supportsBitPerfect: Boolean
-)
+    val supportsBitPerfect: Boolean,
+    val codecName: String? = null,
+    val negotiatedSampleRateHz: Int = 0,
+    val negotiatedBitDepth: Int = 0,
+    val isHiResWireless: Boolean = false,
+    val isLowLatency: Boolean = false,
+    val needsBluetoothPermission: Boolean = false
+) {
+    /** Compact pill label for Now Playing (e.g. "LHDCv5 · 96 kHz", "LDAC · 96 kHz", or device short name). */
+    val compactPillLabel: String
+        get() = when {
+            kind == OutputDeviceKind.BLUETOOTH && !codecName.isNullOrBlank() -> {
+                val rate = if (negotiatedSampleRateHz > 0) formatShortRate(negotiatedSampleRateHz) else ""
+                if (rate.isNotBlank()) "$codecName · $rate" else codecName
+            }
+            else -> name.substringBefore(" ")
+        }
+
+    /** Full codec + bit depth + sample rate readout for Output Sheet & Signal Info. */
+    val codecSpecLabel: String?
+        get() {
+            val c = codecName?.takeIf { it.isNotBlank() } ?: return null
+            val parts = mutableListOf(c)
+            val formatPart = buildString {
+                if (negotiatedBitDepth > 0) append("${negotiatedBitDepth}-bit")
+                if (negotiatedSampleRateHz > 0) {
+                    if (isNotEmpty()) append(" / ")
+                    append(formatShortRate(negotiatedSampleRateHz))
+                }
+            }
+            if (formatPart.isNotBlank()) parts.add(formatPart)
+            if (isLowLatency) parts.add("Low-Latency")
+            return parts.joinToString(" · ")
+        }
+
+    private fun formatShortRate(hz: Int): String {
+        val khz = hz / 1000.0
+        return if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else "${"%.1f".format(khz)} kHz"
+    }
+}
 
 @Immutable
 data class EqPreset(
@@ -205,7 +243,8 @@ data class AudioEngineState(
         supportsBitPerfect = false
     ),
     val dspHardwareAttached: Boolean = false,
-    val liveCodecDetail: String? = null
+    val liveCodecDetail: String? = null,
+    val liveMixerSummary: String? = null
 )
 
 @Immutable
@@ -404,6 +443,29 @@ enum class StreamQualityPreset(
     }
 }
 
+enum class DownloadNetworkPolicy(
+    val label: String,
+    val subtitle: String
+) {
+    WIFI_ONLY(
+        label = "Wi-Fi Only",
+        subtitle = "Only download on Wi-Fi · auto-pause on Mobile Data"
+    ),
+    WIFI_AND_DATA(
+        label = "Wi-Fi or Mobile Data",
+        subtitle = "Download over any available internet connection"
+    ),
+    DATA_ONLY(
+        label = "Mobile Data Only",
+        subtitle = "Only download when using Mobile Data"
+    );
+
+    companion object {
+        fun fromSaved(raw: String?): DownloadNetworkPolicy =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(WIFI_AND_DATA)
+    }
+}
+
 enum class KeepScreenOnMode(val label: String, val subtitle: String) {
     OFF("Off", "Use default screen timeout"),
     NOW_PLAYING("Now Playing", "Stay awake on the player screen"),
@@ -461,6 +523,7 @@ data class SettingsState(
     val ytStreamingQuality: String = "Lossless",
     val wifiStreamingQuality: StreamQualityPreset = StreamQualityPreset.LOSSLESS,
     val cellularStreamingQuality: StreamQualityPreset = StreamQualityPreset.MEDIUM,
+    val downloadNetworkPolicy: DownloadNetworkPolicy = DownloadNetworkPolicy.WIFI_AND_DATA,
     val offlineDownloadQuality: String = "High",
     val localScanFolders: List<String> = listOf("/Music", "/Download"),
     val lrclibSyncedLyrics: Boolean = true,

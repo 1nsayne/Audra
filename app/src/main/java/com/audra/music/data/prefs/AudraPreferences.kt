@@ -33,6 +33,7 @@ data class PersistedAudraState(
     val keepScreenOnMode: String = "OFF",
     val wifiStreamingQuality: String = "LOSSLESS",
     val cellularStreamingQuality: String = "MEDIUM",
+    val downloadNetworkPolicy: String = "WIFI_AND_DATA",
     val appAccentStyle: String = "DYNAMIC",
     val artworkCornerStyle: String = "ROUNDED",
     val nowPlayingAmbientGlow: Boolean = true,
@@ -94,6 +95,7 @@ class AudraPreferences(private val context: Context) {
         val KEEP_SCREEN_ON_MODE = stringPreferencesKey("keep_screen_on_mode")
         val WIFI_STREAM_QUALITY = stringPreferencesKey("wifi_stream_quality")
         val CELLULAR_STREAM_QUALITY = stringPreferencesKey("cellular_stream_quality")
+        val DOWNLOAD_NETWORK_POLICY = stringPreferencesKey("download_network_policy")
         val APP_ACCENT_STYLE = stringPreferencesKey("app_accent_style")
         val ARTWORK_CORNER_STYLE = stringPreferencesKey("artwork_corner_style")
         val NOW_PLAYING_AMBIENT_GLOW = booleanPreferencesKey("now_playing_ambient_glow")
@@ -162,6 +164,7 @@ class AudraPreferences(private val context: Context) {
             keepScreenOnMode = prefs[Keys.KEEP_SCREEN_ON_MODE] ?: "OFF",
             wifiStreamingQuality = prefs[Keys.WIFI_STREAM_QUALITY] ?: "LOSSLESS",
             cellularStreamingQuality = prefs[Keys.CELLULAR_STREAM_QUALITY] ?: "MEDIUM",
+            downloadNetworkPolicy = prefs[Keys.DOWNLOAD_NETWORK_POLICY] ?: "WIFI_AND_DATA",
             appAccentStyle = prefs[Keys.APP_ACCENT_STYLE] ?: if (prefs[Keys.DYNAMIC_THEME] == false) "ROSE" else "DYNAMIC",
             artworkCornerStyle = prefs[Keys.ARTWORK_CORNER_STYLE] ?: "ROUNDED",
             nowPlayingAmbientGlow = prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] ?: true,
@@ -244,6 +247,7 @@ class AudraPreferences(private val context: Context) {
         keepScreenOnMode: String,
         wifiStreamingQuality: String,
         cellularStreamingQuality: String,
+        downloadNetworkPolicy: String = "WIFI_AND_DATA",
         appAccentStyle: String,
         artworkCornerStyle: String,
         nowPlayingAmbientGlow: Boolean,
@@ -267,6 +271,7 @@ class AudraPreferences(private val context: Context) {
             it[Keys.KEEP_SCREEN_ON_MODE] = keepScreenOnMode
             it[Keys.WIFI_STREAM_QUALITY] = wifiStreamingQuality
             it[Keys.CELLULAR_STREAM_QUALITY] = cellularStreamingQuality
+            it[Keys.DOWNLOAD_NETWORK_POLICY] = downloadNetworkPolicy
             it[Keys.APP_ACCENT_STYLE] = appAccentStyle
             it[Keys.ARTWORK_CORNER_STYLE] = artworkCornerStyle
             it[Keys.NOW_PLAYING_AMBIENT_GLOW] = nowPlayingAmbientGlow

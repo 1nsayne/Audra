@@ -218,6 +218,14 @@ fun AudraApp(
         }.toTypedArray()
     }
 
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.refreshAudioOutputs()
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
@@ -511,7 +519,16 @@ fun AudraApp(
                             if (uiState.hasAudioPermission) viewModel.rescanDownloadsAndLocal()
                             else permissionLauncher.launch(requiredPermissions)
                         },
-                        onRequestPermission = { permissionLauncher.launch(requiredPermissions) }
+                        onRequestPermission = { permissionLauncher.launch(requiredPermissions) },
+                        onPauseQueuedDownload = viewModel::pauseQueuedDownload,
+                        onResumeQueuedDownload = viewModel::resumeQueuedDownload,
+                        onPauseAllDownloads = viewModel::pauseAllDownloads,
+                        onResumeAllDownloads = viewModel::resumeAllDownloads,
+                        onCancelQueuedDownload = viewModel::cancelQueuedDownload,
+                        onRemoveAllWaitingInQueue = viewModel::removeAllWaitingInQueue,
+                        onRetryQueuedDownload = viewModel::retryQueuedDownload,
+                        onRetryAllFailedDownloads = viewModel::retryAllFailedDownloads,
+                        onClearDownloadQueue = viewModel::clearDownloadQueue
                     )
                 }
 
@@ -1010,8 +1027,15 @@ fun AudraApp(
             AudioOutputSheet(
                 detectedDevices = uiState.audioEngine.detectedDevices,
                 activeDevice = uiState.audioEngine.activeOutputDevice,
+                currentTrackFormat = if (uiState.hasActiveTrack) uiState.currentTrack.format else null,
+                liveMixerSummary = uiState.audioEngine.liveMixerSummary,
                 onDismiss = { showOutputSheet = false },
-                onSelectOutput = viewModel::selectOutputDevice
+                onSelectOutput = viewModel::selectOutputDevice,
+                onRequestBluetoothPermission = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                    }
+                }
             )
         }
 
