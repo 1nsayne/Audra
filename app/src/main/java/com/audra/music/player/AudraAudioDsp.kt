@@ -66,7 +66,7 @@ class AudraAudioDsp {
     }
 
     fun applyConfig(config: DspConfig) {
-        val shouldProcess = !config.bitPerfectEnabled && (config.eqEnabled || config.peakLimiterEnabled || config.loudnessNormalization || config.preampDb != 0f)
+        val shouldProcess = !config.bitPerfectEnabled && (config.eqEnabled || config.peakLimiterEnabled || config.preampDb != 0f)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val dp = dynamicsProcessing
@@ -74,7 +74,13 @@ class AudraAudioDsp {
                 runCatching {
                     dp.enabled = shouldProcess
                     if (shouldProcess) {
-                        dp.setInputGainAllChannelsTo(config.preampDb.coerceIn(-12f, 6f))
+                        val maxPositiveEqDb = if (config.eqEnabled) {
+                            config.eqBandsDb.maxOrNull()?.coerceAtLeast(0f) ?: 0f
+                        } else 0f
+                        // Auto-reserve clean headroom proportional to positive EQ boosts so bass/treble never clip
+                        val eqHeadroomCompensation = -(maxPositiveEqDb * 0.45f)
+                        val effectivePreampDb = (config.preampDb + eqHeadroomCompensation).coerceIn(-12f, 6f)
+                        dp.setInputGainAllChannelsTo(effectivePreampDb)
                         for (i in 0 until 10) {
                             val gain = if (config.eqEnabled) {
                                 config.eqBandsDb.getOrElse(i) { 0f }.coerceIn(-12f, 12f)
@@ -86,12 +92,12 @@ class AudraAudioDsp {
                         }
                         val limiter = DynamicsProcessing.Limiter(
                             /* inUse = */ true,
-                            /* enabled = */ config.peakLimiterEnabled || config.loudnessNormalization,
+                            /* enabled = */ config.peakLimiterEnabled,
                             /* linkGroup = */ 0,
-                            /* attackTime = */ 1.0f,
-                            /* releaseTime = */ 50.0f,
+                            /* attackTime = */ 2.0f,
+                            /* releaseTime = */ 100.0f,
                             /* ratio = */ 10.0f,
-                            /* threshold = */ -0.5f,
+                            /* threshold = */ -0.3f,
                             /* postGain = */ 0.0f
                         )
                         dp.setLimiterAllChannelsTo(limiter)
