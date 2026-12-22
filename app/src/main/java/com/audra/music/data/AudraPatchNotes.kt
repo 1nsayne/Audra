@@ -38,9 +38,68 @@ object AudraPatchNotes {
         get() = listOf(
             PatchNoteRelease(
                 version = BuildConfig.VERSION_NAME,
-                title = "Latest Update",
-                date = "December 15, 2026",
+                title = "Full-Screen Queue, EBU R128 Normalization & LHDCv5",
+                date = "December 22, 2026",
                 isLatest = true,
+                summary = "Full-screen Up Next · Lyrics · Related queue with swipe-remove, hold-reorder, full ⋮ menu & scroll-to-load-more, EBU R128 Volume Normalization, LHDCv5 Hi-Res Bluetooth, resilient 5-slot offline downloads, in-app Volume control, and a fixed in-app updater.",
+                changes = listOf(
+                    // New
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Full-screen Queue (Up Next · Lyrics · Related)",
+                        details = "Swipe between Up Next, tap-to-seek Synced Lyrics, and Related (Related music, Music you might like, Recommended playlists, and Other performances) inside a full-screen artwork-tinted drawer with a live mini-player header."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Swipe to remove, hold to reorder & load more in Up Next",
+                        details = "Queue rows now stay clean with only the ⋮ button — swipe left or right to remove and auto-replace a song without it coming back, press & hold to rearrange, and scroll down to load up to 3 extra batches of related tracks."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Full ⋮ track menu",
+                        details = "Added Start mix, Play next, Add to queue, Liked songs toggle, Download, Save to playlist, Remove from queue, Go to album, Go to artist, View song credits, and Share right inside the 3-dot sheet."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "In-app Volume control in Now Playing",
+                        details = "Replaced the bottom dock's Lyrics button with an expandable Volume slider synced to your media volume so you can adjust loudness without wearing out your phone's volume buttons."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "EBU R128 Volume Normalization (streaming + local files)",
+                        details = "Balances quiet and loud tracks smoothly to a consistent loudness across YouTube Music streams and local MP3, FLAC, WAV, M4A, Opus, and OGG files with locked per-track gain and a clean linear limiter."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "LHDCv5 & Hi-Res Bluetooth audio playback",
+                        details = "Detects live Bluetooth codecs (LHDCv5, LHDC, LDAC, aptX Lossless/Adaptive/HD, LC3, AAC, SBC) with bit depth and sample rate badges, requests unresampled Hi-Res output on Android 14+, and keeps the visualizer latency-synced."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Download network rules & queue controls",
+                        details = "Set Downloads to Wi-Fi Only, Wi-Fi or Mobile Data, or Mobile Data Only in Settings, and pause, resume, remove individual items, or clear waiting downloads in one tap."
+                    ),
+
+                    // Improvements
+                    PatchChangeItem(
+                        type = PatchChangeType.IMPROVED,
+                        title = "Resilient 5-slot offline download queue",
+                        details = "Downloads up to 5 tracks at a time while keeping the rest queued, resumes partial downloads across unstable connections with automatic retries, and auto-pauses when offline before resuming automatically when back online."
+                    ),
+
+                    // Fixes
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
+                        title = "Fixed repeated in-app update prompts & added seamless retry",
+                        details = "Verified live installed version and signing certificate, upgraded installation to Android PackageInstaller.Session with clear error feedback and one-tap retry, and automatically cleaned up old update APKs once updated."
+                    )
+                )
+            ),
+            PatchNoteRelease(
+                version = "1.2.06",
+                title = "Seamless In-Place Updates & Full Light Mode Polish",
+                date = "December 15, 2026",
+                isLatest = false,
                 summary = "Faster playback, clickable Artist pages with full song lists, pull-to-refresh recommendations, new player styles, a cleaner Equalizer, and built-in updates.",
                 changes = listOf(
                     // New

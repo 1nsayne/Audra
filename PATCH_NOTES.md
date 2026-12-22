@@ -6,6 +6,28 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.2.07 — *Full-Screen Queue, EBU R128 Normalization, Resilient Downloads & LHDCv5*
+**Date:** December 22, 2026
+
+> **Patch Highlights:** Major playback, audio, and queue upgrade — redesigned **Up Next · Lyrics · Related** full-screen queue with swipe-to-remove, hold-to-reorder, full `⋮` menu, and scroll-to-load-more; true **EBU R128 Volume Normalization** for streaming and local files; **LHDCv5 & Hi-Res Bluetooth** detection and direct routing; a **resilient 5-slot offline download queue** with network rules and pause/resume controls; an in-app **Volume** button in Now Playing; and a permanent fix for the in-app update loop.
+
+### New Features (`NEW`)
+- **Full-Screen Queue Drawer (`UP NEXT · LYRICS · RELATED`):** Swipe seamlessly between **Up Next**, auto-scrolling **Lyrics** (tap any line to jump), and **Related** (**Related music**, **Music you might like**, **Recommended playlists**, and **Other performances**) inside an artwork-tinted full-screen sheet with a live mini-player header and progress strip.
+- **Clean Queue Gestures, Smart Exclusion & Scroll-to-Load-More:** Queue rows now show only the `⋮` button — swipe left or right to remove a song (permanently excluding it for the current track and auto-recommending a fresh replacement), press & hold anywhere on a row to lift and rearrange, and scroll down in **Up Next** to load up to 3 extra batches of related tracks (stopping cleanly when no more related music is available).
+- **Full `⋮` Track Action Menu:** Tapping `⋮` now opens **Start mix**, **Play next**, **Add to queue**, **Add to / Remove from liked songs**, **Download / Remove download**, **Save to playlist** (inline picker + new playlist), **Remove from queue**, **Go to album**, **Go to artist**, **View song credits**, and **Share**.
+- **In-App Volume Control in Now Playing:** Replaced the bottom dock's Lyrics button with a live **Volume** control (expandable glassmorphic slider with `-`, `+`, and mute synced to media volume) to protect hardware volume buttons; tapping the inline lyric line still opens Synced Lyrics directly.
+- **EBU R128 Volume Normalization (Streaming + Local Files):** Added ITU-R BS.1770-4 / EBU R128 K-weighted loudness normalization (`-13.5 LUFS` target) with an on/off switch in **Settings** and **DSP / EQ**, balancing volume cleanly across YouTube Music streams and local `.mp3`, `.flac`, `.wav`, `.m4a`, `.opus`, and `.ogg` tracks using locked per-track gain, a distortion-free linear limiter, and automatic EQ headroom compensation.
+- **LHDCv5 & Hi-Res Bluetooth Audio Support:** Detects live negotiated Bluetooth codecs (**LHDCv5**, **LHDC**, **LDAC**, **aptX Lossless / Adaptive / HD**, **LC3**, **Opus**, **AAC**, **SBC**) with bit depth and sample rate badges, requests unresampled Hi-Res output paths on Android 14+, expands Bit-Perfect Direct Mode to Hi-Res Bluetooth, and adds 24/32-bit visualizer tapping with Bluetooth latency compensation.
+- **Download Network Policy & Queue Controls:** Choose **Wi-Fi Only**, **Wi-Fi or Mobile Data**, or **Mobile Data Only** in **Settings**, and manage queued downloads with per-song and bulk **Pause**, **Resume**, **Remove**, **Remove all**, and **Remove all in queue** actions.
+
+### Improvements (`BUFFED`)
+- **Resilient 5-Slot Offline Download Queue:** Strictly limits active downloads to **5 at a time** while keeping remaining songs queued, stages downloads to `.part` files with HTTP `Range` resumption and 8-retry exponential backoff for unstable internet, and automatically pauses when offline and resumes from the exact saved byte offset once connectivity returns.
+
+### Bugfixes (`BUGFIX`)
+- **Fixed Repeated In-App Update Loop & Seamless Retry:** Upgraded in-app updates to use Android `PackageInstaller.Session` with real install status tracking, live installed-package version & signing certificate verification, pre-install APK checks, clear error banners with one-tap **Try again**, automatic update cache cleanup, and monotonic `versionCode` enforcement so updated devices never re-prompt.
+
+---
+
 ## Patch 1.2.06 — *Seamless In-Place Updates*
 **Date:** December 15, 2026
 
