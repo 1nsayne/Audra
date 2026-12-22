@@ -26,7 +26,8 @@ import java.util.concurrent.TimeUnit
 data class PrefetchedAudioFile(
     val fileUri: String,
     val formatInfo: AudioFormatInfo,
-    val durationSec: Int
+    val durationSec: Int,
+    val loudnessDb: Float? = null
 )
 
 /**
@@ -87,6 +88,9 @@ class QueuePrefetchCacheManager(
         val sampleRate = meta?.optInt("sampleRateHz", if (isWebm) 48000 else 44100) ?: 48000
         val bitrate = meta?.optInt("bitrateKbps", 140) ?: 140
         val duration = meta?.optInt("durationSec", 0) ?: 0
+        val loudnessDb = meta?.optDouble("loudnessDb", Double.NaN)
+            ?.takeIf { !it.isNaN() && it.isFinite() }
+            ?.toFloat()
 
         return PrefetchedAudioFile(
             fileUri = Uri.fromFile(audioFile).toString(),
@@ -98,7 +102,8 @@ class QueuePrefetchCacheManager(
                 qualityTier = if (codec == "OPUS" || bitrate >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
                 bitPerfectEligible = false
             ),
-            durationSec = duration
+            durationSec = duration,
+            loudnessDb = loudnessDb
         )
     }
 
@@ -144,6 +149,9 @@ class QueuePrefetchCacheManager(
                             put("sampleRateHz", stream.formatInfo.sampleRateHz)
                             put("bitrateKbps", stream.formatInfo.bitrateKbps)
                             put("durationSec", stream.durationSec)
+                            stream.loudnessDb?.takeIf { it.isFinite() }?.let {
+                                put("loudnessDb", it.toDouble())
+                            }
                         }
                         metaFile.writeText(meta.toString())
                     }

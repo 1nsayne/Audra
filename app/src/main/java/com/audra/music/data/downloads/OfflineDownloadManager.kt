@@ -52,6 +52,10 @@ class OfflineDownloadManager(
     private val _downloadedTracks = MutableStateFlow<List<Track>>(emptyList())
     val downloadedTracks: StateFlow<List<Track>> = _downloadedTracks.asStateFlow()
 
+    private val storedLoudnessById = java.util.concurrent.ConcurrentHashMap<String, Float>()
+
+    fun getStoredLoudnessDb(trackId: String): Float? = storedLoudnessById[trackId]
+
     fun markPreparing(trackId: String) {
         _activeProgress.update { current ->
             if (current.containsKey(trackId)) current else current + (trackId to 0.02f)
@@ -110,6 +114,10 @@ class OfflineDownloadManager(
                     }
                     val folder = obj.optString("folderPath").ifBlank { "/Music/Audra" }
                     val savedLyrics = parseLyricsArray(obj.optJSONArray("lyrics"))
+                    obj.optDouble("loudnessDb", Double.NaN)
+                        .takeIf { !it.isNaN() && it.isFinite() }
+                        ?.toFloat()
+                        ?.let { storedLoudnessById[id] = it }
 
                     add(
                         Track(
@@ -235,6 +243,9 @@ class OfflineDownloadManager(
             isDownloaded = true
         )
 
+        resolved.loudnessDb?.takeIf { it.isFinite() }?.let {
+            storedLoudnessById[savedTrack.id] = it
+        }
         val updated = (_downloadedTracks.value.filterNot { it.id == savedTrack.id } + savedTrack)
         _downloadedTracks.value = updated
         persistIndex(updated)
@@ -568,6 +579,9 @@ class OfflineDownloadManager(
                         put("mediaUri", uriStr)
                         put("folderPath", t.folderPath ?: "/Music/Audra")
                         put("lyrics", lyricsJson)
+                        storedLoudnessById[t.id]?.takeIf { it.isFinite() }?.let {
+                            put("loudnessDb", it.toDouble())
+                        }
                         if (uriStr.startsWith("file://")) {
                             Uri.parse(uriStr).path?.let { put("filePath", it) }
                         }

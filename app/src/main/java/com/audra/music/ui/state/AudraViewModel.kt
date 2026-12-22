@@ -96,6 +96,7 @@ import com.audra.music.player.AudraEngineBridge
 import com.audra.music.player.AudraLoudnessAudioProcessor
 import com.audra.music.player.AudraPlaybackService
 import com.audra.music.player.DspConfig
+import com.audra.music.player.TrackLoudnessAnalyzer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -241,6 +242,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val networkMonitor = NetworkStatusMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
+    private val trackLoudnessAnalyzer = TrackLoudnessAnalyzer(appContext)
     private val appUpdateManager = AppUpdateManager(appContext)
     private var updateDownloadJob: Job? = null
     private var updateInstallJob: Job? = null
@@ -2817,14 +2819,41 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             Player.REPEAT_MODE_OFF
         }
 
-        // Case 1: Local or Offline-Downloaded track (0ms instant Media3 playback!)
+        // Case 1: Local or Offline-Downloaded track (0ms when cached, fast 1-time loudness lock on first play)
         if (!resolvedTrack.mediaUri.isNullOrBlank()) {
-            _uiState.update { it.copy(isResolvingStream = false) }
-            mc.setMediaItem(resolvedTrack.toMediaItem(resolvedTrack.mediaUri))
-            mc.prepare()
-            mc.play()
-            listenTogetherClient.broadcastSync(resolvedTrack, true, 0)
-            scheduleQueuePrefetch()
+            val mediaUri = resolvedTrack.mediaUri
+            val knownLoudnessDb = downloadManager.getStoredLoudnessDb(resolvedTrack.id)
+                ?: trackLoudnessAnalyzer.getCachedLoudnessDb(mediaUri)
+            val normActive = _uiState.value.audioEngine.let { it.loudnessNormalization && !it.bitPerfectEnabled }
+
+            if (knownLoudnessDb != null || !normActive) {
+                _uiState.update { it.copy(isResolvingStream = false) }
+                mc.setMediaItem(resolvedTrack.toMediaItem(mediaUri, knownLoudnessDb))
+                mc.prepare()
+                mc.play()
+                listenTogetherClient.broadcastSync(resolvedTrack, true, 0)
+                scheduleQueuePrefetch()
+            } else {
+                streamResolveJob = viewModelScope.launch {
+                    val scannedDb = withTimeoutOrNull(420L) {
+                        trackLoudnessAnalyzer.measureOrGetLoudnessDb(mediaUri, resolvedTrack.durationSec)
+                    }
+                    _uiState.update { it.copy(isResolvingStream = false) }
+                    mc.setMediaItem(resolvedTrack.toMediaItem(mediaUri, scannedDb))
+                    mc.prepare()
+                    mc.play()
+                    listenTogetherClient.broadcastSync(resolvedTrack, true, 0)
+                    scheduleQueuePrefetch()
+                    if (scannedDb == null) {
+                        viewModelScope.launch {
+                            val lateDb = trackLoudnessAnalyzer.measureOrGetLoudnessDb(mediaUri, resolvedTrack.durationSec)
+                            if (lateDb != null && _uiState.value.currentTrack.id == resolvedTrack.id) {
+                                AudraEngineBridge.deliverLateLoudnessDb(lateDb)
+                            }
+                        }
+                    }
+                }
+            }
             return
         }
 
@@ -2846,11 +2875,21 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     } else cur.copy(isResolvingStream = false)
                 }
-                mc.setMediaItem(enriched.toMediaItem(preCached.fileUri))
+                val preCachedLoudness = preCached.loudnessDb
+                    ?: trackLoudnessAnalyzer.getCachedLoudnessDb(preCached.fileUri)
+                mc.setMediaItem(enriched.toMediaItem(preCached.fileUri, preCachedLoudness))
                 mc.prepare()
                 mc.play()
                 listenTogetherClient.broadcastSync(enriched, true, 0)
                 scheduleQueuePrefetch()
+                if (preCachedLoudness == null && _uiState.value.audioEngine.let { it.loudnessNormalization && !it.bitPerfectEnabled }) {
+                    viewModelScope.launch {
+                        val lateDb = trackLoudnessAnalyzer.measureOrGetLoudnessDb(preCached.fileUri, enriched.durationSec)
+                        if (lateDb != null && _uiState.value.currentTrack.id == enriched.id) {
+                            AudraEngineBridge.deliverLateLoudnessDb(lateDb)
+                        }
+                    }
+                }
                 return
             }
         }
@@ -2927,11 +2966,21 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         if (exactArtworkUri != resolvedTrack.artwork.imageUri) {
                             refreshDynamicPaletteForCurrentTrack()
                         }
-                        mc.setMediaItem(enriched.toMediaItem(preCached.fileUri))
+                        val preCachedLoudness = preCached.loudnessDb
+                            ?: trackLoudnessAnalyzer.getCachedLoudnessDb(preCached.fileUri)
+                        mc.setMediaItem(enriched.toMediaItem(preCached.fileUri, preCachedLoudness))
                         mc.prepare()
                         mc.play()
                         listenTogetherClient.broadcastSync(enriched, true, 0)
                         scheduleQueuePrefetch()
+                        if (preCachedLoudness == null && _uiState.value.audioEngine.let { it.loudnessNormalization && !it.bitPerfectEnabled }) {
+                            viewModelScope.launch {
+                                val lateDb = trackLoudnessAnalyzer.measureOrGetLoudnessDb(preCached.fileUri, enriched.durationSec)
+                                if (lateDb != null && _uiState.value.currentTrack.id == enriched.id) {
+                                    AudraEngineBridge.deliverLateLoudnessDb(lateDb)
+                                }
+                            }
+                        }
                         return@launch
                     }
                 }

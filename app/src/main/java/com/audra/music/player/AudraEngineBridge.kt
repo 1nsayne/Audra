@@ -150,6 +150,15 @@ object AudraEngineBridge {
     @Volatile
     var onCycleRepeatRequest: (() -> Unit)? = null
 
+    @Volatile
+    var onLateLoudnessDb: ((Float) -> Unit)? = null
+
+    fun deliverLateLoudnessDb(loudnessDb: Float) {
+        if (loudnessDb.isFinite()) {
+            onLateLoudnessDb?.invoke(loudnessDb)
+        }
+    }
+
     fun requestSkipNext() {
         onSkipNextRequest?.invoke()
     }

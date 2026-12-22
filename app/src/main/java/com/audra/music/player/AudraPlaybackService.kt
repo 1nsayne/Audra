@@ -69,6 +69,9 @@ class AudraPlaybackService : MediaSessionService() {
 
         val initialCfg = AudraEngineBridge.dspConfig.value
         loudnessProcessor.setEnabled(initialCfg.loudnessNormalization && !initialCfg.bitPerfectEnabled)
+        AudraEngineBridge.onLateLoudnessDb = { db ->
+            loudnessProcessor.onLateLoudnessDbHint(db)
+        }
 
         // Configure Float32 high-precision internal PCM audio sink + loudness normalizer + real-time bit-transparent FFT tap
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -392,6 +395,7 @@ class AudraPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        AudraEngineBridge.onLateLoudnessDb = null
         serviceScope.cancel()
         dsp.release()
         AudraEngineBridge.setDspAttached(false)

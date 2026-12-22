@@ -6,21 +6,21 @@ Planned bug fixes, audio engine, playback, and UX enhancements for **Audra**.
 
 ## Critical (Address First)
 
-### In-App Update Loop Bug & Seamless Error / Retry Handling
+### ✅ In-App Update Loop Bug & Seamless Error / Retry Handling (Completed)
 > **User Report:** Even after updating the app, Audra still prompts the user to update on every launch.
 > **Goal:** Once the phone is already on the latest version, never ask to update again. If an update fails at any point (download, verification, or Android package install), display a clear error message explaining what happened and let the user retry seamlessly.
 
-- [ ] **Track Real Install Outcomes with `PackageInstaller.Session` (`AppUpdateManager.kt` + `AudraViewModel.kt`)**
-  - Replace fire-and-forget `Intent.ACTION_VIEW` install launch (which immediately assumes `LaunchedInstaller` succeeded and gives zero error feedback) with Android's `PackageInstaller.Session` API + status `BroadcastReceiver`.
-  - Handle every result cleanly (`STATUS_SUCCESS`, `STATUS_FAILURE_ABORTED`, `STATUS_FAILURE_CONFLICT`, `STATUS_FAILURE_STORAGE`, `STATUS_FAILURE_INVALID`, `STATUS_FAILURE_INCOMPATIBLE`, `STATUS_FAILURE_BLOCKED`) so failed installs never loop silently.
-- [ ] **Verify Installed Package Version & Inspect Downloaded APK Pre-Install (`AppUpdateManager.kt`)**
-  - Verify the actual installed `versionName` and `longVersionCode` via `PackageManager.getPackageInfo()` (in addition to `BuildConfig.VERSION_NAME`) so an already-updated device immediately treats itself as up to date and never re-prompts.
-  - Inspect the downloaded APK with `PackageManager.getPackageArchiveInfo()` before installing (validate package name, uncorrupted archive, `archiveVersionCode > installedVersionCode`, and matching signing certificate) to catch signing-key mismatches (e.g., older pre-v1.2.06 builds) or bad APKs upfront with an actionable message.
-- [ ] **Clear Error UI, Automatic Cache Cleanup & Seamless Retry (`AppUpdateOverlays.kt` + `AudraViewModel.kt`)**
-  - On any download/verification/install error, show a clear, human-readable error message in the update dialog with a one-tap **Retry Update** button (auto-clearing corrupt cached APKs before retrying, and showing clear reinstall steps if a signing-key conflict is detected).
-  - Clean stale APKs in `cacheDir/updates` and reset any cached `READY_TO_INSTALL` state whenever the installed version already matches or exceeds the latest GitHub release.
-- [ ] **Guarantee Monotonic `versionCode` in CI Releases (`.github/workflows/release.yml` + `app/build.gradle.kts`)**
-  - Ensure every published GitHub Release APK always embeds both the exact release `versionName` and a strictly newer `versionCode` so Android never rejects or skips an in-place upgrade.
+- [x] **Track Real Install Outcomes with `PackageInstaller.Session` (`AppUpdateManager.kt` + `AppUpdateInstallReceiver.kt` + `AudraViewModel.kt`)**
+  - Replaced fire-and-forget `Intent.ACTION_VIEW` install launch with Android's `PackageInstaller.Session` API + explicit status `BroadcastReceiver` (`AppUpdateInstallReceiver`) and `AppUpdateInstallBus`.
+  - Handles every Android install status (`STATUS_PENDING_USER_ACTION`, `STATUS_SUCCESS`, `STATUS_FAILURE_ABORTED`, `STATUS_FAILURE_CONFLICT`, `STATUS_FAILURE_STORAGE`, `STATUS_FAILURE_INVALID`, `STATUS_FAILURE_INCOMPATIBLE`, `STATUS_FAILURE_BLOCKED`) plus an OEM back-button resume safeguard.
+- [x] **Verify Installed Package Version & Inspect Downloaded APK Pre-Install (`AppUpdateManager.kt`)**
+  - Cross-checks live `PackageManager.getPackageInfo()` (`versionName`, `longVersionCode`, and signing certificate SHA-256) alongside `BuildConfig.VERSION_NAME`, so an already-updated device immediately treats itself as up to date and never re-prompts.
+  - Pre-validates downloaded APKs with `PackageManager.getPackageArchiveInfo()` before installing (package name, archive integrity, `archiveVersionCode`, and signing certificate match) to catch corrupt files or pre-v1.2.06 signing-key conflicts upfront with clear instructions.
+- [x] **Clear Error UI, Automatic Cache Cleanup & Seamless Retry (`AppUpdateOverlays.kt` + `AboutScreen.kt` + `AudraViewModel.kt`)**
+  - Added dedicated `INSTALLING` state, highlighted error banner with exact failure details, smart one-tap **Try again** (`retryAppUpdate()` reuses valid cached APKs or clears & re-downloads corrupt ones), one-tap **Download APK** link on signing-key conflicts, and automatic resume once "Install unknown apps" permission is granted.
+  - Automatically deletes stale APKs in `cacheDir/updates` and resets `AppUpdateState` to `IDLE` whenever the installed version already satisfies the latest release or on `STATUS_SUCCESS`.
+- [x] **Guarantee Monotonic `versionCode` in CI Releases (`.github/workflows/release.yml` + `app/build.gradle.kts`)**
+  - Derived a strictly monotonic SemVer `versionCode` floor (`major * 10000 + minor * 100 + patch`) in `app/build.gradle.kts` and added an `aapt2 dump badging` verification step in `.github/workflows/release.yml` to block mismatched release APKs.
 
 ---
 
