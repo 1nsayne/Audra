@@ -1,5 +1,11 @@
 package com.audra.music.ui.screens
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -42,6 +48,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -52,6 +62,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -67,8 +78,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,7 +93,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1122,9 +1140,181 @@ private fun NowPlayingControlsSection(
             }
         }
 
-        Spacer(modifier = Modifier.height(if (isTightVertical) 8.dp else 18.dp))
+        Spacer(modifier = Modifier.height(if (isTightVertical) 8.dp else 14.dp))
 
-        // Bottom Utility Dock: Lyrics • Audio Engine / EQ • Queue • Output
+        // Live In-App Media Volume Controller (protects physical hardware volume buttons!)
+        val context = LocalContext.current
+        val haptic = LocalHapticFeedback.current
+        val audioManager = remember(context) {
+            context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        }
+        val maxVol = remember(audioManager) {
+            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        }
+        var currentVol by remember(audioManager) {
+            mutableIntStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol))
+        }
+        var lastNonZeroVol by remember {
+            mutableIntStateOf(currentVol.takeIf { it > 0 } ?: (maxVol / 2).coerceAtLeast(1))
+        }
+        var showVolumePanel by remember { mutableStateOf(false) }
+
+        DisposableEffect(audioManager) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    val v = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+                    currentVol = v
+                    if (v > 0) lastNonZeroVol = v
+                }
+            }
+            val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.registerReceiver(receiver, filter)
+                }
+            }
+            onDispose {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
+        }
+
+        fun setMediaVolume(target: Int, withHaptic: Boolean = false) {
+            val clamped = target.coerceIn(0, maxVol)
+            if (clamped != currentVol) {
+                currentVol = clamped
+                if (clamped > 0) lastNonZeroVol = clamped
+                runCatching {
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, 0)
+                }
+                if (withHaptic) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+        }
+
+        val volumePct = ((currentVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+        val volumeIcon = when {
+            currentVol == 0 -> Icons.AutoMirrored.Rounded.VolumeOff
+            volumePct <= 45 -> Icons.AutoMirrored.Rounded.VolumeDown
+            else -> Icons.AutoMirrored.Rounded.VolumeUp
+        }
+
+        AnimatedVisibility(
+            visible = showVolumePanel,
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding)
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(npDockBg)
+                    .border(0.75.dp, npDockBorder, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                if (currentVol > 0) setMediaVolume(0, withHaptic = true)
+                                else setMediaVolume(lastNonZeroVol.coerceAtLeast(1), withHaptic = true)
+                            }
+                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = volumeIcon,
+                            contentDescription = if (currentVol == 0) "Unmute" else "Mute",
+                            tint = npOnBg,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (currentVol == 0) "Muted · Tap to unmute" else "Volume · $volumePct%",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = npOnBg
+                        )
+                    }
+                    Text(
+                        text = uiState.audioEngine.activeOutputDevice.compactPillLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = npSubtle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(npOnBg.copy(alpha = if (isLight) 0.08f else 0.12f))
+                            .clickable { setMediaVolume(currentVol - 1, withHaptic = true) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Remove,
+                            contentDescription = "Volume down",
+                            tint = npOnBg,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Slider(
+                        value = currentVol.toFloat(),
+                        onValueChange = { raw ->
+                            setMediaVolume(raw.roundToInt(), withHaptic = true)
+                        },
+                        valueRange = 0f..maxVol.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = npOnBg,
+                            activeTrackColor = npOnBg,
+                            inactiveTrackColor = npTrackInactive
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp)
+                    )
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(npOnBg.copy(alpha = if (isLight) 0.08f else 0.12f))
+                            .clickable { setMediaVolume(currentVol + 1, withHaptic = true) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Volume up",
+                            tint = npOnBg,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom Utility Dock: Volume • Audio Engine / EQ • Queue • Output
         Row(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -1137,13 +1327,13 @@ private fun NowPlayingControlsSection(
                 .padding(vertical = if (isTightVertical) 6.dp else 8.dp)
         ) {
             PlayerDockAction(
-                icon = Icons.Rounded.Lyrics,
-                label = "Lyrics",
-                active = uiState.showLyricsInPlayer,
+                icon = volumeIcon,
+                label = if (currentVol == 0) "Muted" else "Volume",
+                active = showVolumePanel,
                 accent = npOnBg,
                 inactiveColor = npOnBg.copy(alpha = if (isLight) 0.58f else 0.72f),
                 compact = layout.isCompactWidth,
-                onClick = onToggleLyrics
+                onClick = { showVolumePanel = !showVolumePanel }
             )
             PlayerDockAction(
                 icon = Icons.Rounded.Equalizer,

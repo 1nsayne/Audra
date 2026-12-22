@@ -1,5 +1,6 @@
 package com.audra.music.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,24 +17,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.ThumbUpOffAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -51,14 +61,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.QualityBadge
+import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraAccentEmerald
 import com.audra.music.ui.theme.AudraAccentRose
@@ -185,45 +198,91 @@ fun TrackActionsAndPlaylistSheet(
     customPlaylists: List<MusicCollection>,
     showQualityBadge: Boolean = true,
     onDismiss: () -> Unit,
+    onStartMix: () -> Unit = {},
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit = {},
     onToggleFavorite: () -> Unit,
     onToggleDownload: () -> Unit,
     onToggleInPlaylist: (String) -> Unit,
     onCreateNewPlaylistWithTrack: () -> Unit,
+    onRemoveFromQueue: (() -> Unit)? = null,
+    onOpenAlbum: (() -> Unit)? = null,
     onOpenArtist: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val palette = LocalAudraPalette.current
     val savedGreen = if (palette.isLight) Color(0xFF137A37) else AudraAccentEmerald
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    // Sub-views right inside the sheet: "MENU", "PLAYLISTS", "CREDITS"
+    var activeSubView by remember(track.id) { mutableStateOf("MENU") }
+
+    val hasAlbum = track.album.isNotBlank() &&
+        !track.album.equals("YouTube Music", ignoreCase = true) &&
+        !track.album.equals("Radio Mix", ignoreCase = true) &&
+        !track.album.equals("Audra Downloads", ignoreCase = true)
+
+    fun shareTrack() {
+        val shareText = buildString {
+            append("${track.title} — ${track.artist}")
+            if (!track.youtubeVideoId.isNullOrBlank()) {
+                append("\nhttps://music.youtube.com/watch?v=${track.youtubeVideoId}")
+            }
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, track.title)
+            putExtra(Intent.EXTRA_TEXT, shareText)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share song"))
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = palette.elevatedBg,
         contentColor = AudraTextPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(bottom = 18.dp)
         ) {
-            // Track preview strip
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Track preview header strip
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 6.dp)
+            ) {
+                if (activeSubView != "MENU") {
+                    IconButton(
+                        onClick = { activeSubView = "MENU" },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = AudraTextPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
                 AudraArtwork(
                     spec = track.artwork,
-                    modifier = Modifier.size(52.dp),
-                    cornerRadius = 12.dp
+                    modifier = Modifier.size(48.dp),
+                    cornerRadius = 8.dp
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = AudraTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -235,17 +294,11 @@ fun TrackActionsAndPlaylistSheet(
                     ) {
                         Text(
                             text = track.artist,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodySmall,
                             color = AudraTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable {
-                                    onDismiss()
-                                    onOpenArtist(track.artist)
-                                }
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (showQualityBadge) {
                             QualityBadge(format = track.format, compact = true)
@@ -254,220 +307,267 @@ fun TrackActionsAndPlaylistSheet(
                 }
             }
 
-            // Quick Actions Row
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                SheetQuickActionChip(
-                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                    label = "Play Next",
-                    accent = AudraTextPrimary,
-                    onClick = {
-                        onPlayNext()
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                SheetQuickActionChip(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    label = "Queue",
-                    accent = AudraTextPrimary,
-                    onClick = {
-                        onAddToQueue()
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                SheetQuickActionChip(
-                    icon = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    label = if (track.isFavorite) "Liked" else "Like",
-                    accent = if (track.isFavorite) AudraAccentRose else AudraTextPrimary,
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.weight(1f)
-                )
-                if (track.source != AudioSource.LOCAL) {
-                    SheetQuickActionChip(
-                        icon = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                        label = if (track.isDownloaded) "Saved" else "Download",
-                        accent = if (track.isDownloaded) savedGreen else AudraTextPrimary,
-                        onClick = {
-                            onToggleDownload()
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+            HorizontalDivider(
+                color = AudraGlassBorder,
+                thickness = 0.6.dp,
+                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+            )
 
-            // Go to Artist Row (YouTube Music style)
-            if (splitArtistCredits(track.artist).isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.surfaceBg)
-                        .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
-                        .clickable {
-                            onDismiss()
-                            onOpenArtist(track.artist)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = AudraTextPrimary.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Go to artist",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = AudraTextPrimary
+            when (activeSubView) {
+                "MENU" -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        YtMenuActionRow(
+                            icon = Icons.Rounded.Sensors,
+                            label = "Start mix",
+                            onClick = {
+                                onStartMix()
+                                onDismiss()
+                            }
                         )
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AudraTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        YtMenuActionRow(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            label = "Play next",
+                            onClick = {
+                                onPlayNext()
+                                onDismiss()
+                            }
+                        )
+                        YtMenuActionRow(
+                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            label = "Add to queue",
+                            onClick = {
+                                onAddToQueue()
+                                onDismiss()
+                            }
+                        )
+                        YtMenuActionRow(
+                            icon = if (track.isFavorite) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                            label = if (track.isFavorite) "Remove from liked songs" else "Add to liked songs",
+                            iconTint = if (track.isFavorite) AudraAccentRose else AudraTextPrimary,
+                            onClick = {
+                                onToggleFavorite()
+                                onDismiss()
+                            }
+                        )
+                        if (track.source != AudioSource.LOCAL) {
+                            YtMenuActionRow(
+                                icon = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                label = if (track.isDownloaded) "Remove download" else "Download",
+                                iconTint = if (track.isDownloaded) savedGreen else AudraTextPrimary,
+                                onClick = {
+                                    onToggleDownload()
+                                    onDismiss()
+                                }
+                            )
+                        }
+                        YtMenuActionRow(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            label = "Save to playlist",
+                            showChevron = true,
+                            onClick = { activeSubView = "PLAYLISTS" }
+                        )
+                        if (onRemoveFromQueue != null) {
+                            YtMenuActionRow(
+                                icon = Icons.Rounded.RemoveCircleOutline,
+                                label = "Remove from queue",
+                                onClick = {
+                                    onRemoveFromQueue()
+                                    onDismiss()
+                                }
+                            )
+                        }
+                        if (hasAlbum && onOpenAlbum != null) {
+                            YtMenuActionRow(
+                                icon = Icons.Rounded.Album,
+                                label = "Go to album",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAlbum()
+                                }
+                            )
+                        }
+                        if (splitArtistCredits(track.artist).isNotEmpty()) {
+                            YtMenuActionRow(
+                                icon = Icons.Rounded.Person,
+                                label = "Go to artist",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenArtist(track.artist)
+                                }
+                            )
+                        }
+                        YtMenuActionRow(
+                            icon = Icons.Rounded.Groups,
+                            label = "View song credits",
+                            showChevron = true,
+                            onClick = { activeSubView = "CREDITS" }
+                        )
+                        YtMenuActionRow(
+                            icon = Icons.Rounded.Share,
+                            label = "Share",
+                            onClick = {
+                                shareTrack()
+                                onDismiss()
+                            }
                         )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = AudraTextTertiary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            HorizontalDivider(color = AudraGlassBorder)
-
-            // Add to Custom Playlist Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = null,
-                        tint = AudraTextPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Add to Playlist",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AudraTextPrimary
-                    )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.chipBg)
-                        .border(0.75.dp, AudraGlassBorder, CircleShape)
-                        .clickable(onClick = onCreateNewPlaylistWithTrack)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = AudraTextPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "New Playlist",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = AudraTextPrimary
-                    )
-                }
-            }
-
-            if (customPlaylists.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(AudraSurfaceElevated)
-                        .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
-                        .clickable(onClick = onCreateNewPlaylistWithTrack)
-                        .padding(vertical = 22.dp, horizontal = 16.dp)
-                ) {
-                    Text(
-                        text = "No custom playlists yet — tap + New Playlist to create your first one.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AudraTextSecondary
-                    )
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height((customPlaylists.size * 68).coerceAtMost(280).dp)
-                ) {
-                    items(customPlaylists, key = { it.id }) { pl ->
-                        val contains = track.id in pl.trackIds
+                "PLAYLISTS" -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (contains) savedGreen.copy(alpha = 0.12f)
-                                    else palette.surfaceBg
-                                )
-                                .border(
-                                    0.75.dp,
-                                    if (contains) savedGreen.copy(alpha = 0.45f) else AudraGlassBorder,
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .clickable { onToggleInPlaylist(pl.id) }
-                                .padding(10.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            AudraArtwork(
-                                spec = pl.artwork,
-                                modifier = Modifier.size(44.dp),
-                                cornerRadius = 10.dp
+                            Text(
+                                text = "Save to playlist",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = AudraTextPrimary
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = pl.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = AudraTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(palette.chipBg)
+                                    .border(0.75.dp, AudraGlassBorder, CircleShape)
+                                    .clickable(onClick = onCreateNewPlaylistWithTrack)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = AudraTextPrimary,
+                                    modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "${pl.trackIds.size} ${if (pl.trackIds.size == 1) "track" else "tracks"}",
+                                    text = "New playlist",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AudraTextPrimary
+                                )
+                            }
+                        }
+
+                        if (customPlaylists.isEmpty()) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.surfaceBg)
+                                    .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
+                                    .clickable(onClick = onCreateNewPlaylistWithTrack)
+                                    .padding(vertical = 22.dp, horizontal = 16.dp)
+                            ) {
+                                Text(
+                                    text = "No playlists yet — tap + New playlist to create one.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = AudraTextSecondary
                                 )
                             }
-                            if (contains) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "In playlist",
-                                    tint = savedGreen
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Add",
-                                    tint = AudraTextSecondary
-                                )
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height((customPlaylists.size * 68).coerceAtMost(300).dp)
+                            ) {
+                                items(customPlaylists, key = { it.id }) { pl ->
+                                    val contains = track.id in pl.trackIds
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (contains) savedGreen.copy(alpha = 0.12f)
+                                                else palette.surfaceBg
+                                            )
+                                            .border(
+                                                0.75.dp,
+                                                if (contains) savedGreen.copy(alpha = 0.45f) else AudraGlassBorder,
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable { onToggleInPlaylist(pl.id) }
+                                            .padding(10.dp)
+                                    ) {
+                                        AudraArtwork(
+                                            spec = pl.artwork,
+                                            modifier = Modifier.size(44.dp),
+                                            cornerRadius = 8.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = pl.title,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = AudraTextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${pl.trackIds.size} ${if (pl.trackIds.size == 1) "track" else "tracks"}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = AudraTextSecondary
+                                            )
+                                        }
+                                        if (contains) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "In playlist",
+                                                tint = savedGreen
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = "Add",
+                                                tint = AudraTextSecondary
+                                            )
+                                        }
+                                    }
+                                }
                             }
+                        }
+                    }
+                }
+
+                "CREDITS" -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = "Song credits",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = AudraTextPrimary
+                        )
+                        SongCreditRow(label = "Title", value = track.title)
+                        SongCreditRow(label = "Performed by", value = track.artist)
+                        if (hasAlbum) {
+                            SongCreditRow(label = "Album", value = track.album)
+                        }
+                        if (track.durationSec > 0) {
+                            SongCreditRow(label = "Duration", value = formatDuration(track.durationSec))
+                        }
+                        SongCreditRow(
+                            label = "Audio quality",
+                            value = track.format.compactSpec.ifBlank { track.format.codec }
+                        )
+                        SongCreditRow(label = "Source", value = track.source.label)
+                        if (track.lyrics.isNotEmpty()) {
+                            SongCreditRow(label = "Synced lyrics", value = "LRCLIB")
                         }
                     }
                 }
@@ -477,31 +577,64 @@ fun TrackActionsAndPlaylistSheet(
 }
 
 @Composable
-private fun SheetQuickActionChip(
+private fun YtMenuActionRow(
     icon: ImageVector,
     label: String,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    iconTint: Color = AudraTextPrimary,
+    showChevron: Boolean = false,
+    onClick: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(AudraSurfaceElevated)
-            .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(13.dp))
+        modifier = Modifier
+            .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 20.dp, vertical = 13.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(17.dp))
-        Spacer(modifier = Modifier.width(6.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = iconTint.copy(alpha = 0.90f),
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(18.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Normal
+            ),
             color = AudraTextPrimary,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = AudraTextTertiary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongCreditRow(
+    label: String,
+    value: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = AudraTextTertiary
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = AudraTextPrimary
         )
     }
 }

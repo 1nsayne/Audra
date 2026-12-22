@@ -190,9 +190,11 @@ fun AudraApp(
     // Modal Bottom Sheets & Playlist Dialogs
     var showAudioEngineSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var queueSheetInitialTab by remember { mutableStateOf(0) }
     var showOutputSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var actionSheetTrack by remember { mutableStateOf<Track?>(null) }
+    var actionSheetQueueRemoval by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var initialTrackForNewPlaylist by remember { mutableStateOf<Track?>(null) }
     var playlistToRename by remember { mutableStateOf<MusicCollection?>(null) }
@@ -913,10 +915,16 @@ fun AudraApp(
                     onToggleFavorite = { viewModel.toggleFavorite(uiState.currentTrack.id) },
                     onToggleDownload = { viewModel.toggleDownloadById(uiState.currentTrack.id) },
                     onAddToPlaylist = { actionSheetTrack = uiState.currentTrack },
-                    onToggleLyrics = viewModel::toggleLyricsView,
+                    onToggleLyrics = {
+                        queueSheetInitialTab = 1
+                        showQueueSheet = true
+                    },
                     onRetryLyrics = viewModel::retryFetchLyrics,
                     onOpenAudioEngine = { showAudioEngineSheet = true },
-                    onOpenQueue = { showQueueSheet = true },
+                    onOpenQueue = {
+                        queueSheetInitialTab = 0
+                        showQueueSheet = true
+                    },
                     onOpenOutput = { showOutputSheet = true },
                     onOpenSleepTimer = { showSleepTimerSheet = true },
                     onOpenArtist = { rawArtist ->
@@ -1011,6 +1019,7 @@ fun AudraApp(
         if (showQueueSheet) {
             QueueBottomSheet(
                 uiState = uiState,
+                initialTab = queueSheetInitialTab,
                 onDismiss = { showQueueSheet = false },
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onPlayFromUserQueue = viewModel::playFromUserQueue,
@@ -1020,6 +1029,7 @@ fun AudraApp(
                 onClearUserQueue = viewModel::clearUserQueue,
                 onRemoveContextQueue = viewModel::removeFromContextQueue,
                 onMoveContextQueue = viewModel::moveInContextQueue,
+                onLoadMoreQueue = viewModel::loadMoreUpNext,
                 onEnsureLyrics = { viewModel.ensureLyricsLoaded() },
                 onSeekToSeconds = viewModel::seekToSeconds,
                 onLoadRelated = { viewModel.loadRelatedForCurrentTrack() },
@@ -1027,7 +1037,14 @@ fun AudraApp(
                     viewModel.playTrack(track, list, sourceLabel = label)
                 },
                 onAddRelatedToQueue = viewModel::addToQueueEnd,
-                onRelatedTrackMore = { track -> actionSheetTrack = track },
+                onQueueTrackMore = { track, removeAction ->
+                    actionSheetQueueRemoval = removeAction
+                    actionSheetTrack = track
+                },
+                onRelatedTrackMore = { track ->
+                    actionSheetQueueRemoval = null
+                    actionSheetTrack = track
+                },
                 onOpenRecommendedPlaylist = { playlist ->
                     showQueueSheet = false
                     viewModel.setNowPlayingExpanded(false)
@@ -1068,14 +1085,19 @@ fun AudraApp(
             )
         }
 
-        // Track Actions & Add-to-Playlist Sheet
+        // Track Actions & Add-to-Playlist Sheet (Full YouTube Music 3-dot menu)
         actionSheetTrack?.let { selectedTrack ->
             val liveTrack = uiState.tracks.find { it.id == selectedTrack.id } ?: selectedTrack
+            val queueRemoveCallback = actionSheetQueueRemoval
             TrackActionsAndPlaylistSheet(
                 track = liveTrack,
                 customPlaylists = uiState.customPlaylists,
                 showQualityBadge = uiState.settings.showBitrateBadges,
-                onDismiss = { actionSheetTrack = null },
+                onDismiss = {
+                    actionSheetTrack = null
+                    actionSheetQueueRemoval = null
+                },
+                onStartMix = { viewModel.startTrackRadio(liveTrack) },
                 onPlayNext = { viewModel.addToQueueNext(liveTrack) },
                 onAddToQueue = { viewModel.addToQueueEnd(liveTrack) },
                 onToggleFavorite = { viewModel.toggleFavorite(liveTrack.id) },
@@ -1084,9 +1106,21 @@ fun AudraApp(
                 onCreateNewPlaylistWithTrack = {
                     initialTrackForNewPlaylist = liveTrack
                     actionSheetTrack = null
+                    actionSheetQueueRemoval = null
                     showCreatePlaylistDialog = true
                 },
+                onRemoveFromQueue = queueRemoveCallback,
+                onOpenAlbum = {
+                    showQueueSheet = false
+                    viewModel.setNowPlayingExpanded(false)
+                    viewModel.resolveAlbumForTrack(liveTrack) { albumCol ->
+                        if (albumCol != null) {
+                            activeCollection = albumCol
+                        }
+                    }
+                },
                 onOpenArtist = { rawArtist ->
+                    showQueueSheet = false
                     openArtistCredits(rawArtist, liveTrack.artwork.imageUri)
                 }
             )

@@ -163,6 +163,9 @@ data class AudraUiState(
     val userQueue: List<Track> = emptyList(),
     val contextQueue: List<Track> = emptyList(),
     val queueSourceLabel: String = "Up Next",
+    val isLoadingMoreQueue: Boolean = false,
+    val queueLoadMoreCount: Int = 0,
+    val queueHasMoreRelated: Boolean = true,
     val relatedContent: TrackRelatedContent = TrackRelatedContent(),
     val history: List<Track> = emptyList(),
     val historyEntries: List<HistoryEntry> = emptyList(),
@@ -200,6 +203,13 @@ data class AudraUiState(
 
     val hasActiveTrack: Boolean
         get() = currentTrack.id.isNotBlank()
+
+    val canLoadMoreQueue: Boolean
+        get() = hasActiveTrack &&
+            !settings.localOnlyMode &&
+            !isLoadingMoreQueue &&
+            queueHasMoreRelated &&
+            queueLoadMoreCount < 3
 
     val queue: List<Track>
         get() = (if (hasActiveTrack) listOf(currentTrack) else emptyList()) + userQueue + contextQueue
@@ -285,8 +295,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val relatedContentCache: MutableMap<String, TrackRelatedContent> = java.util.concurrent.ConcurrentHashMap()
     private val excludedForSong: MutableMap<String, MutableSet<String>> = mutableMapOf()
     private val radioReservePool: MutableList<Track> = mutableListOf()
+    private val queueLoadMoreUsedPivots: MutableSet<String> = mutableSetOf()
+    private val maxQueueLoadMoreBatches = 3
+    private val queueLoadMoreBatchSize = 15
     private var relatedFetchJob: Job? = null
     private var queueRefillJob: Job? = null
+    private var queueLoadMoreJob: Job? = null
     private var artistLoadJob: Job? = null
     private var artistAllSongsJob: Job? = null
     private var lyricsJob: Job? = null
@@ -2910,6 +2924,154 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * Loads additional related songs into Up Next when the user scrolls near the bottom.
+     * Loads up to 3 batches per song session; stops immediately if no more related music is available.
+     */
+    fun loadMoreUpNext() {
+        val state = _uiState.value
+        if (!state.canLoadMoreQueue) return
+        if (autoplayJob?.isActive == true) return
+        val seedTrack = state.currentTrack
+        val seedId = seedTrack.id
+        if (seedId.isBlank()) return
+
+        queueLoadMoreJob?.cancel()
+        _uiState.update { it.copy(isLoadingMoreQueue = true) }
+
+        queueLoadMoreJob = viewModelScope.launch {
+            try {
+                fun buildOccupiedKeys(): Pair<Set<String>, Set<String>> {
+                    val st = _uiState.value
+                    val idSet = mutableSetOf(st.currentTrack.id)
+                    st.currentTrack.youtubeVideoId?.takeIf { it.isNotBlank() }?.let { idSet.add(it) }
+                    val titleArtistSet = mutableSetOf(
+                        "${st.currentTrack.title.trim().lowercase()}|${st.currentTrack.artist.trim().lowercase()}"
+                    )
+                    (st.userQueue + st.contextQueue).forEach { t ->
+                        idSet.add(t.id)
+                        t.youtubeVideoId?.takeIf { it.isNotBlank() }?.let { idSet.add(it) }
+                        titleArtistSet.add("${t.title.trim().lowercase()}|${t.artist.trim().lowercase()}")
+                    }
+                    return idSet to titleArtistSet
+                }
+
+                val (occupiedIds, occupiedTitleArtist) = buildOccupiedKeys()
+                val seenIds = occupiedIds.toMutableSet()
+                val seenTitleArtist = occupiedTitleArtist.toMutableSet()
+                val dlById = downloadManager.downloadedTracks.value.associateBy { it.id }
+
+                fun filterUnique(candidates: List<Track>): List<Track> = candidates.mapNotNull { cand ->
+                    if (isExcludedForSeed(seedId, cand)) return@mapNotNull null
+                    val vid = cand.youtubeVideoId?.takeIf { it.isNotBlank() }
+                    val taKey = "${cand.title.trim().lowercase()}|${cand.artist.trim().lowercase()}"
+                    if (cand.id in seenIds || (vid != null && vid in seenIds) || taKey in seenTitleArtist) {
+                        return@mapNotNull null
+                    }
+                    seenIds.add(cand.id)
+                    if (vid != null) seenIds.add(vid)
+                    seenTitleArtist.add(taKey)
+                    dlById[cand.id] ?: cand.copy(isFavorite = cand.id in currentFavoriteIds)
+                }
+
+                // 1. Pull first from already-fetched reserve pool
+                val fromReserve = mutableListOf<Track>()
+                val iter = radioReservePool.iterator()
+                while (iter.hasNext() && fromReserve.size < queueLoadMoreBatchSize) {
+                    val cand = iter.next()
+                    iter.remove()
+                    val filtered = filterUnique(listOf(cand))
+                    if (filtered.isNotEmpty()) fromReserve.add(filtered.first())
+                }
+
+                val fetchedFresh = mutableListOf<Track>()
+                val extraReserve = mutableListOf<Track>()
+
+                // 2. If reserve didn't fill a full batch, fetch fresh related radio from an unused tail pivot
+                if (fromReserve.size < queueLoadMoreBatchSize) {
+                    val curState = _uiState.value
+                    val pivotCandidates = (curState.contextQueue.asReversed() + seedTrack)
+                        .filter { it.id !in queueLoadMoreUsedPivots }
+                    val pivot = pivotCandidates.firstOrNull { !it.youtubeVideoId.isNullOrBlank() }
+                        ?: pivotCandidates.firstOrNull()
+
+                    if (pivot != null) {
+                        queueLoadMoreUsedPivots.add(pivot.id)
+                        val pivotVideoId = pivot.youtubeVideoId
+                            ?: pivot.spotifyUri?.let { spotifyToYtVideoCache[it] }
+                            ?: findVerifiedYouTubeSearchMatch(pivot.title, pivot.artist)?.youtubeVideoId
+
+                        if (!pivotVideoId.isNullOrBlank()) {
+                            val radioRaw = ytMusicClient.fetchSongRadio(pivotVideoId, limit = 30)
+                            val radioFiltered = filterUnique(radioRaw)
+                            val needed = (queueLoadMoreBatchSize - fromReserve.size).coerceAtLeast(0)
+                            fetchedFresh.addAll(radioFiltered.take(needed))
+                            extraReserve.addAll(radioFiltered.drop(needed))
+
+                            // Fallback to YT Music's Related tab endpoint if radio loop yielded very few new tracks
+                            if (fromReserve.size + fetchedFresh.size < 4) {
+                                val excludedIds = excludedForSong[seedId].orEmpty()
+                                val related = ytMusicClient.fetchTrackRelated(
+                                    videoId = pivotVideoId,
+                                    trackTitle = pivot.title,
+                                    artistName = pivot.artist,
+                                    seedTrackId = seedId,
+                                    excludedVideoIds = excludedIds
+                                )
+                                val relFiltered = filterUnique(related.relatedMusic + related.musicYouMightLike)
+                                val stillNeeded = (queueLoadMoreBatchSize - fromReserve.size - fetchedFresh.size).coerceAtLeast(0)
+                                fetchedFresh.addAll(relFiltered.take(stillNeeded))
+                                extraReserve.addAll(relFiltered.drop(stillNeeded))
+                            }
+                        }
+                    }
+                }
+
+                if (_uiState.value.currentTrack.id != seedId) return@launch
+
+                val batchToAdd = fromReserve + fetchedFresh
+                if (extraReserve.isNotEmpty()) {
+                    radioReservePool.addAll(extraReserve)
+                }
+
+                if (batchToAdd.isEmpty()) {
+                    // No more related music available — stop loading permanently for this song
+                    _uiState.update { cur ->
+                        if (cur.currentTrack.id != seedId) cur
+                        else cur.copy(
+                            isLoadingMoreQueue = false,
+                            queueHasMoreRelated = false
+                        )
+                    }
+                } else {
+                    _uiState.update { cur ->
+                        if (cur.currentTrack.id != seedId) cur
+                        else {
+                            val updatedContext = cur.contextQueue + batchToAdd
+                            val nextLoadCount = cur.queueLoadMoreCount + 1
+                            fullContextList = listOf(cur.currentTrack) + updatedContext
+                            cur.copy(
+                                contextQueue = updatedContext,
+                                isLoadingMoreQueue = false,
+                                queueLoadMoreCount = nextLoadCount,
+                                queueHasMoreRelated = nextLoadCount < maxQueueLoadMoreBatches
+                            )
+                        }
+                    }
+                    persistPlaybackQueue()
+                    scheduleQueuePrefetch()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _uiState.update { cur ->
+                    if (cur.currentTrack.id != seedId) cur
+                    else cur.copy(isLoadingMoreQueue = false)
+                }
+            }
+        }
+    }
+
+    /**
      * Loads the YouTube Music "Related" tab content (Related Music, Music you might like,
      * Recommended Playlists, Other performances) for the currently playing song.
      */
@@ -3062,7 +3224,18 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startPlaybackForTrack(resolvedTrack: Track, forceFreshStream: Boolean = false) {
-        if (!forceFreshStream) lastErrorRetryTrackId = null
+        if (!forceFreshStream) {
+            lastErrorRetryTrackId = null
+            queueLoadMoreJob?.cancel()
+            queueLoadMoreUsedPivots.clear()
+            _uiState.update {
+                it.copy(
+                    isLoadingMoreQueue = false,
+                    queueLoadMoreCount = 0,
+                    queueHasMoreRelated = true
+                )
+            }
+        }
         streamResolveJob?.cancel()
         resolveSlowJob?.cancel()
         bufferingSlowJob?.cancel()
@@ -4631,6 +4804,48 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch { preferences.savePinnedCollections(updated) }
         rebuildMergedLibrary()
+    }
+
+    fun resolveAlbumForTrack(track: Track, onResolved: (MusicCollection?) -> Unit) {
+        val albumTitle = track.album.trim()
+        val isGenericAlbum = albumTitle.isBlank() ||
+            albumTitle.equals("YouTube Music", ignoreCase = true) ||
+            albumTitle.equals("Radio Mix", ignoreCase = true) ||
+            albumTitle.equals("Audra Downloads", ignoreCase = true)
+        if (isGenericAlbum) {
+            _uiState.update { it.copy(snackbarMessage = "No album info available for \"${track.title}\"") }
+            onResolved(null)
+            return
+        }
+
+        val state = _uiState.value
+        val existing = state.collections.firstOrNull {
+            it.type == CollectionType.ALBUM &&
+                (it.id == track.albumId || it.title.equals(albumTitle, ignoreCase = true))
+        }
+        if (existing != null) {
+            onResolved(existing)
+            return
+        }
+
+        if (state.settings.localOnlyMode) {
+            _uiState.update { it.copy(snackbarMessage = "Album \"$albumTitle\" not found in local library") }
+            onResolved(null)
+            return
+        }
+
+        viewModelScope.launch {
+            val found = ytMusicClient.searchAlbums("$albumTitle ${track.artist}", limit = 4)
+                .firstOrNull { it.title.equals(albumTitle, ignoreCase = true) }
+                ?: ytMusicClient.searchAlbums("$albumTitle ${track.artist}", limit = 4).firstOrNull()
+            if (found != null) {
+                loadCollectionTracksIfNeeded(found)
+                onResolved(found)
+            } else {
+                _uiState.update { it.copy(snackbarMessage = "Couldn't find album \"$albumTitle\"") }
+                onResolved(null)
+            }
+        }
     }
 
     fun startTrackRadio(track: Track) {

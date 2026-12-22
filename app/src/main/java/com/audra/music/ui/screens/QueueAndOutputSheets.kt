@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -61,8 +61,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.window.Dialog
@@ -126,11 +130,13 @@ fun QueueBottomSheet(
     onClearUserQueue: () -> Unit,
     onRemoveContextQueue: (Int) -> Unit,
     onMoveContextQueue: (Int, Int) -> Unit,
+    onLoadMoreQueue: () -> Unit = {},
     onEnsureLyrics: () -> Unit = {},
     onSeekToSeconds: (Int) -> Unit = {},
     onLoadRelated: () -> Unit = {},
     onPlayRelatedTrack: (Track, List<Track>, String) -> Unit = { _, _, _ -> },
     onAddRelatedToQueue: (Track) -> Unit = {},
+    onQueueTrackMore: (Track, (() -> Unit)?) -> Unit = { _, _ -> },
     onRelatedTrackMore: (Track) -> Unit = {},
     onOpenRecommendedPlaylist: (MusicCollection) -> Unit = {}
 ) {
@@ -387,7 +393,29 @@ fun QueueBottomSheet(
                 when (page) {
                     // PAGE 0: UP NEXT (YT Music borderless clean list + drag-to-reorder + smart replacement)
                     0 -> {
+                        val upNextListState = rememberLazyListState()
+                        val latestCanLoadMore by rememberUpdatedState(uiState.canLoadMoreQueue)
+                        val latestOnLoadMore by rememberUpdatedState(onLoadMoreQueue)
+
+                        LaunchedEffect(upNextListState, uiState.currentTrack.id) {
+                            snapshotFlow {
+                                val layoutInfo = upNextListState.layoutInfo
+                                val totalItems = layoutInfo.totalItemsCount
+                                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                                Triple(
+                                    upNextListState.isScrollInProgress || upNextListState.firstVisibleItemIndex > 0,
+                                    lastVisible,
+                                    totalItems
+                                )
+                            }.collect { (hasScrolled, lastVisible, totalItems) ->
+                                if (hasScrolled && draggingKey == null && totalItems > 0 && lastVisible >= totalItems - 4 && latestCanLoadMore) {
+                                    latestOnLoadMore()
+                                }
+                            }
+                        }
+
                         LazyColumn(
+                            state = upNextListState,
                             userScrollEnabled = draggingKey == null,
                             contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -454,7 +482,8 @@ fun QueueBottomSheet(
                                         onDragDelta = null,
                                         onDragEnd = null,
                                         onMove = null,
-                                        onRemove = null
+                                        onRemove = null,
+                                        onMore = { onQueueTrackMore(uiState.currentTrack, null) }
                                     )
                                 }
                             }
@@ -487,6 +516,7 @@ fun QueueBottomSheet(
                                         isPlaying = false,
                                         showQualityBadge = uiState.settings.showBitrateBadges,
                                         isDragging = isDragged,
+                                        anyRowDragging = draggingKey != null,
                                         dragOffsetY = if (isDragged) dragOffsetY else 0f,
                                         itemSpacingPx = itemSpacingPx,
                                         defaultRowHeightPx = defaultRowHeightPx,
@@ -505,12 +535,13 @@ fun QueueBottomSheet(
                                             dragOffsetY += offsetAdjust
                                         },
                                         onRemove = { onRemoveUserQueue(idx) },
+                                        onMore = { onQueueTrackMore(track) { onRemoveUserQueue(idx) } },
                                         modifier = if (isDragged) Modifier else Modifier.animateItem()
                                     )
                                 }
                             }
 
-                            // Autoplay / Context Queue (removing excludes for this song + auto-recommends a new one)
+                            // Autoplay / Context Queue (swipe left/right to remove + exclude & auto-recommend, hold to rearrange)
                             if (uiState.contextQueue.isNotEmpty()) {
                                 if (uiState.userQueue.isNotEmpty()) {
                                     item(key = "hdr_context_queue") {
@@ -542,6 +573,7 @@ fun QueueBottomSheet(
                                         isPlaying = false,
                                         showQualityBadge = uiState.settings.showBitrateBadges,
                                         isDragging = isDragged,
+                                        anyRowDragging = draggingKey != null,
                                         dragOffsetY = if (isDragged) dragOffsetY else 0f,
                                         itemSpacingPx = itemSpacingPx,
                                         defaultRowHeightPx = defaultRowHeightPx,
@@ -560,8 +592,26 @@ fun QueueBottomSheet(
                                             dragOffsetY += offsetAdjust
                                         },
                                         onRemove = { onRemoveContextQueue(idx) },
+                                        onMore = { onQueueTrackMore(track) { onRemoveContextQueue(idx) } },
                                         modifier = if (isDragged) Modifier else Modifier.animateItem()
                                     )
+                                }
+                            }
+
+                            if (uiState.isLoadingMoreQueue) {
+                                item(key = "up_next_loading_more") {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 18.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = primaryText.copy(alpha = 0.7f),
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
 
@@ -1034,6 +1084,7 @@ private fun YtRelatedTrackShelf(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueTrackCard(
     track: Track,
@@ -1044,6 +1095,7 @@ private fun QueueTrackCard(
     isPlaying: Boolean,
     showQualityBadge: Boolean = true,
     isDragging: Boolean,
+    anyRowDragging: Boolean = false,
     dragOffsetY: Float,
     itemSpacingPx: Float,
     defaultRowHeightPx: Float,
@@ -1053,6 +1105,7 @@ private fun QueueTrackCard(
     onDragEnd: (() -> Unit)?,
     onMove: ((from: Int, to: Int, offsetAdjust: Float) -> Unit)?,
     onRemove: (() -> Unit)?,
+    onMore: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1062,141 +1115,160 @@ private fun QueueTrackCard(
     val latestListSize by rememberUpdatedState(listSize)
     val latestDragOffset by rememberUpdatedState(dragOffsetY)
     val latestMove by rememberUpdatedState(onMove)
+    val latestRemove by rememberUpdatedState(onRemove)
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .zIndex(if (isDragging) 12f else 0f)
-            .onSizeChanged { if (it.height > 0) measuredHeightPx = it.height.toFloat() }
-            .graphicsLayer {
-                translationY = if (isDragging) dragOffsetY else 0f
-                scaleX = if (isDragging) 1.03f else 1f
-                scaleY = if (isDragging) 1.03f else 1f
-            }
-            .then(
-                if (isDragging) Modifier.shadow(16.dp, RoundedCornerShape(8.dp))
-                else Modifier
-            )
-            .background(
-                when {
-                    isDragging -> if (palette.isLight) Color(0xFFEAEAEF) else Color(0xFF22222A)
-                    isCurrent -> if (palette.isLight) Color(0x14000000) else Color(0x16FFFFFF)
-                    else -> Color.Transparent
-                }
-            )
-            .clickable(enabled = !isCurrent && !isDragging, onClick = onClick)
-            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
-    ) {
-        Box(modifier = Modifier.size(48.dp)) {
-            AudraArtwork(
-                spec = track.artwork,
-                modifier = Modifier.size(48.dp),
-                cornerRadius = 6.dp
-            )
-            if (isCurrent) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.48f))
-                ) {
-                    AnimatedEqualizerBars(isPlaying = isPlaying, color = Color.White)
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 14.5.sp,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = PlayerSheetTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val sub = if (track.durationSec > 0) {
-                    "${track.artist} · ${formatDuration(track.durationSec)}"
-                } else {
-                    track.artist
-                }
-                Text(
-                    text = sub,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                    color = AudraTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+    val rowContent: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { if (it.height > 0) measuredHeightPx = it.height.toFloat() }
+                .then(
+                    if (onMove != null && onDragStart != null && onDragDelta != null && onDragEnd != null) {
+                        Modifier.pointerInput(stableKey) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onDragStart()
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onDragDelta(dragAmount.y)
+                                    val step = measuredHeightPx + itemSpacingPx
+                                    val curOffset = latestDragOffset + dragAmount.y
+                                    val curIdx = latestIndex
+                                    val size = latestListSize
+                                    if (curOffset > step * 0.55f && curIdx < size - 1) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestMove?.invoke(curIdx, curIdx + 1, -step)
+                                    } else if (curOffset < -step * 0.55f && curIdx > 0) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestMove?.invoke(curIdx, curIdx - 1, step)
+                                    }
+                                },
+                                onDragEnd = { onDragEnd() },
+                                onDragCancel = { onDragEnd() }
+                            )
+                        }
+                    } else Modifier
                 )
-                if (showQualityBadge && isCurrent) {
-                    QualityBadge(format = track.format, compact = true)
-                }
-            }
-        }
-
-        if (onRemove != null) {
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Remove from queue",
-                    tint = AudraTextTertiary,
-                    modifier = Modifier.size(17.dp)
+                .then(
+                    if (isDragging) Modifier.shadow(16.dp, RoundedCornerShape(10.dp))
+                    else Modifier
                 )
-            }
-        }
-
-        if (onMove != null && onDragStart != null && onDragDelta != null && onDragEnd != null) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .width(34.dp)
-                    .height(44.dp)
-                    .pointerInput(stableKey) {
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onDragStart()
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                onDragDelta(dragAmount)
-                                val step = measuredHeightPx + itemSpacingPx
-                                val curOffset = latestDragOffset + dragAmount
-                                val curIdx = latestIndex
-                                val size = latestListSize
-                                if (curOffset > step * 0.55f && curIdx < size - 1) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestMove?.invoke(curIdx, curIdx + 1, -step)
-                                } else if (curOffset < -step * 0.55f && curIdx > 0) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestMove?.invoke(curIdx, curIdx - 1, step)
-                                }
-                            },
-                            onDragEnd = { onDragEnd() },
-                            onDragCancel = { onDragEnd() }
-                        )
+                .background(
+                    when {
+                        isDragging -> if (palette.isLight) Color(0xFFE6E6EC) else Color(0xFF25252E)
+                        isCurrent -> if (palette.isLight) Color(0x14000000) else Color(0x18FFFFFF)
+                        else -> Color.Transparent
                     }
+                )
+                .clickable(enabled = !isCurrent && !isDragging, onClick = onClick)
+                .padding(start = 16.dp, end = 6.dp, top = 9.dp, bottom = 9.dp)
+        ) {
+            Box(modifier = Modifier.size(48.dp)) {
+                AudraArtwork(
+                    spec = track.artwork,
+                    modifier = Modifier.size(48.dp),
+                    cornerRadius = 6.dp
+                )
+                if (isCurrent) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.48f))
+                    ) {
+                        AnimatedEqualizerBars(isPlaying = isPlaying, color = Color.White)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 14.5.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = PlayerSheetTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val sub = if (track.durationSec > 0) {
+                        "${track.artist} · ${formatDuration(track.durationSec)}"
+                    } else {
+                        track.artist
+                    }
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        color = AudraTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (showQualityBadge && isCurrent) {
+                        QualityBadge(format = track.format, compact = true)
+                    }
+                }
+            }
+
+            // Clean YouTube Music 3-dot button ONLY (swipe left/right to remove, press & hold to rearrange)
+            IconButton(
+                onClick = onMore,
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DragHandle,
-                    contentDescription = "Drag to reorder",
-                    tint = PlayerSheetTextPrimary.copy(alpha = if (isDragging) 0.90f else 0.42f),
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Song options",
+                    tint = PlayerSheetTextPrimary.copy(alpha = 0.72f),
                     modifier = Modifier.size(20.dp)
                 )
             }
+        }
+    }
+
+    val containerModifier = modifier
+        .fillMaxWidth()
+        .zIndex(if (isDragging) 12f else 0f)
+        .graphicsLayer {
+            translationY = if (isDragging) dragOffsetY else 0f
+            scaleX = if (isDragging) 1.03f else 1f
+            scaleY = if (isDragging) 1.03f else 1f
+        }
+
+    if (onRemove != null && !isCurrent) {
+        val dismissState = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.StartToEnd || value == SwipeToDismissBoxValue.EndToStart) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    latestRemove?.invoke()
+                    true
+                } else false
+            }
+        )
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = !anyRowDragging,
+            enableDismissFromEndToStart = !anyRowDragging,
+            gesturesEnabled = !anyRowDragging,
+            backgroundContent = {},
+            modifier = containerModifier
+        ) {
+            rowContent()
+        }
+    } else {
+        Box(modifier = containerModifier) {
+            rowContent()
         }
     }
 }
