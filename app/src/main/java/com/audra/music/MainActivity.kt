@@ -8,6 +8,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.audra.music.data.remote.AudraDeepLinkBus
+import com.audra.music.data.update.AppUpdateInstallBus
 import com.audra.music.ui.AudraApp
 
 class MainActivity : ComponentActivity() {
@@ -21,6 +22,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             AudraApp()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdateInstallBus.notifyAppResumed()
     }
 
     override fun onNewIntent(intent: Intent) {

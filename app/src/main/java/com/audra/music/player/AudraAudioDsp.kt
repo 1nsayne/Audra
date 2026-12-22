@@ -66,7 +66,7 @@ class AudraAudioDsp {
     }
 
     fun applyConfig(config: DspConfig) {
-        val shouldProcess = !config.bitPerfectEnabled && (config.eqEnabled || config.peakLimiterEnabled || config.preampDb != 0f)
+        val shouldProcess = !config.bitPerfectEnabled && (config.eqEnabled || config.peakLimiterEnabled || config.loudnessNormalization || config.preampDb != 0f)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val dp = dynamicsProcessing
@@ -86,7 +86,7 @@ class AudraAudioDsp {
                         }
                         val limiter = DynamicsProcessing.Limiter(
                             /* inUse = */ true,
-                            /* enabled = */ config.peakLimiterEnabled,
+                            /* enabled = */ config.peakLimiterEnabled || config.loudnessNormalization,
                             /* linkGroup = */ 0,
                             /* attackTime = */ 1.0f,
                             /* releaseTime = */ 50.0f,
@@ -134,6 +134,7 @@ data class DspConfig(
     val bitPerfectEnabled: Boolean = false,
     val eqEnabled: Boolean = true,
     val peakLimiterEnabled: Boolean = true,
+    val loudnessNormalization: Boolean = true,
     val preampDb: Float = 0f,
     val eqBandsDb: List<Float> = listOf(1.5f, 1.0f, 0.4f, 0.0f, -0.3f, 0.2f, 1.0f, 1.8f, 2.2f, 1.6f)
 )

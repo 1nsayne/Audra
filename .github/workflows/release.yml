@@ -94,6 +94,26 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon
 
+      - name: Verify APK embedded versionName & versionCode
+        shell: bash
+        run: |
+          EXPECTED_VER="${{ steps.version.outputs.clean }}"
+          AAPT2=$(find "${ANDROID_HOME}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$AAPT2" ]; then
+            BADGING=$("$AAPT2" dump badging app/build/outputs/apk/release/app-release.apk | head -n 1)
+            echo "APK badging: $BADGING"
+            ACTUAL_VER=$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+            ACTUAL_CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+            if [ "$ACTUAL_VER" != "$EXPECTED_VER" ]; then
+              echo "::error::APK versionName ($ACTUAL_VER) does not match release version ($EXPECTED_VER)."
+              exit 1
+            fi
+            if [ -z "$ACTUAL_CODE" ] || [ "$ACTUAL_CODE" -le 0 ]; then
+              echo "::error::Invalid APK versionCode ($ACTUAL_CODE)."
+              exit 1
+            fi
+          fi
+
       - name: Prepare release artifacts & SHA-256 checksum
         shell: bash
         run: |

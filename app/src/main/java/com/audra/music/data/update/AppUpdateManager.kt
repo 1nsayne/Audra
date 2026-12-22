@@ -1,13 +1,17 @@
 package com.audra.music.data.update
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.Immutable
-import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.audra.music.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +35,7 @@ enum class AppUpdateStatus {
     DOWNLOADING,
     VERIFYING,
     READY_TO_INSTALL,
+    INSTALLING,
     ERROR
 }
 
@@ -65,13 +70,20 @@ data class AppUpdateState(
     val totalBytes: Long = 0L,
     val progress: Float = 0f,
     val downloadedApkPath: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isSignatureConflict: Boolean = false,
+    val shouldRedownload: Boolean = false
 )
 
 sealed class InstallLaunchResult {
-    data object LaunchedInstaller : InstallLaunchResult()
+    data object SessionCommitted : InstallLaunchResult()
+    data object AlreadyUpToDate : InstallLaunchResult()
     data object NeedsInstallPermission : InstallLaunchResult()
-    data class Failed(val reason: String) : InstallLaunchResult()
+    data class Failed(
+        val reason: String,
+        val isSignatureConflict: Boolean = false,
+        val shouldRedownload: Boolean = false
+    ) : InstallLaunchResult()
 }
 
 class AppUpdateManager(
@@ -124,10 +136,107 @@ class AppUpdateManager(
             val mb = bytes / (1024.0 * 1024.0)
             return "%.1f MB".format(mb)
         }
+
+        fun clearCachedUpdates(context: Context) {
+            val dir = File(context.cacheDir, "updates")
+            if (!dir.exists()) return
+            dir.listFiles()?.forEach { file ->
+                runCatching { file.delete() }
+            }
+        }
     }
+
+    private data class InstalledPackageMeta(
+        val versionName: String,
+        val versionCode: Long,
+        val signingDigests: Set<String>
+    )
 
     private val updatesDir: File by lazy {
         File(context.cacheDir, "updates").apply { mkdirs() }
+    }
+
+    fun getInstalledVersionName(): String {
+        return getInstalledPackageMeta().versionName
+    }
+
+    fun isUpdateStillNeeded(remoteVersion: String): Boolean {
+        return isNewerVersion(remoteVersion, getInstalledVersionName())
+    }
+
+    fun canRequestPackageInstalls(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+    }
+
+    fun clearCachedUpdates() {
+        clearCachedUpdates(context)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledPackageMeta(): InstalledPackageMeta {
+        val pm = context.packageManager
+        val pkgInfo: PackageInfo? = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull()
+
+        val verName = pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+        val verCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it) }
+            ?: BuildConfig.VERSION_CODE.toLong()
+        val digests = pkgInfo?.let { extractSigningDigests(it) }.orEmpty()
+        return InstalledPackageMeta(
+            versionName = verName,
+            versionCode = verCode,
+            signingDigests = digests
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getArchivePackageInfo(apkFile: File): PackageInfo? {
+        val pm = context.packageManager
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSigningDigests(pkgInfo: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            pkgInfo.signatures
+        } ?: return emptySet()
+
+        val md = runCatching { MessageDigest.getInstance("SHA-256") }.getOrNull() ?: return emptySet()
+        return signatures.mapNotNull { sig ->
+            runCatching {
+                md.reset()
+                md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }.getOrNull()
+        }.toSet()
     }
 
     private data class ParsedReleaseCandidate(
@@ -150,19 +259,32 @@ class AppUpdateManager(
      */
     suspend fun checkForUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
         runCatching {
-            val candidates = fetchNewerReleasesList().ifEmpty {
-                listOfNotNull(fetchSingleLatestRelease())
+            val installedVersion = getInstalledVersionName()
+            val candidates = fetchNewerReleasesList(installedVersion).ifEmpty {
+                listOfNotNull(fetchSingleLatestRelease(installedVersion))
             }
-            if (candidates.isEmpty()) return@runCatching null
+            if (candidates.isEmpty()) {
+                // Already on latest version — clean up any stale APKs left from prior updates
+                clearCachedUpdates()
+                return@runCatching null
+            }
 
             // Sort newest -> oldest and pick the newest live release that includes a valid APK asset
             val sortedNewestFirst = candidates.sortedWith { a, b ->
                 compareSemVer(b.cleanVersion, a.cleanVersion)
             }
             val targetIndex = sortedNewestFirst.indexOfFirst { !it.apkUrl.isNullOrBlank() }
-            if (targetIndex < 0) return@runCatching null
+            if (targetIndex < 0) {
+                clearCachedUpdates()
+                return@runCatching null
+            }
 
             val target = sortedNewestFirst[targetIndex]
+            if (!isNewerVersion(target.cleanVersion, installedVersion)) {
+                clearCachedUpdates()
+                return@runCatching null
+            }
+
             val releasesToCombine = sortedNewestFirst.subList(targetIndex, sortedNewestFirst.size)
             val summary = summarizeCombinedReleasesForUsers(
                 releaseBodiesNewestFirst = releasesToCombine.map { it.rawBody },
@@ -188,7 +310,7 @@ class AppUpdateManager(
         }
     }
 
-    private fun fetchNewerReleasesList(): List<ParsedReleaseCandidate> {
+    private fun fetchNewerReleasesList(installedVersion: String): List<ParsedReleaseCandidate> {
         val req = Request.Builder()
             .url(RELEASES_LIST_API)
             .header("Accept", "application/vnd.github+json")
@@ -204,14 +326,14 @@ class AppUpdateManager(
                 val out = mutableListOf<ParsedReleaseCandidate>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    parseReleaseCandidateIfNewer(obj)?.let { out.add(it) }
+                    parseReleaseCandidateIfNewer(obj, installedVersion)?.let { out.add(it) }
                 }
                 out
             }
         }.getOrDefault(emptyList())
     }
 
-    private fun fetchSingleLatestRelease(): ParsedReleaseCandidate? {
+    private fun fetchSingleLatestRelease(installedVersion: String): ParsedReleaseCandidate? {
         val req = Request.Builder()
             .url(LATEST_RELEASE_API)
             .header("Accept", "application/vnd.github+json")
@@ -226,18 +348,18 @@ class AppUpdateManager(
                 }
                 val bodyStr = resp.body?.string().orEmpty()
                 if (bodyStr.isBlank()) return@use null
-                parseReleaseCandidateIfNewer(JSONObject(bodyStr))
+                parseReleaseCandidateIfNewer(JSONObject(bodyStr), installedVersion)
             }
         }.getOrNull()
     }
 
-    private fun parseReleaseCandidateIfNewer(json: JSONObject): ParsedReleaseCandidate? {
+    private fun parseReleaseCandidateIfNewer(json: JSONObject, installedVersion: String): ParsedReleaseCandidate? {
         if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
             return null
         }
         val tagName = json.optString("tag_name").trim()
         val cleanVersion = tagName.removePrefix("v").removePrefix("V")
-        if (cleanVersion.isBlank() || !isNewerVersion(cleanVersion, BuildConfig.VERSION_NAME)) {
+        if (cleanVersion.isBlank() || !isNewerVersion(cleanVersion, installedVersion)) {
             return null
         }
 
@@ -286,13 +408,22 @@ class AppUpdateManager(
     }
 
     /**
-     * Returns an already-downloaded and non-empty APK for [info] if present in cache.
+     * Returns an already-downloaded, valid APK for [info] if present in cache.
+     * Automatically removes corrupt or mismatched cached APKs so retries start clean.
      */
     fun getCachedApkFile(info: AppUpdateInfo): File? {
         val safeName = info.apkFileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val file = File(updatesDir, safeName)
-        if (!file.exists() || file.length() < 1_000_000L) return null
-        if (info.apkSizeBytes > 0L && file.length() != info.apkSizeBytes) return null
+        if (!file.exists()) return null
+        if (file.length() < 1_000_000L || (info.apkSizeBytes > 0L && file.length() != info.apkSizeBytes)) {
+            runCatching { file.delete() }
+            return null
+        }
+        val archiveInfo = getArchivePackageInfo(file)
+        if (archiveInfo == null || archiveInfo.packageName != context.packageName) {
+            runCatching { file.delete() }
+            return null
+        }
         return file
     }
 
@@ -396,44 +527,157 @@ class AppUpdateManager(
     }
 
     /**
-     * Launches Android's native package installer for [apkFile] via FileProvider.
-     * On Android 8+ (API 26+), guides the user to enable "Allow from this source" if not granted yet.
+     * Verifies [apkFile] against the installed package (integrity, version, and signing key)
+     * and commits it through Android's [PackageInstaller.Session] API so [AppUpdateInstallReceiver]
+     * delivers the exact install result (success, cancel, or detailed failure reason).
      */
-    fun launchApkInstaller(apkFile: File): InstallLaunchResult {
-        if (!apkFile.exists()) {
-            return InstallLaunchResult.Failed("Update file missing — please download again")
+    suspend fun installApk(
+        apkFile: File,
+        expectedVersion: String? = null
+    ): InstallLaunchResult = withContext(Dispatchers.IO) {
+        if (!apkFile.exists() || apkFile.length() < 1_000_000L) {
+            runCatching { apkFile.delete() }
+            return@withContext InstallLaunchResult.Failed(
+                reason = "Update file is missing or incomplete. Tap Try again to re-download.",
+                shouldRedownload = true
+            )
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+
+        val installed = getInstalledPackageMeta()
+        if (!expectedVersion.isNullOrBlank() && !isNewerVersion(expectedVersion, installed.versionName)) {
+            clearCachedUpdates()
+            return@withContext InstallLaunchResult.AlreadyUpToDate
+        }
+
+        // Pre-validate downloaded APK before invoking Android's installer
+        val archiveInfo = getArchivePackageInfo(apkFile)
+        if (archiveInfo == null) {
+            runCatching { apkFile.delete() }
+            return@withContext InstallLaunchResult.Failed(
+                reason = "The downloaded update file couldn't be read. Tap Try again to re-download a fresh copy.",
+                shouldRedownload = true
+            )
+        }
+
+        if (archiveInfo.packageName != context.packageName) {
+            runCatching { apkFile.delete() }
+            return@withContext InstallLaunchResult.Failed(
+                reason = "Downloaded APK does not match Audra (${archiveInfo.packageName}). Tap Try again to re-download.",
+                shouldRedownload = true
+            )
+        }
+
+        val archiveVersionName = archiveInfo.versionName.orEmpty()
+        val archiveVersionCode = PackageInfoCompat.getLongVersionCode(archiveInfo)
+
+        if (archiveVersionName.isNotBlank() &&
+            !isNewerVersion(archiveVersionName, installed.versionName) &&
+            archiveVersionCode <= installed.versionCode
+        ) {
+            clearCachedUpdates()
+            return@withContext InstallLaunchResult.AlreadyUpToDate
+        }
+
+        if (archiveVersionCode < installed.versionCode) {
+            runCatching { apkFile.delete() }
+            return@withContext InstallLaunchResult.Failed(
+                reason = "This release build ($archiveVersionCode) is older than your installed version (${installed.versionCode}).",
+                shouldRedownload = false
+            )
+        }
+
+        val archiveDigests = extractSigningDigests(archiveInfo)
+        if (installed.signingDigests.isNotEmpty() &&
+            archiveDigests.isNotEmpty() &&
+            installed.signingDigests.intersect(archiveDigests).isEmpty()
+        ) {
+            val targetLabel = expectedVersion?.takeIf { it.isNotBlank() } ?: archiveVersionName
+            return@withContext InstallLaunchResult.Failed(
+                reason = "Your installed copy of Audra uses an older signing key, so Android won't allow an in-place update. Uninstall Audra once and install v$targetLabel — future updates will install automatically.",
+                isSignatureConflict = true,
+                shouldRedownload = false
+            )
+        }
+
+        if (!canRequestPackageInstalls()) {
             val settingsIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")
             ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            return runCatching {
+            return@withContext runCatching {
                 context.startActivity(settingsIntent)
                 InstallLaunchResult.NeedsInstallPermission
             }.getOrElse {
-                InstallLaunchResult.Failed("Enable 'Install unknown apps' for Audra in Android Settings")
+                InstallLaunchResult.Failed(
+                    reason = "Enable 'Install unknown apps' for Audra in Android Settings, then tap Try again."
+                )
             }
         }
 
-        return runCatching {
-            val contentUri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(contentUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val packageInstaller = context.packageManager.packageInstaller
+        // Clean up any stale uncommitted sessions left behind by earlier interrupted attempts
+        runCatching {
+            packageInstaller.mySessions.forEach { oldSession ->
+                if (!oldSession.isActive) {
+                    runCatching { packageInstaller.abandonSession(oldSession.sessionId) }
+                }
             }
-            context.startActivity(installIntent)
-            InstallLaunchResult.LaunchedInstaller
-        }.getOrElse { e ->
-            Log.e(TAG, "Failed to launch APK installer", e)
-            InstallLaunchResult.Failed("Could not open Android installer")
+        }
+
+        var sessionId = -1
+        try {
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                setSize(apkFile.length())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+            }
+
+            sessionId = packageInstaller.createSession(params)
+            packageInstaller.openSession(sessionId).use { session ->
+                apkFile.inputStream().use { input ->
+                    session.openWrite("audra_update.apk", 0L, apkFile.length()).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                        }
+                        session.fsync(output)
+                    }
+                }
+
+                // Explicit Intent + FLAG_MUTABLE is required on Android 12–16 so PackageInstaller
+                // can attach EXTRA_STATUS, EXTRA_STATUS_MESSAGE, and Intent.EXTRA_INTENT.
+                val callbackIntent = Intent(context, AppUpdateInstallReceiver::class.java).apply {
+                    action = AppUpdateInstallReceiver.ACTION_INSTALL_RESULT
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    sessionId,
+                    callbackIntent,
+                    flags
+                )
+                session.commit(pendingIntent.intentSender)
+            }
+            InstallLaunchResult.SessionCommitted
+        } catch (ce: CancellationException) {
+            if (sessionId != -1) runCatching { packageInstaller.abandonSession(sessionId) }
+            throw ce
+        } catch (e: Exception) {
+            if (sessionId != -1) runCatching { packageInstaller.abandonSession(sessionId) }
+            Log.e(TAG, "Failed to commit PackageInstaller session", e)
+            InstallLaunchResult.Failed(
+                reason = e.message?.takeIf { it.isNotBlank() }?.let { "Could not start installer ($it). Tap Try again." }
+                    ?: "Could not start Android's installer. Tap Try again.",
+                shouldRedownload = false
+            )
         }
     }
 

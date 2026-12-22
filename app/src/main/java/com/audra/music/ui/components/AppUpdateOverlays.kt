@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,6 +84,7 @@ private val UpdateReadyGreen = Color(0xFF34C759)
 fun AppUpdateDialog(
     state: AppUpdateState,
     onStartDownload: () -> Unit,
+    onRetryUpdate: () -> Unit,
     onMinimize: () -> Unit,
     onCancelDownload: () -> Unit,
     onInstallNow: () -> Unit,
@@ -91,7 +93,10 @@ fun AppUpdateDialog(
     val info = state.info ?: return
     if (!state.isDialogVisible) return
 
-    val isBusy = state.status == AppUpdateStatus.DOWNLOADING || state.status == AppUpdateStatus.VERIFYING
+    val uriHandler = LocalUriHandler.current
+    val isBusy = state.status == AppUpdateStatus.DOWNLOADING ||
+        state.status == AppUpdateStatus.VERIFYING ||
+        state.status == AppUpdateStatus.INSTALLING
 
     Dialog(
         onDismissRequest = {
@@ -121,6 +126,8 @@ fun AppUpdateDialog(
                             AppUpdateStatus.DOWNLOADING -> "Downloading update"
                             AppUpdateStatus.VERIFYING -> "Verifying update"
                             AppUpdateStatus.READY_TO_INSTALL -> "Ready to install"
+                            AppUpdateStatus.INSTALLING -> "Installing update"
+                            AppUpdateStatus.ERROR -> "Update couldn't finish"
                             else -> "Update available"
                         },
                         style = MaterialTheme.typography.titleLarge.copy(
@@ -362,21 +369,49 @@ fun AppUpdateDialog(
                     }
                 }
 
+                AppUpdateStatus.INSTALLING -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Preparing Android installer… Tap Update when prompted.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = UpdateMutedText
+                        )
+                        LinearProgressIndicator(
+                            color = UpdatePrimaryText,
+                            trackColor = UpdatePrimaryText.copy(alpha = 0.14f),
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                        )
+                    }
+                }
+
                 AppUpdateStatus.ERROR -> {
+                    val errorBg = if (LocalAudraPalette.current.isLight) Color(0xFFFEF2F2) else Color(0xFF2B1719)
+                    val errorFg = if (LocalAudraPalette.current.isLight) Color(0xFFB91C1C) else Color(0xFFFFA5A5)
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(errorBg)
+                            .padding(horizontal = 13.dp, vertical = 11.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ErrorOutline,
                             contentDescription = null,
                             tint = Color(0xFFEF4444),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(18.dp)
                         )
                         Text(
-                            text = state.errorMessage ?: "Download failed. Please try again.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (LocalAudraPalette.current.isLight) Color(0xFFDC2626) else Color(0xFFFF8E8E)
+                            text = state.errorMessage ?: "Update failed. Please try again.",
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                            color = errorFg
                         )
                     }
                 }
@@ -462,6 +497,68 @@ fun AppUpdateDialog(
                     }
                 }
 
+                AppUpdateStatus.INSTALLING -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(CircleShape)
+                            .background(UpdateSecondaryBtnBg)
+                            .clickable(onClick = onMinimize)
+                    ) {
+                        Text(
+                            text = "Minimize",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                            color = UpdatePrimaryText
+                        )
+                    }
+                }
+
+                AppUpdateStatus.ERROR -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(CircleShape)
+                                .background(UpdateSecondaryBtnBg)
+                                .clickable(onClick = onDismissLater)
+                        ) {
+                            Text(
+                                text = "Later",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                color = UpdateMutedText
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .height(44.dp)
+                                .clip(CircleShape)
+                                .background(UpdatePrimaryBtnBg)
+                                .clickable {
+                                    if (state.isSignatureConflict) {
+                                        runCatching { uriHandler.openUri(info.releaseHtmlUrl) }
+                                    } else {
+                                        onRetryUpdate()
+                                    }
+                                }
+                        ) {
+                            Text(
+                                text = if (state.isSignatureConflict) "Download APK" else "Try again",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = UpdatePrimaryBtnFg
+                            )
+                        }
+                    }
+                }
+
                 else -> {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -492,7 +589,7 @@ fun AppUpdateDialog(
                                 .clickable(onClick = onStartDownload)
                         ) {
                             Text(
-                                text = if (state.status == AppUpdateStatus.ERROR) "Try again" else "Update now",
+                                text = "Update now",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = UpdatePrimaryBtnFg
                             )
@@ -522,6 +619,7 @@ fun MinimizedUpdatePill(
             AppUpdateStatus.DOWNLOADING,
             AppUpdateStatus.VERIFYING,
             AppUpdateStatus.READY_TO_INSTALL,
+            AppUpdateStatus.INSTALLING,
             AppUpdateStatus.ERROR
         )
 
@@ -606,6 +704,20 @@ fun MinimizedUpdatePill(
                             color = pillFg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    AppUpdateStatus.INSTALLING -> {
+                        CircularProgressIndicator(
+                            color = pillFg,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Installing v${info.latestVersion}…",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = pillFg,
+                            maxLines = 1
                         )
                     }
 

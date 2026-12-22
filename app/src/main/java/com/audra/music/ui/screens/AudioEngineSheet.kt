@@ -246,7 +246,11 @@ fun AudioEngineBottomSheet(
             ) {
                 SimpleToggleRow(
                     title = "Normalize volume",
-                    subtitle = "Keep songs at a consistent volume",
+                    subtitle = if (engine.bitPerfectEnabled) {
+                        "Paused while Bit-Perfect USB Output is active"
+                    } else {
+                        "Match volume across local files (.mp3, .flac, .wav) and streams"
+                    },
                     checked = engine.loudnessNormalization,
                     onCheckedChange = onToggleLoudness
                 )

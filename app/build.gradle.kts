@@ -44,7 +44,14 @@ if (isDebugTestBuild && !isReleaseBuild && !skipAutoBump) {
 val releaseVersionName: String =
     System.getenv("RELEASE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() }
         ?: "$vMajor.$vMinor.${vPatch.toString().padStart(2, '0')}"
-val resolvedVersionCode: Int = vCode
+val semVerVersionCode: Int = run {
+    val parts = releaseVersionName.substringBefore('-').split(".")
+    val maj = parts.getOrNull(0)?.toIntOrNull() ?: vMajor
+    val min = parts.getOrNull(1)?.toIntOrNull() ?: vMinor
+    val pat = parts.getOrNull(2)?.toIntOrNull() ?: vPatch
+    maj * 10_000 + min * 100 + pat
+}
+val resolvedVersionCode: Int = maxOf(vCode, semVerVersionCode)
 
 tasks.register("printVersion") {
     doLast {

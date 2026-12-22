@@ -179,7 +179,7 @@ data class AudioEngineState(
     val float32Pipeline: Boolean = true,
     val eqEnabled: Boolean = true,
     val peakLimiterEnabled: Boolean = true,
-    val loudnessNormalization: Boolean = false,
+    val loudnessNormalization: Boolean = true,
     val gaplessPlayback: Boolean = true,
     val automixEnabled: Boolean = false,
     val crossfadeSeconds: Int = 0,

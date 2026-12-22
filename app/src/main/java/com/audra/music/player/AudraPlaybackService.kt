@@ -9,8 +9,13 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.MdtaMetadataEntry
+import androidx.media3.extractor.metadata.id3.InternalFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.datasource.DefaultDataSource
@@ -55,13 +60,17 @@ class AudraPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private val dsp = AudraAudioDsp()
+    private val loudnessProcessor = AudraLoudnessAudioProcessor()
     private val spectrumProcessor = AudraSpectrumAudioProcessor()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
 
-        // Configure Float32 high-precision internal PCM audio sink + real-time bit-transparent FFT tap
+        val initialCfg = AudraEngineBridge.dspConfig.value
+        loudnessProcessor.setEnabled(initialCfg.loudnessNormalization && !initialCfg.bitPerfectEnabled)
+
+        // Configure Float32 high-precision internal PCM audio sink + loudness normalizer + real-time bit-transparent FFT tap
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -71,7 +80,7 @@ class AudraPlaybackService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(spectrumProcessor))
+                    .setAudioProcessors(arrayOf(loudnessProcessor, spectrumProcessor))
                     .build()
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -132,6 +141,26 @@ class AudraPlaybackService : MediaSessionService() {
                     if (format.channelCount > 0) append(" • ${format.channelCount}ch")
                 }
                 AudraEngineBridge.setLiveFormat(info, detail)
+                extractReplayGainHint(format.metadata)?.let { (gainDb, isR128) ->
+                    loudnessProcessor.onReplayGainHint(gainDb, isR128)
+                }
+            }
+        })
+
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+                val rawDb = mediaItem?.mediaMetadata?.extras?.getFloat(
+                    AudraLoudnessAudioProcessor.EXTRA_LOUDNESS_DB,
+                    Float.NaN
+                )
+                loudnessProcessor.onTrackChanged(rawDb?.takeIf { !it.isNaN() && it.isFinite() })
+            }
+
+            override fun onMetadata(metadata: Metadata) {
+                extractReplayGainHint(metadata)?.let { (gainDb, isR128) ->
+                    loudnessProcessor.onReplayGainHint(gainDb, isR128)
+                }
             }
         })
 
@@ -143,6 +172,7 @@ class AudraPlaybackService : MediaSessionService() {
 
         serviceScope.launch {
             AudraEngineBridge.dspConfig.collectLatest { cfg ->
+                loudnessProcessor.setEnabled(cfg.loudnessNormalization && !cfg.bitPerfectEnabled)
                 if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
                     dsp.attachToSession(player.audioSessionId, cfg)
                     AudraEngineBridge.setDspAttached(dsp.isAttached)
@@ -417,5 +447,82 @@ class AudraPlaybackService : MediaSessionService() {
             qualityTier = tier,
             bitPerfectEligible = isLossless
         )
+    }
+
+    /**
+     * Parses embedded ReplayGain or Opus R128 loudness tags from local `.flac`, `.mp3`, `.ogg`,
+     * `.opus`, or `.m4a` container metadata. Returns `(gainDb, isR128)` with track gain prioritized
+     * over album gain, or `null` when the file carries no loudness metadata.
+     */
+    @Suppress("DEPRECATION")
+    private fun extractReplayGainHint(metadata: Metadata?): Pair<Float, Boolean>? {
+        if (metadata == null || metadata.length() == 0) return null
+        var trackRgDb: Float? = null
+        var trackR128Db: Float? = null
+        var albumRgDb: Float? = null
+        var albumR128Db: Float? = null
+
+        for (i in 0 until metadata.length()) {
+            when (val entry = metadata.get(i)) {
+                is androidx.media3.extractor.metadata.flac.VorbisComment -> {
+                    when (entry.key.trim().uppercase()) {
+                        "REPLAYGAIN_TRACK_GAIN" -> parseGainDbString(entry.value)?.let { trackRgDb = it }
+                        "REPLAYGAIN_ALBUM_GAIN" -> parseGainDbString(entry.value)?.let { albumRgDb = it }
+                        "R128_TRACK_GAIN" -> parseR128GainString(entry.value)?.let { trackR128Db = it }
+                        "R128_ALBUM_GAIN" -> parseR128GainString(entry.value)?.let { albumR128Db = it }
+                    }
+                }
+                is TextInformationFrame -> {
+                    if (entry.id.equals("TXXX", ignoreCase = true)) {
+                        val desc = entry.description?.trim()?.uppercase().orEmpty()
+                        val rawVal = entry.values.firstOrNull().orEmpty()
+                        when (desc) {
+                            "REPLAYGAIN_TRACK_GAIN" -> parseGainDbString(rawVal)?.let { trackRgDb = it }
+                            "REPLAYGAIN_ALBUM_GAIN" -> parseGainDbString(rawVal)?.let { albumRgDb = it }
+                        }
+                    }
+                }
+                is InternalFrame -> {
+                    when (entry.description.trim().uppercase()) {
+                        "REPLAYGAIN_TRACK_GAIN" -> parseGainDbString(entry.text)?.let { trackRgDb = it }
+                        "REPLAYGAIN_ALBUM_GAIN" -> parseGainDbString(entry.text)?.let { albumRgDb = it }
+                    }
+                }
+                is MdtaMetadataEntry -> {
+                    if (entry.typeIndicator == MdtaMetadataEntry.TYPE_INDICATOR_STRING) {
+                        val keyUpper = entry.key.trim().uppercase()
+                        val rawVal = runCatching { entry.value.toString(Charsets.UTF_8) }.getOrNull().orEmpty()
+                        when {
+                            keyUpper.endsWith("REPLAYGAIN_TRACK_GAIN") ->
+                                parseGainDbString(rawVal)?.let { trackRgDb = it }
+                            keyUpper.endsWith("REPLAYGAIN_ALBUM_GAIN") ->
+                                parseGainDbString(rawVal)?.let { albumRgDb = it }
+                        }
+                    }
+                }
+            }
+        }
+
+        return when {
+            trackRgDb != null -> trackRgDb!! to false
+            trackR128Db != null -> trackR128Db!! to true
+            albumRgDb != null -> albumRgDb!! to false
+            albumR128Db != null -> albumR128Db!! to true
+            else -> null
+        }
+    }
+
+    private fun parseGainDbString(raw: String): Float? {
+        val cleaned = raw.trim()
+            .replace("dB", "", ignoreCase = true)
+            .replace(',', '.')
+            .trim()
+        return cleaned.toFloatOrNull()?.takeIf { it.isFinite() && it in -30f..30f }
+    }
+
+    private fun parseR128GainString(raw: String): Float? {
+        val q78 = raw.trim().toIntOrNull() ?: return null
+        val db = q78 / 256f
+        return db.takeIf { it.isFinite() && it in -30f..30f }
     }
 }

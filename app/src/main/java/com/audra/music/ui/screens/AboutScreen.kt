@@ -42,7 +42,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocalCafe
@@ -195,9 +194,6 @@ fun AboutScreen(
             onOpenGcashQr = {
                 showCoffeeDialog = false
                 showGcashQrDialog = true
-            },
-            onCopyGcashNumber = {
-                copyText("GCash number (${AudraAppInfo.GCASH_NUMBER})", AudraAppInfo.GCASH_NUMBER)
             }
         )
     }
@@ -213,9 +209,6 @@ fun AboutScreen(
                         else "Could not save QR code"
                     )
                 }
-            },
-            onCopyNumber = {
-                copyText("GCash number (${AudraAppInfo.GCASH_NUMBER})", AudraAppInfo.GCASH_NUMBER)
             }
         )
     }
@@ -323,12 +316,14 @@ fun AboutScreen(
                 }
                 AppUpdateStatus.VERIFYING -> "Verifying update…"
                 AppUpdateStatus.READY_TO_INSTALL -> "v${appUpdate.info?.latestVersion.orEmpty()} ready • Tap to install"
-                AppUpdateStatus.ERROR -> "Update failed • Tap to retry"
+                AppUpdateStatus.INSTALLING -> "Installing v${appUpdate.info?.latestVersion.orEmpty()}…"
+                AppUpdateStatus.ERROR -> "Update failed • Tap to view & retry"
                 AppUpdateStatus.IDLE -> "Current: v${BuildConfig.VERSION_NAME} • Tap to check"
             }
             val updateIconTint = when (appUpdate.status) {
                 AppUpdateStatus.READY_TO_INSTALL -> Color(0xFF34C759)
-                AppUpdateStatus.AVAILABLE, AppUpdateStatus.DOWNLOADING -> AboutTextPrimary
+                AppUpdateStatus.ERROR -> Color(0xFFEF4444)
+                AppUpdateStatus.AVAILABLE, AppUpdateStatus.DOWNLOADING, AppUpdateStatus.INSTALLING -> AboutTextPrimary
                 else -> AboutTextPrimary.copy(alpha = 0.85f)
             }
 
@@ -711,11 +706,9 @@ private fun InstagramGlyph(modifier: Modifier = Modifier) {
 private fun AboutCoffeeSupportDialog(
     onDismiss: () -> Unit,
     onOpenKofi: () -> Unit,
-    onOpenGcashQr: () -> Unit,
-    onCopyGcashNumber: () -> Unit
+    onOpenGcashQr: () -> Unit
 ) {
     val palette = LocalAudraPalette.current
-    val copyAccent = if (palette.isLight) Color(0xFF0066D6) else Color(0xFF60A5FA)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.elevatedBg,
@@ -807,32 +800,6 @@ private fun AboutCoffeeSupportDialog(
                         color = Color.White
                     )
                 }
-
-                // Quick Copy GCash Number
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.chipBg)
-                        .border(0.75.dp, palette.borderColor, RoundedCornerShape(14.dp))
-                        .clickable(onClick = onCopyGcashNumber)
-                        .padding(horizontal = 14.dp, vertical = 11.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        tint = copyAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Copy GCash: ${AudraAppInfo.GCASH_NUMBER}",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = AboutTextPrimary
-                    )
-                }
             }
         },
         confirmButton = {
@@ -846,11 +813,9 @@ private fun AboutCoffeeSupportDialog(
 @Composable
 private fun GcashQrDonateDialog(
     onDismiss: () -> Unit,
-    onSaveQr: () -> Unit,
-    onCopyNumber: () -> Unit
+    onSaveQr: () -> Unit
 ) {
     val palette = LocalAudraPalette.current
-    val copyAccent = if (palette.isLight) Color(0xFF0066D6) else Color(0xFF60A5FA)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -918,34 +883,6 @@ private fun GcashQrDonateDialog(
                     text = "Save QR Code to Gallery",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = Color.White
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Copy Mobile Number button
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.chipBg)
-                    .border(0.75.dp, palette.borderColor, RoundedCornerShape(14.dp))
-                    .clickable(onClick = onCopyNumber)
-                    .padding(horizontal = 16.dp, vertical = 11.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = null,
-                    tint = copyAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Copy Number: ${AudraAppInfo.GCASH_NUMBER}",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = AboutTextPrimary
                 )
             }
 

@@ -42,7 +42,8 @@ data class ResolvedAudioStream(
     val mimeType: String,
     val fileExtension: String,
     val formatInfo: AudioFormatInfo,
-    val durationSec: Int
+    val durationSec: Int,
+    val loudnessDb: Float? = null
 )
 
 class YouTubeMusicClient(
@@ -1842,6 +1843,11 @@ class YouTubeMusicClient(
                     ?.optString("lengthSeconds")
                     ?.toIntOrNull()
                     ?: 0
+                val loudnessDb = root.optJSONObject("playerConfig")
+                    ?.optJSONObject("audioConfig")
+                    ?.optDouble("loudnessDb", Double.NaN)
+                    ?.takeIf { !it.isNaN() && it.isFinite() }
+                    ?.toFloat()
                 val streamingData = root.optJSONObject("streamingData") ?: return@use null
                 val adaptive = streamingData.optJSONArray("adaptiveFormats")
 
@@ -1904,7 +1910,8 @@ class YouTubeMusicClient(
                             qualityTier = if (isOpus || kbps >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
                             bitPerfectEligible = false
                         ),
-                        durationSec = durationSec
+                        durationSec = durationSec,
+                        loudnessDb = loudnessDb
                     )
                 }
 
@@ -1915,7 +1922,8 @@ class YouTubeMusicClient(
                         mimeType = "application/x-mpegURL",
                         fileExtension = "m4a",
                         formatInfo = AudioFormatInfo("AAC HLS", null, 44100, 128, QualityTier.STANDARD, false),
-                        durationSec = durationSec
+                        durationSec = durationSec,
+                        loudnessDb = loudnessDb
                     )
                 }
                 null

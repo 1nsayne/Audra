@@ -1182,6 +1182,7 @@ fun AudraApp(
         AppUpdateDialog(
             state = uiState.appUpdate,
             onStartDownload = viewModel::startAppUpdateDownload,
+            onRetryUpdate = viewModel::retryAppUpdate,
             onMinimize = viewModel::minimizeAppUpdate,
             onCancelDownload = viewModel::cancelAppUpdateDownload,
             onInstallNow = viewModel::installDownloadedUpdate,

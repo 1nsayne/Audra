@@ -356,7 +356,8 @@ fun SettingsScreen(
         // AUDIO QUALITY Card (Matches reference screenshot structure!)
         val showAudioCard = matches(
             "audio", "quality", "eq", "equalizer", "bit-perfect", "dac",
-            "gapless", "loudness", "wifi", "wi-fi", "data", "cellular", "mobile", "streaming", "download", "lossless"
+            "gapless", "loudness", "volume", "level", "quiet", "loud", "normalize",
+            "wifi", "wi-fi", "data", "cellular", "mobile", "streaming", "download", "lossless"
         )
         if (showAudioCard) {
             item {
@@ -402,11 +403,15 @@ fun SettingsScreen(
                         SettingsRowDivider()
                     }
 
-                    if (matches("loudness", "normalization", "replaygain", "audio")) {
+                    if (matches("loudness", "normalization", "normalize", "volume", "level", "quiet", "loud", "replaygain", "local", "mp3", "flac", "wav", "audio")) {
                         SettingsSwitchRow(
                             icon = Icons.Rounded.GraphicEq,
-                            title = "Loudness Normalization",
-                            subtitle = "Match volume across Local FLAC & YouTube Music",
+                            title = "Normalize Volume",
+                            subtitle = if (engine.bitPerfectEnabled) {
+                                "Paused while Bit-Perfect USB Output is active"
+                            } else {
+                                "Keep local files (.mp3, .flac, .wav) and streams at a steady volume"
+                            },
                             checked = engine.loudnessNormalization,
                             onCheckedChange = onToggleLoudness
                         )
