@@ -6,6 +6,17 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.2.08 — *Fix Next & Previous Queue Loop*
+**Date:** December 22, 2026
+
+> **Patch Highlights:** Fixed a playback queue bug where tapping **Previous** and **Next** repeatedly could ping-pong between the same two songs and fill **Up Next** with duplicates.
+
+### Bugfixes (`BUGFIX`)
+- **Dedicated Session Back Stack for Previous:** Separated the **Previous (`⏮`)** button from persistent Listening History so pressing Previous steps cleanly backward through your session and restarts from `0:00` at the beginning instead of looping between two recent songs.
+- **Deduplicated Queue Restoration & Deterministic Next:** Pressing Previous now restores the outgoing track cleanly without duplicating entries in **Up Next**, and pressing Next always plays the exact top song shown in **Up Next** (even with Shuffle enabled).
+
+---
+
 ## Patch 1.2.07 — *Full-Screen Queue, EBU R128 Normalization, Resilient Downloads & LHDCv5*
 **Date:** December 22, 2026
 

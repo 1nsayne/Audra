@@ -38,9 +38,23 @@ object AudraPatchNotes {
         get() = listOf(
             PatchNoteRelease(
                 version = BuildConfig.VERSION_NAME,
-                title = "Full-Screen Queue, EBU R128 Normalization & LHDCv5",
+                title = "Fix Next & Previous Queue Loop",
                 date = "December 22, 2026",
                 isLatest = true,
+                summary = "Fixed a bug where tapping Previous and Next repeatedly looped between the same two songs and duplicated them in Up Next.",
+                changes = listOf(
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
+                        title = "Clean Previous & Next queue navigation",
+                        details = "Separated Previous track navigation from Listening History into a dedicated session back stack, deduplicated tracks restored to Up Next, and made Next always advance cleanly from the top of Up Next even with Shuffle on."
+                    )
+                )
+            ),
+            PatchNoteRelease(
+                version = "1.2.07",
+                title = "Full-Screen Queue, EBU R128 Normalization & LHDCv5",
+                date = "December 22, 2026",
+                isLatest = false,
                 summary = "Full-screen Up Next · Lyrics · Related queue with swipe-remove, hold-reorder, full ⋮ menu & scroll-to-load-more, EBU R128 Volume Normalization, LHDCv5 Hi-Res Bluetooth, resilient 5-slot offline downloads, in-app Volume control, and a fixed in-app updater.",
                 changes = listOf(
                     // New
