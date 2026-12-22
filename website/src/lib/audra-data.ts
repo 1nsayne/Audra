@@ -54,19 +54,19 @@ export const AUDRA_LINKS = {
 export const AUDRA_META = {
   name: "Audra",
   tagline: "Native Android audiophile music player",
-  fallbackVersion: "1.2.07",
-  fallbackTag: "v1.2.07",
-  fallbackBuild: 10207,
+  fallbackVersion: "1.2.08",
+  fallbackTag: "v1.2.08",
+  fallbackBuild: 10208,
   fallbackDate: "December 22, 2026",
-  fallbackPublishedAt: "2026-12-22T04:27:06Z",
+  fallbackPublishedAt: "2026-12-22T05:46:22Z",
   fallbackApkUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.2.07/Audra-v1.2.07.apk",
-  fallbackApkSizeBytes: 19596178,
+    "https://github.com/1nsayne/Audra/releases/download/v1.2.08/Audra-v1.2.08.apk",
+  fallbackApkSizeBytes: 19596189,
   fallbackApkSizeLabel: "18.7 MB",
   fallbackSha256Url:
-    "https://github.com/1nsayne/Audra/releases/download/v1.2.07/Audra-v1.2.07.apk.sha256",
+    "https://github.com/1nsayne/Audra/releases/download/v1.2.08/Audra-v1.2.08.apk.sha256",
   fallbackSha256Hash:
-    "b623895e1584a44e2a7260597a37f0a37c9f2612cea2b8f7b92ef7238052c173",
+    "f305afe03553b2afd10460abdc54f178d439e68e5690e58409704cd0eb3abc37",
   minAndroid: "Android 8.0+ (API 26)",
   developer: "Eljan F. Ajento",
   handle: "1nsayne",
@@ -247,12 +247,34 @@ export const EQ_PRESETS: EqPreset[] = [
 
 export const PATCH_NOTES: PatchEntry[] = [
   {
+    version: "1.2.08",
+    title: "Fix Next & Previous Queue Loop",
+    date: "December 22, 2026",
+    highlight:
+      "Fixed a playback queue bug where tapping Previous and Next repeatedly could ping-pong between the same two songs and fill Up Next with duplicates.",
+    badge: "Latest",
+    items: [
+      {
+        tag: "FIX",
+        label: "Dedicated Session Back Stack for Previous",
+        detail:
+          "Separated Previous track navigation from persistent Listening History so stepping backward moves cleanly through your session and restarts at 0:00 at the start instead of looping between two songs.",
+      },
+      {
+        tag: "FIX",
+        label: "Deduplicated Queue Restoration & Deterministic Next",
+        detail:
+          "Restoring the outgoing song when tapping Previous now deduplicates Up Next, and tapping Next always plays the exact top song shown in Up Next even with Shuffle enabled.",
+      },
+    ],
+  },
+  {
     version: "1.2.07",
     title: "Full-Screen Queue, EBU R128 Normalization, Resilient Downloads & LHDCv5",
     date: "December 22, 2026",
     highlight:
       "Redesigned full-screen Up Next · Lyrics · Related queue with swipe-to-remove, hold-to-reorder, full ⋮ menu & scroll-to-load-more, true EBU R128 Volume Normalization for streaming and local files, LHDCv5 & Hi-Res Bluetooth playback, a resilient 5-slot offline download queue, an in-app Volume dock slider, and a fixed in-app updater.",
-    badge: "Latest",
+    badge: "Feature",
     items: [
       {
         tag: "NEW",
