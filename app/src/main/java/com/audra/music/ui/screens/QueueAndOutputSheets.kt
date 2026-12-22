@@ -15,30 +15,41 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,12 +59,16 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.DetectedAudioDevice
+import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.OutputDeviceKind
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
@@ -88,24 +104,39 @@ import com.audra.music.ui.theme.AudraTextTertiary
 import com.audra.music.ui.theme.LocalAudraLayout
 import com.audra.music.ui.theme.LocalAudraPalette
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueBottomSheet(
     uiState: AudraUiState,
     onDismiss: () -> Unit,
+    onTogglePlayPause: () -> Unit = {},
     onPlayFromUserQueue: (Int) -> Unit,
     onPlayFromContextQueue: (Int) -> Unit,
     onRemoveUserQueue: (Int) -> Unit,
     onMoveUserQueue: (Int, Int) -> Unit,
     onClearUserQueue: () -> Unit,
     onRemoveContextQueue: (Int) -> Unit,
-    onMoveContextQueue: (Int, Int) -> Unit
+    onMoveContextQueue: (Int, Int) -> Unit,
+    onLoadRelated: () -> Unit = {},
+    onPlayRelatedTrack: (Track, List<Track>, String) -> Unit = { _, _, _ -> },
+    onAddRelatedToQueue: (Track) -> Unit = {},
+    onRelatedTrackMore: (Track) -> Unit = {},
+    onOpenRecommendedPlaylist: (MusicCollection) -> Unit = {}
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val upcomingCount = uiState.userQueue.size + uiState.contextQueue.size
     val density = LocalDensity.current
     val itemSpacingPx = with(density) { 6.dp.toPx() }
     val defaultRowHeightPx = with(density) { 64.dp.toPx() }
+    val palette = LocalAudraPalette.current
+
+    // 0 = Up Next, 1 = Related
+    var selectedTab by remember { mutableIntStateOf(0) }
+
+    // Automatically load Related content whenever user opens the Related tab or song changes while viewing it
+    LaunchedEffect(selectedTab, uiState.currentTrack.id) {
+        if (selectedTab == 1 && uiState.hasActiveTrack) {
+            onLoadRelated()
+        }
+    }
 
     // Active drag state across both Up Next sections
     var draggingKey by remember { mutableStateOf<String?>(null) }
@@ -129,213 +160,573 @@ fun QueueBottomSheet(
         }
     }
 
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = PlayerSheetBg,
-        contentColor = PlayerSheetTextPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .background(palette.baseBg)
+                .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp)
         ) {
+            // Full-Screen Header: Close + Compact Now Playing strip + Play/Pause
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Text(
-                    text = "Queue",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = PlayerSheetTextPrimary
-                )
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(PlayerSheetPillBg)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .background(PlayerSheetCardBg)
+                        .border(0.75.dp, palette.borderColor, CircleShape)
+                        .clickable(onClick = onDismiss)
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Close Queue",
+                        tint = PlayerSheetTextPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                if (uiState.hasActiveTrack) {
+                    AudraArtwork(
+                        spec = uiState.currentTrack.artwork,
+                        modifier = Modifier.size(40.dp),
+                        cornerRadius = 9.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = uiState.currentTrack.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = PlayerSheetTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = uiState.currentTrack.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PlayerSheetMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(PlayerSheetPrimaryBtnBg)
+                            .clickable(onClick = onTogglePlayPause)
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                            tint = PlayerSheetPrimaryBtnFg,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else {
                     Text(
-                        text = "Up Next ($upcomingCount)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = PlayerSheetTextPrimary
+                        text = "Queue",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = PlayerSheetTextPrimary,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            val sheetListHeight = LocalAudraLayout.current.queueSheetHeight
-            LazyColumn(
-                userScrollEnabled = draggingKey == null,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            // Segmented Tab Bar: Up Next | Related
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(sheetListHeight)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(CircleShape)
+                    .background(PlayerSheetCardBg)
+                    .border(0.75.dp, palette.borderColor, CircleShape)
+                    .padding(4.dp)
             ) {
-                // 1. NOW PLAYING
-                if (uiState.hasActiveTrack) {
-                    item(key = "hdr_now") {
+                val tabs = listOf(
+                    if (upcomingCount > 0) "Up Next ($upcomingCount)" else "Up Next",
+                    "Related"
+                )
+                tabs.forEachIndexed { idx, label ->
+                    val isSelected = selectedTab == idx
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) PlayerSheetPrimaryBtnBg else Color.Transparent)
+                            .clickable { selectedTab = idx }
+                    ) {
                         Text(
-                            text = "NOW PLAYING",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AudraTextTertiary,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-                        )
-                    }
-                    item(key = "now_playing_${uiState.currentTrack.id}") {
-                        QueueTrackCard(
-                            track = uiState.currentTrack,
-                            stableKey = "now_playing_${uiState.currentTrack.id}",
-                            index = 0,
-                            listSize = 1,
-                            isCurrent = true,
-                            isPlaying = uiState.isPlaying,
-                            showQualityBadge = uiState.settings.showBitrateBadges,
-                            isDragging = false,
-                            dragOffsetY = 0f,
-                            itemSpacingPx = itemSpacingPx,
-                            defaultRowHeightPx = defaultRowHeightPx,
-                            onClick = {},
-                            onDragStart = null,
-                            onDragDelta = null,
-                            onDragEnd = null,
-                            onMove = null,
-                            onRemove = null
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) PlayerSheetPrimaryBtnFg else PlayerSheetMuted,
+                            maxLines = 1
                         )
                     }
                 }
+            }
 
-                // 2. NEXT IN QUEUE (manually added via Play Next / Add to Queue — drag handle to reorder)
-                if (uiState.userQueue.isNotEmpty()) {
-                    item(key = "hdr_user_queue") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp, bottom = 4.dp)
-                        ) {
+            Spacer(modifier = Modifier.height(6.dp))
+
+            if (selectedTab == 0) {
+                // TAB 0: FULL-SCREEN UP NEXT QUEUE
+                LazyColumn(
+                    userScrollEnabled = draggingKey == null,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    // 1. NOW PLAYING
+                    if (uiState.hasActiveTrack) {
+                        item(key = "hdr_now") {
                             Text(
-                                text = "NEXT IN QUEUE (${uiState.userQueue.size})",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = PlayerSheetTextPrimary
+                                text = "NOW PLAYING",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                                color = AudraTextTertiary,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
                             )
-                            Text(
-                                text = "Clear queue",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = PlayerSheetMuted,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(PlayerSheetPillBg)
-                                    .clickable(onClick = onClearUserQueue)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                        }
+                        item(key = "now_playing_${uiState.currentTrack.id}") {
+                            QueueTrackCard(
+                                track = uiState.currentTrack,
+                                stableKey = "now_playing_${uiState.currentTrack.id}",
+                                index = 0,
+                                listSize = 1,
+                                isCurrent = true,
+                                isPlaying = uiState.isPlaying,
+                                showQualityBadge = uiState.settings.showBitrateBadges,
+                                isDragging = false,
+                                dragOffsetY = 0f,
+                                itemSpacingPx = itemSpacingPx,
+                                defaultRowHeightPx = defaultRowHeightPx,
+                                onClick = {},
+                                onDragStart = null,
+                                onDragDelta = null,
+                                onDragEnd = null,
+                                onMove = null,
+                                onRemove = null
                             )
                         }
                     }
-                    itemsIndexed(
-                        items = uiState.userQueue,
-                        key = { idx, _ -> userQueueKeys[idx] }
-                    ) { idx, track ->
-                        val itemKey = userQueueKeys[idx]
-                        val isDragged = draggingKey == itemKey
-                        QueueTrackCard(
-                            track = track,
-                            stableKey = itemKey,
-                            index = idx,
-                            listSize = uiState.userQueue.size,
-                            isCurrent = false,
-                            isPlaying = false,
-                            showQualityBadge = uiState.settings.showBitrateBadges,
-                            isDragging = isDragged,
-                            dragOffsetY = if (isDragged) dragOffsetY else 0f,
-                            itemSpacingPx = itemSpacingPx,
-                            defaultRowHeightPx = defaultRowHeightPx,
-                            onClick = { onPlayFromUserQueue(idx) },
-                            onDragStart = {
-                                draggingKey = itemKey
-                                dragOffsetY = 0f
-                            },
-                            onDragDelta = { delta -> dragOffsetY += delta },
-                            onDragEnd = {
-                                draggingKey = null
-                                dragOffsetY = 0f
-                            },
-                            onMove = { from, to, offsetAdjust ->
-                                onMoveUserQueue(from, to)
-                                dragOffsetY += offsetAdjust
-                            },
-                            onRemove = { onRemoveUserQueue(idx) },
-                            modifier = if (isDragged) Modifier else Modifier.animateItem()
-                        )
+
+                    // 2. NEXT IN QUEUE (manually added via Play Next / Add to Queue — drag handle to reorder)
+                    if (uiState.userQueue.isNotEmpty()) {
+                        item(key = "hdr_user_queue") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 4.dp, top = 14.dp, bottom = 4.dp)
+                            ) {
+                                Text(
+                                    text = "NEXT IN QUEUE (${uiState.userQueue.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = PlayerSheetTextPrimary
+                                )
+                                Text(
+                                    text = "Clear queue",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PlayerSheetMuted,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(PlayerSheetPillBg)
+                                        .clickable(onClick = onClearUserQueue)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        itemsIndexed(
+                            items = uiState.userQueue,
+                            key = { idx, _ -> userQueueKeys[idx] }
+                        ) { idx, track ->
+                            val itemKey = userQueueKeys[idx]
+                            val isDragged = draggingKey == itemKey
+                            QueueTrackCard(
+                                track = track,
+                                stableKey = itemKey,
+                                index = idx,
+                                listSize = uiState.userQueue.size,
+                                isCurrent = false,
+                                isPlaying = false,
+                                showQualityBadge = uiState.settings.showBitrateBadges,
+                                isDragging = isDragged,
+                                dragOffsetY = if (isDragged) dragOffsetY else 0f,
+                                itemSpacingPx = itemSpacingPx,
+                                defaultRowHeightPx = defaultRowHeightPx,
+                                onClick = { onPlayFromUserQueue(idx) },
+                                onDragStart = {
+                                    draggingKey = itemKey
+                                    dragOffsetY = 0f
+                                },
+                                onDragDelta = { delta -> dragOffsetY += delta },
+                                onDragEnd = {
+                                    draggingKey = null
+                                    dragOffsetY = 0f
+                                },
+                                onMove = { from, to, offsetAdjust ->
+                                    onMoveUserQueue(from, to)
+                                    dragOffsetY += offsetAdjust
+                                },
+                                onRemove = { onRemoveUserQueue(idx) },
+                                modifier = if (isDragged) Modifier else Modifier.animateItem()
+                            )
+                        }
+                    }
+
+                    // 3. NEXT FROM: <Playlist / Radio / Album> — removing excludes & auto-recommends a fresh song!
+                    if (uiState.contextQueue.isNotEmpty()) {
+                        item(key = "hdr_context_queue") {
+                            Text(
+                                text = "NEXT FROM: ${uiState.queueSourceLabel.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                                color = AudraTextTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 4.dp)
+                            )
+                        }
+                        itemsIndexed(
+                            items = uiState.contextQueue,
+                            key = { idx, _ -> contextQueueKeys[idx] }
+                        ) { idx, track ->
+                            val itemKey = contextQueueKeys[idx]
+                            val isDragged = draggingKey == itemKey
+                            QueueTrackCard(
+                                track = track,
+                                stableKey = itemKey,
+                                index = idx,
+                                listSize = uiState.contextQueue.size,
+                                isCurrent = false,
+                                isPlaying = false,
+                                showQualityBadge = uiState.settings.showBitrateBadges,
+                                isDragging = isDragged,
+                                dragOffsetY = if (isDragged) dragOffsetY else 0f,
+                                itemSpacingPx = itemSpacingPx,
+                                defaultRowHeightPx = defaultRowHeightPx,
+                                onClick = { onPlayFromContextQueue(idx) },
+                                onDragStart = {
+                                    draggingKey = itemKey
+                                    dragOffsetY = 0f
+                                },
+                                onDragDelta = { delta -> dragOffsetY += delta },
+                                onDragEnd = {
+                                    draggingKey = null
+                                    dragOffsetY = 0f
+                                },
+                                onMove = { from, to, offsetAdjust ->
+                                    onMoveContextQueue(from, to)
+                                    dragOffsetY += offsetAdjust
+                                },
+                                onRemove = { onRemoveContextQueue(idx) },
+                                modifier = if (isDragged) Modifier else Modifier.animateItem()
+                            )
+                        }
+                    }
+
+                    if (!uiState.hasActiveTrack && uiState.userQueue.isEmpty() && uiState.contextQueue.isEmpty()) {
+                        item(key = "empty_queue") {
+                            Text(
+                                text = "Your queue is empty. Play a song or tap ⋮ → Play next / Add to queue.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AudraTextSecondary,
+                                modifier = Modifier.padding(vertical = 32.dp, horizontal = 8.dp)
+                            )
+                        }
                     }
                 }
-
-                // 3. NEXT FROM: <Playlist / Radio / Album> — also supports smooth drag-to-reorder!
-                if (uiState.contextQueue.isNotEmpty()) {
-                    item(key = "hdr_context_queue") {
-                        Text(
-                            text = "NEXT FROM: ${uiState.queueSourceLabel.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AudraTextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-                        )
+            } else {
+                // TAB 1: RELATED (Related Music, Music you might like, Recommended Playlists, Other performances)
+                val related = uiState.relatedContent
+                if (related.isLoading) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = PlayerSheetTextPrimary,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Text(
+                                text = "Finding related music…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PlayerSheetMuted
+                            )
+                        }
                     }
-                    itemsIndexed(
-                        items = uiState.contextQueue,
-                        key = { idx, _ -> contextQueueKeys[idx] }
-                    ) { idx, track ->
-                        val itemKey = contextQueueKeys[idx]
-                        val isDragged = draggingKey == itemKey
-                        QueueTrackCard(
-                            track = track,
-                            stableKey = itemKey,
-                            index = idx,
-                            listSize = uiState.contextQueue.size,
-                            isCurrent = false,
-                            isPlaying = false,
-                            showQualityBadge = uiState.settings.showBitrateBadges,
-                            isDragging = isDragged,
-                            dragOffsetY = if (isDragged) dragOffsetY else 0f,
-                            itemSpacingPx = itemSpacingPx,
-                            defaultRowHeightPx = defaultRowHeightPx,
-                            onClick = { onPlayFromContextQueue(idx) },
-                            onDragStart = {
-                                draggingKey = itemKey
-                                dragOffsetY = 0f
-                            },
-                            onDragDelta = { delta -> dragOffsetY += delta },
-                            onDragEnd = {
-                                draggingKey = null
-                                dragOffsetY = 0f
-                            },
-                            onMove = { from, to, offsetAdjust ->
-                                onMoveContextQueue(from, to)
-                                dragOffsetY += offsetAdjust
-                            },
-                            onRemove = { onRemoveContextQueue(idx) },
-                            modifier = if (isDragged) Modifier else Modifier.animateItem()
-                        )
-                    }
-                }
-
-                if (!uiState.hasActiveTrack && uiState.userQueue.isEmpty() && uiState.contextQueue.isEmpty()) {
-                    item(key = "empty_queue") {
+                } else if (related.isEmpty) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 28.dp)
+                    ) {
                         Text(
-                            text = "Your queue is empty. Play a song or tap ⋮ → Play next / Add to queue.",
+                            text = if (uiState.settings.localOnlyMode) {
+                                "Turn off Local-Only Mode in Settings to browse Related Music, Recommended Playlists, and Other Performances."
+                            } else {
+                                "Play a song while online to discover Related Music, Playlists, and Other Performances."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = AudraTextSecondary,
-                            modifier = Modifier.padding(vertical = 32.dp)
+                            color = PlayerSheetMuted
                         )
                     }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 30.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        // 1. RELATED MUSIC
+                        if (related.relatedMusic.isNotEmpty()) {
+                            item(key = "rel_music_section") {
+                                RelatedTrackSection(
+                                    heading = "RELATED MUSIC",
+                                    tracks = related.relatedMusic,
+                                    currentTrackId = uiState.currentTrack.id,
+                                    isPlaying = uiState.isPlaying,
+                                    onPlay = { t -> onPlayRelatedTrack(t, related.relatedMusic, "Related Music") },
+                                    onAddToQueue = onAddRelatedToQueue,
+                                    onMore = onRelatedTrackMore
+                                )
+                            }
+                        }
+
+                        // 2. MUSIC YOU MIGHT LIKE
+                        if (related.musicYouMightLike.isNotEmpty()) {
+                            item(key = "rel_might_like_section") {
+                                RelatedTrackSection(
+                                    heading = "MUSIC YOU MIGHT LIKE",
+                                    tracks = related.musicYouMightLike,
+                                    currentTrackId = uiState.currentTrack.id,
+                                    isPlaying = uiState.isPlaying,
+                                    onPlay = { t -> onPlayRelatedTrack(t, related.musicYouMightLike, "Music You Might Like") },
+                                    onAddToQueue = onAddRelatedToQueue,
+                                    onMore = onRelatedTrackMore
+                                )
+                            }
+                        }
+
+                        // 3. RECOMMENDED PLAYLISTS
+                        if (related.recommendedPlaylists.isNotEmpty()) {
+                            item(key = "rel_playlists_section") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = "RECOMMENDED PLAYLISTS",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.8.sp
+                                        ),
+                                        color = AudraTextTertiary,
+                                        modifier = Modifier.padding(horizontal = 20.dp)
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(
+                                            items = related.recommendedPlaylists,
+                                            key = { it.id }
+                                        ) { playlist ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(138.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable { onOpenRecommendedPlaylist(playlist) }
+                                                    .padding(2.dp)
+                                            ) {
+                                                AudraArtwork(
+                                                    spec = playlist.artwork,
+                                                    modifier = Modifier.size(134.dp),
+                                                    cornerRadius = 14.dp
+                                                )
+                                                Spacer(modifier = Modifier.height(7.dp))
+                                                Text(
+                                                    text = playlist.title,
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = PlayerSheetTextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = playlist.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = PlayerSheetMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. OTHER PERFORMANCES
+                        if (related.otherPerformances.isNotEmpty()) {
+                            item(key = "rel_performances_section") {
+                                RelatedTrackSection(
+                                    heading = "OTHER PERFORMANCES",
+                                    tracks = related.otherPerformances,
+                                    currentTrackId = uiState.currentTrack.id,
+                                    isPlaying = uiState.isPlaying,
+                                    onPlay = { t -> onPlayRelatedTrack(t, related.otherPerformances, "Other Performances") },
+                                    onAddToQueue = onAddRelatedToQueue,
+                                    onMore = onRelatedTrackMore
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelatedTrackSection(
+    heading: String,
+    tracks: List<Track>,
+    currentTrackId: String,
+    isPlaying: Boolean,
+    onPlay: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onMore: (Track) -> Unit
+) {
+    val palette = LocalAudraPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = heading,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
+            ),
+            color = AudraTextTertiary,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(PlayerSheetCardBg)
+                .border(0.75.dp, palette.borderColor, RoundedCornerShape(18.dp))
+        ) {
+            tracks.forEachIndexed { idx, track ->
+                val isActive = track.id == currentTrackId
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPlay(track) }
+                        .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+                ) {
+                    Box(modifier = Modifier.size(46.dp)) {
+                        AudraArtwork(
+                            spec = track.artwork,
+                            modifier = Modifier.size(46.dp),
+                            cornerRadius = 10.dp
+                        )
+                        if (isActive) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                            ) {
+                                AnimatedEqualizerBars(isPlaying = isPlaying, color = Color.White)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = PlayerSheetTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PlayerSheetMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = { onAddToQueue(track) },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add to queue",
+                            tint = PlayerSheetTextPrimary.copy(alpha = 0.85f),
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onMore(track) },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More options",
+                            tint = PlayerSheetMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (idx < tracks.lastIndex) {
+                    HorizontalDivider(
+                        color = PlayerSheetDivider,
+                        thickness = 0.6.dp,
+                        modifier = Modifier.padding(start = 70.dp, end = 12.dp)
+                    )
                 }
             }
         }
@@ -876,7 +1267,8 @@ fun AudioOutputSheet(
             }
 
             // Subtle Hi-Res downsampling warning when a 96/192kHz track plays over 48kHz SBC/AAC Bluetooth
-            if (isDownsamplingHiResOnBt && currentTrackFormat != null) {
+            val activeFormat = currentTrackFormat
+            if (isDownsamplingHiResOnBt && activeFormat != null) {
                 Row(
                     verticalAlignment = Alignment.Top,
                     modifier = Modifier
@@ -902,7 +1294,7 @@ fun AudioOutputSheet(
                             color = PlayerSheetTextPrimary
                         )
                         Text(
-                            text = "${currentTrackFormat.compactSpec} is playing over ${activeDevice.codecName ?: "standard Bluetooth"}. Tap to open Bluetooth settings and enable LHDCv5 or LDAC.",
+                            text = "${activeFormat.compactSpec} is playing over ${activeDevice.codecName ?: "standard Bluetooth"}. Tap to open Bluetooth settings and enable LHDCv5 or LDAC.",
                             style = MaterialTheme.typography.bodySmall,
                             color = PlayerSheetMuted
                         )

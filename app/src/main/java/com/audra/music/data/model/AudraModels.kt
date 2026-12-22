@@ -607,3 +607,19 @@ data class SearchResultsBundle(
     val isEmpty: Boolean
         get() = songs.isEmpty() && videos.isEmpty() && albums.isEmpty() && playlists.isEmpty() && artists.isEmpty()
 }
+
+@Immutable
+data class TrackRelatedContent(
+    val seedTrackId: String = "",
+    val relatedMusic: List<Track> = emptyList(),
+    val musicYouMightLike: List<Track> = emptyList(),
+    val recommendedPlaylists: List<MusicCollection> = emptyList(),
+    val otherPerformances: List<Track> = emptyList(),
+    val isLoading: Boolean = false
+) {
+    val isEmpty: Boolean
+        get() = relatedMusic.isEmpty() &&
+            musicYouMightLike.isEmpty() &&
+            recommendedPlaylists.isEmpty() &&
+            otherPerformances.isEmpty()
+}

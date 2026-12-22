@@ -40,20 +40,20 @@ Planned bug fixes, audio engine, playback, and UX enhancements for **Audra**.
   - Hooks directly into `NetworkStatusMonitor`: immediately auto-pauses active downloads when offline while preserving `.part` progress and showing the **"Downloads paused — No internet"** banner.
   - Automatically resumes paused downloads (up to 5 at a time) from their exact saved byte offset as soon as connectivity returns.
 
-### LHDCv5 & Hi-Res Bluetooth Audio Playback Support
-> **Context:** LHDCv5 (up to 24-bit / 192 kHz over Bluetooth A2DP) is negotiated at the Android Bluetooth stack level, so Audra already outputs over an active LHDCv5 connection when enabled in system settings. However, Audra does not yet detect/display LHDCv5 or preserve a native 24-bit / 96–192 kHz output path without Android AudioFlinger downsampling to 48 kHz.
+### ✅ LHDCv5 & Hi-Res Bluetooth Audio Playback Support (Completed)
+> **Context:** LHDCv5 (up to 24-bit / 192 kHz over Bluetooth A2DP) is negotiated at the Android Bluetooth stack level. Audra now detects real-time negotiated Bluetooth codecs, requests unresampled Hi-Res output paths on Android 14+, and keeps the visualizer latency-synced over wireless Hi-Res links.
 
-- [ ] **Real Bluetooth Codec Detection (`AudioOutputMonitor.kt` + `AndroidManifest.xml`)**
-  - Add optional runtime `BLUETOOTH_CONNECT` permission (Android 12+ / API 31+) with graceful fallback when denied.
-  - Query active Bluetooth A2DP codec (`BluetoothA2dp` / `BluetoothCodecConfig`) to detect and display **LHDCv5**, **LDAC**, **aptX Adaptive / Lossless**, **AAC**, and **SBC** along with actual negotiated sample rate (`44.1 / 48 / 96 / 192 kHz`) and bit depth (`16 / 24 / 32-bit`) instead of the generic `"Bluetooth A2DP / Hi-Res Wireless"` label.
-- [ ] **Hi-Res Direct / Unresampled Output Path (`AudraPlaybackService.kt`)**
-  - Configure Android 14+ (`API 34+`) `AudioManager.setPreferredMixerAttributes()` / direct Hi-Res PCM output when playing 24-bit / 96–192 kHz local FLAC/WAV files to an LHDCv5 / LDAC / USB DAC sink so AudioFlinger avoids downsampling to 48 kHz before Bluetooth encoding.
-  - Add a **Bit-Perfect / Direct Mode** toggle in DSP settings that bypasses `DynamicsProcessing` / `Equalizer` effects when active to keep the 24-bit / 96–192 kHz signal chain untouched.
-- [ ] **LHDCv5 Status Badge & Output Sheet Controls**
-  - Show the live Bluetooth codec, bit depth, and sample rate (e.g., `LHDCv5 · 24-bit / 192 kHz` or `LHDCv5 · 96 kHz`) in the **Audio Output** sheet and Now Playing audio-path pill.
-  - Warn subtly if a Hi-Res file is being downsampled to `48 kHz`, and provide a quick shortcut to Android Bluetooth / Device Audio settings.
-- [ ] **Low-Latency Mode Awareness**
-  - Handle LHDCv5 low-latency audio buffer/latency reporting accurately in `AudraSpectrumAudioProcessor` so the 64-bar Audio-Reactive visualizer stays tightly beat-synced over LHDCv5 wireless output.
+- [x] **Real Bluetooth Codec Detection (`AudioOutputMonitor.kt` + `AndroidManifest.xml`)**
+  - Added optional runtime `BLUETOOTH_CONNECT` permission (Android 12+ / API 31+) with graceful fallback when denied and a one-tap **Allow** prompt in `AudioOutputSheet`.
+  - Queries live `BluetoothA2dp` / `BluetoothCodecConfig` (plus live codec-change broadcasts) to detect and display **LHDCv5**, **LHDC**, **LDAC**, **aptX Lossless / Adaptive / HD / aptX**, **LC3**, **Opus**, **AAC**, and **SBC** along with actual negotiated sample rate (`44.1 / 48 / 88.2 / 96 / 176.4 / 192 kHz`) and bit depth (`16 / 24 / 32-bit`).
+- [x] **Hi-Res Direct / Unresampled Output Path (`AudraPlaybackService.kt`)**
+  - Configures Android 14+ (`API 34+`) `AudioManager.setPreferredMixerAttributes()` when playing 24-bit / 96–192 kHz audio or when Bit-Perfect / Direct Mode is active on LHDCv5 / LDAC / USB DAC sinks so AudioFlinger avoids downsampling to 48 kHz.
+  - Expanded **Bit-Perfect / Direct Mode** in DSP & Settings to support both USB-C DACs and Hi-Res Bluetooth (`LHDCv5` / `LDAC` / `aptX HD / Adaptive / Lossless`), bypassing `DynamicsProcessing` / EQ / Normalization to keep the signal chain untouched.
+- [x] **LHDCv5 Status Badge & Output Sheet Controls (`QueueAndOutputSheets.kt` + `NowPlayingScreen.kt` + `AudioEngineSheet.kt`)**
+  - Displays live codec, bit depth, and sample rate (e.g. `LHDCv5 · 24-bit / 192 kHz` or `LHDCv5 · 96 kHz`) in the **Audio Output** sheet, **Signal Info**, and **Now Playing** audio-path pill.
+  - Shows a subtle warning when a Hi-Res track is downsampled to `48 kHz` over standard Bluetooth, plus a quick **Device Bluetooth & Codec Settings** shortcut.
+- [x] **Low-Latency Mode & 24/32-bit Visualizer Awareness (`AudraSpectrumAudioProcessor.kt` + `AudraEngineBridge.kt`)**
+  - Added 24-bit and 32-bit Hi-Res PCM tapping (bit-transparent passthrough) and output-aware latency compensation (`95ms` USB DAC, `115ms` speaker/wired, `145ms` LHDCv5 Low-Latency / LE Audio, `205ms` Hi-Res BT, `245ms` standard BT) so the 64-bar visualizer stays tightly beat-synced over LHDCv5.
 
 ---
 

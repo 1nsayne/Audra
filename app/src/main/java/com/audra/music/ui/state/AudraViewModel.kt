@@ -78,6 +78,7 @@ import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.SpotifyAccountInfo
 import com.audra.music.data.model.StreamQualityPreset
 import com.audra.music.data.model.Track
+import com.audra.music.data.model.TrackRelatedContent
 import com.audra.music.data.model.VinylDeckFinish
 import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.network.NetworkConnectionState
@@ -162,6 +163,7 @@ data class AudraUiState(
     val userQueue: List<Track> = emptyList(),
     val contextQueue: List<Track> = emptyList(),
     val queueSourceLabel: String = "Up Next",
+    val relatedContent: TrackRelatedContent = TrackRelatedContent(),
     val history: List<Track> = emptyList(),
     val historyEntries: List<HistoryEntry> = emptyList(),
     val isPlaying: Boolean = false,
@@ -280,6 +282,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val searchResultsCache: MutableMap<String, SearchResultsBundle> = java.util.concurrent.ConcurrentHashMap()
     private val artistCollectionsCache: MutableMap<String, MusicCollection> = java.util.concurrent.ConcurrentHashMap()
     private val artistProfileCache: MutableMap<String, ArtistProfile> = java.util.concurrent.ConcurrentHashMap()
+    private val relatedContentCache: MutableMap<String, TrackRelatedContent> = java.util.concurrent.ConcurrentHashMap()
+    private val excludedForSong: MutableMap<String, MutableSet<String>> = mutableMapOf()
+    private val radioReservePool: MutableList<Track> = mutableListOf()
+    private var relatedFetchJob: Job? = null
+    private var queueRefillJob: Job? = null
     private var artistLoadJob: Job? = null
     private var artistAllSongsJob: Job? = null
     private var lyricsJob: Job? = null
@@ -2765,6 +2772,218 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun isExcludedForSeed(seedTrackId: String, track: Track): Boolean {
+        val excluded = excludedForSong[seedTrackId] ?: return false
+        return track.id in excluded || (!track.youtubeVideoId.isNullOrBlank() && track.youtubeVideoId in excluded)
+    }
+
+    private fun recordExcludedForCurrentSong(removed: Track) {
+        val seedId = _uiState.value.currentTrack.id
+        if (seedId.isBlank()) return
+        val set = excludedForSong.getOrPut(seedId) { mutableSetOf() }
+        set.add(removed.id)
+        removed.youtubeVideoId?.takeIf { it.isNotBlank() }?.let { set.add(it) }
+
+        fullContextList = fullContextList.filterNot {
+            it.id == removed.id || (!removed.youtubeVideoId.isNullOrBlank() && it.youtubeVideoId == removed.youtubeVideoId)
+        }
+        radioReservePool.removeAll {
+            it.id == removed.id || (!removed.youtubeVideoId.isNullOrBlank() && it.youtubeVideoId == removed.youtubeVideoId)
+        }
+
+        // Also filter removed track out of currently shown Related content for this song
+        _uiState.update { st ->
+            val rel = st.relatedContent
+            if (rel.seedTrackId != seedId) st
+            else {
+                val filtered = rel.copy(
+                    relatedMusic = rel.relatedMusic.filterNot { isExcludedForSeed(seedId, it) },
+                    musicYouMightLike = rel.musicYouMightLike.filterNot { isExcludedForSeed(seedId, it) },
+                    otherPerformances = rel.otherPerformances.filterNot { isExcludedForSeed(seedId, it) }
+                )
+                relatedContentCache[seedId] = filtered
+                st.copy(relatedContent = filtered)
+            }
+        }
+    }
+
+    private fun recommendReplacementForRemoved(seedTrack: Track) {
+        if (_uiState.value.settings.localOnlyMode || seedTrack.id.isBlank()) return
+        val seedId = seedTrack.id
+
+        fun existingIds(): Set<String> {
+            val st = _uiState.value
+            val ids = mutableSetOf(st.currentTrack.id)
+            st.currentTrack.youtubeVideoId?.let { ids.add(it) }
+            (st.userQueue + st.contextQueue).forEach { t ->
+                ids.add(t.id)
+                t.youtubeVideoId?.let { ids.add(it) }
+            }
+            return ids
+        }
+
+        fun pickFromReserve(): Track? {
+            val occupied = existingIds()
+            val iter = radioReservePool.iterator()
+            while (iter.hasNext()) {
+                val cand = iter.next()
+                iter.remove()
+                val dup = cand.id in occupied || (!cand.youtubeVideoId.isNullOrBlank() && cand.youtubeVideoId in occupied)
+                if (!dup && !isExcludedForSeed(seedId, cand)) {
+                    return cand
+                }
+            }
+            return null
+        }
+
+        val immediate = pickFromReserve()
+        if (immediate != null) {
+            val dlById = downloadManager.downloadedTracks.value.associateBy { it.id }
+            val ready = dlById[immediate.id] ?: immediate.copy(isFavorite = immediate.id in currentFavoriteIds)
+            _uiState.update { st ->
+                if (st.currentTrack.id != seedId) st
+                else {
+                    val updatedContext = st.contextQueue + ready
+                    fullContextList = listOf(st.currentTrack) + updatedContext
+                    st.copy(contextQueue = updatedContext)
+                }
+            }
+            persistPlaybackQueue()
+            scheduleQueuePrefetch()
+        }
+
+        // Refill reserve pool in background (and append a replacement if reserve was empty)
+        if (immediate == null || radioReservePool.size < 6) {
+            val needsImmediateAppend = immediate == null
+            queueRefillJob?.cancel()
+            queueRefillJob = viewModelScope.launch {
+                val st = _uiState.value
+                val pivot = st.contextQueue.lastOrNull { !it.youtubeVideoId.isNullOrBlank() } ?: seedTrack
+                val pivotVideoId = pivot.youtubeVideoId
+                    ?: pivot.spotifyUri?.let { spotifyToYtVideoCache[it] }
+                    ?: findVerifiedYouTubeSearchMatch(pivot.title, pivot.artist)?.youtubeVideoId
+
+                val fetched = buildList {
+                    if (!pivotVideoId.isNullOrBlank()) {
+                        addAll(ytMusicClient.fetchSongRadio(pivotVideoId, limit = 30))
+                    }
+                    if (size < 8 && seedTrack.artist.isNotBlank()) {
+                        addAll(ytMusicClient.searchSongs("${seedTrack.artist} similar songs", limit = 15))
+                    }
+                }
+                if (fetched.isEmpty()) return@launch
+
+                val occupied = existingIds()
+                val dlById = downloadManager.downloadedTracks.value.associateBy { it.id }
+                val seen = mutableSetOf<String>()
+                val fresh = fetched.filter { t ->
+                    val key = t.youtubeVideoId ?: t.id
+                    val dup = t.id in occupied || (!t.youtubeVideoId.isNullOrBlank() && t.youtubeVideoId in occupied)
+                    !dup && !isExcludedForSeed(seedId, t) && seen.add(key)
+                }.map { t -> dlById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds) }
+
+                if (fresh.isEmpty()) return@launch
+                if (_uiState.value.currentTrack.id != seedId) return@launch
+
+                val toAppend = if (needsImmediateAppend) fresh.first() else null
+                val remainingPool = if (needsImmediateAppend) fresh.drop(1) else fresh
+                radioReservePool.addAll(remainingPool)
+
+                if (toAppend != null) {
+                    _uiState.update { cur ->
+                        if (cur.currentTrack.id != seedId) cur
+                        else {
+                            val updatedContext = cur.contextQueue + toAppend
+                            fullContextList = listOf(cur.currentTrack) + updatedContext
+                            cur.copy(contextQueue = updatedContext)
+                        }
+                    }
+                    persistPlaybackQueue()
+                    scheduleQueuePrefetch()
+                }
+            }
+        }
+    }
+
+    /**
+     * Loads the YouTube Music "Related" tab content (Related Music, Music you might like,
+     * Recommended Playlists, Other performances) for the currently playing song.
+     */
+    fun loadRelatedForCurrentTrack(forceRefresh: Boolean = false) {
+        val track = _uiState.value.currentTrack
+        if (!_uiState.value.hasActiveTrack || track.id.isBlank()) return
+        if (_uiState.value.settings.localOnlyMode) {
+            _uiState.update {
+                it.copy(relatedContent = TrackRelatedContent(seedTrackId = track.id, isLoading = false))
+            }
+            return
+        }
+
+        val seedId = track.id
+        if (!forceRefresh) {
+            val cached = relatedContentCache[seedId]
+            if (cached != null && !cached.isEmpty) {
+                val filtered = cached.copy(
+                    relatedMusic = cached.relatedMusic.filterNot { isExcludedForSeed(seedId, it) },
+                    musicYouMightLike = cached.musicYouMightLike.filterNot { isExcludedForSeed(seedId, it) },
+                    otherPerformances = cached.otherPerformances.filterNot { isExcludedForSeed(seedId, it) },
+                    isLoading = false
+                )
+                _uiState.update { it.copy(relatedContent = filtered) }
+                return
+            }
+        }
+
+        relatedFetchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                relatedContent = TrackRelatedContent(
+                    seedTrackId = seedId,
+                    isLoading = true
+                )
+            )
+        }
+
+        relatedFetchJob = viewModelScope.launch {
+            val videoId = track.youtubeVideoId
+                ?: track.spotifyUri?.let { spotifyToYtVideoCache[it] }
+                ?: findVerifiedYouTubeSearchMatch(track.title, track.artist)?.youtubeVideoId
+
+            val excludedIds = excludedForSong[seedId].orEmpty()
+            val raw = ytMusicClient.fetchTrackRelated(
+                videoId = videoId,
+                trackTitle = track.title,
+                artistName = track.artist,
+                seedTrackId = seedId,
+                excludedVideoIds = excludedIds
+            )
+
+            val dlById = downloadManager.downloadedTracks.value.associateBy { it.id }
+            fun hydrate(list: List<Track>): List<Track> = list
+                .filterNot { isExcludedForSeed(seedId, it) }
+                .map { t -> dlById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds) }
+
+            val hydrated = raw.copy(
+                relatedMusic = hydrate(raw.relatedMusic),
+                musicYouMightLike = hydrate(raw.musicYouMightLike),
+                otherPerformances = hydrate(raw.otherPerformances),
+                isLoading = false
+            )
+            relatedContentCache[seedId] = hydrated
+
+            // Enrich reserve pool with related tracks so queue replacements feel super relevant
+            if (_uiState.value.currentTrack.id == seedId) {
+                val poolIds = radioReservePool.map { it.id }.toSet()
+                (hydrated.relatedMusic + hydrated.musicYouMightLike).forEach { t ->
+                    if (t.id !in poolIds && !isExcludedForSeed(seedId, t)) {
+                        radioReservePool.add(t)
+                    }
+                }
+                _uiState.update { it.copy(relatedContent = hydrated) }
+            }
+        }
+    }
+
     /**
      * Uses YouTube Music's real Song Radio (`RDAMVM<videoId>`) recommendation engine so queueing
      * automatically pulls popular tracks by the same artist/band AND related artists in the same genre & era.
@@ -2777,23 +2996,34 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 ?: findVerifiedYouTubeSearchMatch(seedTrack.title, seedTrack.artist)?.youtubeVideoId
 
             val rawRadio = if (!seedVideoId.isNullOrBlank()) {
-                ytMusicClient.fetchSongRadio(seedVideoId, limit = 25)
+                ytMusicClient.fetchSongRadio(seedVideoId, limit = 40)
             } else emptyList()
 
             val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
             val recentIds = (_uiState.value.history.take(8).map { it.id } + seedTrack.id).toSet()
             val enriched = rawRadio
-                .filterNot { it.id in recentIds || (seedVideoId != null && it.youtubeVideoId == seedVideoId) }
+                .filterNot {
+                    it.id in recentIds ||
+                        (seedVideoId != null && it.youtubeVideoId == seedVideoId) ||
+                        isExcludedForSeed(seedTrack.id, it)
+                }
                 .map { t -> downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds) }
 
             if (enriched.isNotEmpty()) {
+                val primaryBatch = enriched.take(20)
+                val reserveBatch = enriched.drop(20)
+                if (replaceContext) {
+                    radioReservePool.clear()
+                }
+                radioReservePool.addAll(reserveBatch)
+
                 _uiState.update { cur ->
                     if (cur.currentTrack.id != seedTrack.id && !replaceContext) return@update cur
                     val newContext = if (replaceContext || cur.contextQueue.isEmpty()) {
-                        enriched
+                        primaryBatch
                     } else {
                         val existingIds = cur.contextQueue.map { it.id }.toSet()
-                        cur.contextQueue + enriched.filterNot { it.id in existingIds }
+                        cur.contextQueue + primaryBatch.filterNot { it.id in existingIds }
                     }
                     fullContextList = listOf(seedTrack) + newContext
                     cur.copy(
@@ -4216,11 +4446,18 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeFromUserQueue(index: Int) {
+        val current = _uiState.value
+        val removed = current.userQueue.getOrNull(index) ?: return
+        recordExcludedForCurrentSong(removed)
         _uiState.update { state ->
             if (index !in state.userQueue.indices) state
             else state.copy(userQueue = state.userQueue.toMutableList().apply { removeAt(index) })
         }
+        persistPlaybackQueue()
         scheduleQueuePrefetch()
+        if (_uiState.value.hasActiveTrack && _uiState.value.contextQueue.size < 12) {
+            recommendReplacementForRemoved(_uiState.value.currentTrack)
+        }
     }
 
     fun moveInUserQueue(fromIndex: Int, toIndex: Int) {
@@ -4233,25 +4470,36 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
         }
+        persistPlaybackQueue()
         scheduleQueuePrefetch()
     }
 
     fun clearUserQueue() {
+        val cleared = _uiState.value.userQueue
+        cleared.forEach { recordExcludedForCurrentSong(it) }
         _uiState.update {
             it.copy(
                 userQueue = emptyList(),
                 snackbarMessage = "Cleared queued songs"
             )
         }
+        persistPlaybackQueue()
         scheduleQueuePrefetch()
     }
 
     fun removeFromContextQueue(index: Int) {
+        val current = _uiState.value
+        val removed = current.contextQueue.getOrNull(index) ?: return
+        recordExcludedForCurrentSong(removed)
         _uiState.update { state ->
             if (index !in state.contextQueue.indices) state
             else state.copy(contextQueue = state.contextQueue.toMutableList().apply { removeAt(index) })
         }
+        persistPlaybackQueue()
         scheduleQueuePrefetch()
+        if (_uiState.value.hasActiveTrack) {
+            recommendReplacementForRemoved(_uiState.value.currentTrack)
+        }
     }
 
     fun moveInContextQueue(fromIndex: Int, toIndex: Int) {

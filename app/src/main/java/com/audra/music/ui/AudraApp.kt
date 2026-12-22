@@ -1007,18 +1007,31 @@ fun AudraApp(
             )
         }
 
-        // Up Next Queue Sheet (Spotify / YouTube Music style)
+        // Full-Screen Queue & Related (Up Next + Related Music, Music You Might Like, Recommended Playlists, Other Performances)
         if (showQueueSheet) {
             QueueBottomSheet(
                 uiState = uiState,
                 onDismiss = { showQueueSheet = false },
+                onTogglePlayPause = viewModel::togglePlayPause,
                 onPlayFromUserQueue = viewModel::playFromUserQueue,
                 onPlayFromContextQueue = viewModel::playFromContextQueue,
                 onRemoveUserQueue = viewModel::removeFromUserQueue,
                 onMoveUserQueue = viewModel::moveInUserQueue,
                 onClearUserQueue = viewModel::clearUserQueue,
                 onRemoveContextQueue = viewModel::removeFromContextQueue,
-                onMoveContextQueue = viewModel::moveInContextQueue
+                onMoveContextQueue = viewModel::moveInContextQueue,
+                onLoadRelated = { viewModel.loadRelatedForCurrentTrack() },
+                onPlayRelatedTrack = { track, list, label ->
+                    viewModel.playTrack(track, list, sourceLabel = label)
+                },
+                onAddRelatedToQueue = viewModel::addToQueueEnd,
+                onRelatedTrackMore = { track -> actionSheetTrack = track },
+                onOpenRecommendedPlaylist = { playlist ->
+                    showQueueSheet = false
+                    viewModel.setNowPlayingExpanded(false)
+                    activeCollection = playlist
+                    viewModel.loadCollectionTracksIfNeeded(playlist)
+                }
             )
         }
 

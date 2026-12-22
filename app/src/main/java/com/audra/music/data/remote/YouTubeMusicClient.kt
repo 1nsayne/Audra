@@ -14,6 +14,7 @@ import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.SearchArtistResult
 import com.audra.music.data.model.Track
+import com.audra.music.data.model.TrackRelatedContent
 import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.remote.YouTubeAuthHelper.applyYouTubeMusicAuth
 import kotlinx.coroutines.Dispatchers
@@ -798,6 +799,259 @@ class YouTubeMusicClient(
             Log.w(TAG, "fetchSongRadio failed for '$cleanId'", e)
             emptyList()
         }
+    }
+
+    /**
+     * Fetches YouTube Music's real "Related" tab (`youtubei/v1/next` -> `MPTRt_...` `browse`)
+     * for a track, returning all 4 sections:
+     *  - Related Music
+     *  - Music you might like
+     *  - Recommended Playlists
+     *  - Other performances (live, acoustic, covers, alternate versions)
+     * Falls back cleanly to targeted searches when YouTube Music omits a shelf for niche/local tracks.
+     */
+    suspend fun fetchTrackRelated(
+        videoId: String?,
+        trackTitle: String,
+        artistName: String,
+        seedTrackId: String,
+        excludedVideoIds: Set<String> = emptySet()
+    ): TrackRelatedContent = withContext(Dispatchers.IO) {
+        val cleanId = videoId?.trim().orEmpty()
+        val blockedIds = excludedVideoIds.toMutableSet().apply {
+            if (cleanId.isNotBlank()) add(cleanId)
+        }
+
+        val relatedSongs = mutableListOf<Track>()
+        val mightLikeSongs = mutableListOf<Track>()
+        val playlists = mutableListOf<MusicCollection>()
+        val otherPerformances = mutableListOf<Track>()
+        val radioPool = mutableListOf<Track>()
+
+        if (cleanId.isNotBlank()) {
+            // 1. Query youtubei/v1/next to get the Related tab browseId (MPTRt_...) + radio tracks
+            var relatedBrowseId: String? = null
+            runCatching {
+                val nextPayload = JSONObject().apply {
+                    put("context", webRemixContext())
+                    put("videoId", cleanId)
+                    put("playlistId", "RDAMVM$cleanId")
+                    put("isAudioOnly", true)
+                    put("enablePersistentPlaylistPanel", true)
+                }
+                val nextReq = Request.Builder()
+                    .url("https://music.youtube.com/youtubei/v1/next?prettyPrint=false")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                    .header("Origin", "https://music.youtube.com")
+                    .header("Referer", "https://music.youtube.com/")
+                    .header("X-YouTube-Client-Name", "67")
+                    .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                    .applyYouTubeMusicAuth(authCookie)
+                    .post(nextPayload.toString().toRequestBody(jsonMediaType))
+                    .build()
+
+                httpClient.newCall(nextReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use
+                    val root = JSONObject(body)
+
+                    // Extract Related tab browseId (MPTRt_...)
+                    val tabs = mutableListOf<JSONObject>()
+                    collectRenderers(root, "tabRenderer", tabs)
+                    for (tab in tabs) {
+                        val bId = tab.optJSONObject("endpoint")
+                            ?.optJSONObject("browseEndpoint")
+                            ?.optString("browseId")
+                            ?.takeIf { it.isNotBlank() }
+                        val tabTitle = tab.optString("title").lowercase()
+                        if (bId != null && (bId.startsWith("MPTRt_") || tabTitle.contains("related"))) {
+                            relatedBrowseId = bId
+                            break
+                        }
+                    }
+
+                    // Also capture radio tracks from this response to enrich fallback pools for free
+                    val panelRenderers = mutableListOf<JSONObject>()
+                    collectRenderers(root, "playlistPanelVideoRenderer", panelRenderers)
+                    val seenRadio = blockedIds.toMutableSet()
+                    for (r in panelRenderers) {
+                        val t = parsePlaylistPanelItem(r) ?: continue
+                        val vid = t.youtubeVideoId ?: continue
+                        if (seenRadio.add(vid)) radioPool.add(t)
+                    }
+                }
+            }
+
+            // 2. Browse the official YouTube Music Related endpoint (MPTRt_...)
+            val browseId = relatedBrowseId
+            if (!browseId.isNullOrBlank()) {
+                runCatching {
+                    val browsePayload = JSONObject().apply {
+                        put("context", webRemixContext())
+                        put("browseId", browseId)
+                    }
+                    val browseReq = Request.Builder()
+                        .url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                        .header("Origin", "https://music.youtube.com")
+                        .header("Referer", "https://music.youtube.com/")
+                        .header("X-YouTube-Client-Name", "67")
+                        .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                        .applyYouTubeMusicAuth(authCookie)
+                        .post(browsePayload.toString().toRequestBody(jsonMediaType))
+                        .build()
+
+                    httpClient.newCall(browseReq).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use
+                        val body = resp.body?.string().orEmpty()
+                        if (body.isBlank()) return@use
+                        val root = JSONObject(body)
+
+                        val carousels = mutableListOf<JSONObject>()
+                        collectRenderers(root, "musicCarouselShelfRenderer", carousels)
+                        val listShelves = mutableListOf<JSONObject>()
+                        collectRenderers(root, "musicShelfRenderer", listShelves)
+
+                        fun absorbShelf(headingRaw: String, shelfObj: JSONObject) {
+                            val heading = headingRaw.lowercase()
+                            val contentsArr = shelfObj.optJSONArray("contents") ?: return
+
+                            if (heading.contains("playlist") || heading.contains("featured on")) {
+                                val cols = parseTwoRowCollectionsFromArray(contentsArr, "yt_rel_pl_", 12)
+                                cols.forEach { c ->
+                                    if (playlists.none { it.ytBrowseId == c.ytBrowseId }) playlists.add(c)
+                                }
+                                return
+                            }
+
+                            val shelfTracks = mutableListOf<Track>()
+                            for (i in 0 until contentsArr.length()) {
+                                val itemWrapper = contentsArr.optJSONObject(i) ?: continue
+                                val listItem = itemWrapper.optJSONObject("musicResponsiveListItemRenderer")
+                                if (listItem != null) {
+                                    val t = parseMusicListItem(listItem)
+                                    if (t != null && t.youtubeVideoId != null && t.youtubeVideoId !in blockedIds) {
+                                        shelfTracks.add(t)
+                                    }
+                                }
+                            }
+                            if (shelfTracks.isEmpty()) {
+                                val twoRow = parseTwoRowSongs(shelfObj, 14)
+                                twoRow.forEach { t ->
+                                    if (t.youtubeVideoId != null && t.youtubeVideoId !in blockedIds) {
+                                        shelfTracks.add(t)
+                                    }
+                                }
+                            }
+
+                            if (shelfTracks.isEmpty()) return
+
+                            when {
+                                heading.contains("other performance") ||
+                                    heading.contains("other version") ||
+                                    heading.contains("live") -> {
+                                    shelfTracks.forEach { t ->
+                                        if (otherPerformances.none { it.youtubeVideoId == t.youtubeVideoId }) {
+                                            otherPerformances.add(t)
+                                        }
+                                    }
+                                }
+                                heading.contains("you might also like") ||
+                                    heading.contains("might like") -> {
+                                    shelfTracks.forEach { t ->
+                                        if (mightLikeSongs.none { it.youtubeVideoId == t.youtubeVideoId }) {
+                                            mightLikeSongs.add(t)
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    shelfTracks.forEach { t ->
+                                        if (relatedSongs.none { it.youtubeVideoId == t.youtubeVideoId }) {
+                                            relatedSongs.add(t)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        for (c in carousels) {
+                            val heading = extractRunsText(
+                                c.optJSONObject("header")
+                                    ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
+                                    ?.optJSONObject("title")
+                            )
+                            absorbShelf(heading, c)
+                        }
+                        for (s in listShelves) {
+                            val heading = extractRunsText(s.optJSONObject("title"))
+                            absorbShelf(heading, s)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Smart fallbacks so all 4 sections stay richly populated even for indie / OPM / local tracks
+        val usedVideoIds = blockedIds.toMutableSet()
+        relatedSongs.mapNotNullTo(usedVideoIds) { it.youtubeVideoId }
+        mightLikeSongs.mapNotNullTo(usedVideoIds) { it.youtubeVideoId }
+
+        if (relatedSongs.size < 6) {
+            val fromRadio = radioPool.filter { it.youtubeVideoId != null && usedVideoIds.add(it.youtubeVideoId) }
+            relatedSongs.addAll(fromRadio.take(10 - relatedSongs.size))
+        }
+        if (relatedSongs.size < 4 && artistName.isNotBlank()) {
+            val searched = searchSongs("$artistName $trackTitle", limit = 10)
+                .filter { it.youtubeVideoId != null && usedVideoIds.add(it.youtubeVideoId) }
+            relatedSongs.addAll(searched.take(8))
+        }
+
+        if (mightLikeSongs.size < 6) {
+            val moreRadio = radioPool.filter { it.youtubeVideoId != null && usedVideoIds.add(it.youtubeVideoId) }
+            mightLikeSongs.addAll(moreRadio.take(10 - mightLikeSongs.size))
+        }
+        if (mightLikeSongs.size < 6 && artistName.isNotBlank()) {
+            val artistSimilar = searchSongs("$artistName songs", limit = 12)
+                .filter { it.youtubeVideoId != null && usedVideoIds.add(it.youtubeVideoId) }
+            mightLikeSongs.addAll(artistSimilar.take(10 - mightLikeSongs.size))
+        }
+
+        if (playlists.size < 4) {
+            val plQuery = artistName.ifBlank { trackTitle }
+            if (plQuery.isNotBlank()) {
+                val foundPl = searchCommunityPlaylists(plQuery, limit = 10)
+                foundPl.forEach { col ->
+                    if (playlists.none { it.ytBrowseId == col.ytBrowseId }) playlists.add(col)
+                }
+            }
+        }
+
+        if (otherPerformances.size < 3 && trackTitle.isNotBlank()) {
+            val perfQuery = buildString {
+                append(trackTitle.substringBefore("(").substringBefore("[").trim())
+                if (artistName.isNotBlank()) {
+                    append(" ")
+                    append(artistName.substringBefore(",").substringBefore("&").trim())
+                }
+                append(" live acoustic cover")
+            }
+            val perfSeen = blockedIds.toMutableSet().apply {
+                otherPerformances.mapNotNullTo(this) { it.youtubeVideoId }
+            }
+            val foundPerf = searchVideos(perfQuery, limit = 10)
+                .filter { it.youtubeVideoId != null && perfSeen.add(it.youtubeVideoId) }
+            otherPerformances.addAll(foundPerf.take(8))
+        }
+
+        TrackRelatedContent(
+            seedTrackId = seedTrackId,
+            relatedMusic = relatedSongs.take(12),
+            musicYouMightLike = mightLikeSongs.take(12),
+            recommendedPlaylists = playlists.take(10),
+            otherPerformances = otherPerformances.take(10),
+            isLoading = false
+        )
     }
 
     private fun parsePlaylistPanelItem(r: JSONObject): Track? {
