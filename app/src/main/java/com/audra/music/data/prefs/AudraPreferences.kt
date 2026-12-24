@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -35,7 +36,26 @@ data class PersistedAudraState(
     val cellularStreamingQuality: String = "MEDIUM",
     val downloadNetworkPolicy: String = "WIFI_AND_DATA",
     val appAccentStyle: String = "DYNAMIC",
+    val customAccentArgb: Long = 0xFFFF3B6BL,
     val artworkCornerStyle: String = "ROUNDED",
+    val uiDensity: String = "COMFORTABLE",
+    val playerLayoutMode: String = "CLASSIC",
+    val tonearmStyle: String = "REALISTIC",
+    val tonearmColor: String = "SILVER",
+    val playbackTimeStyle: String = "ELAPSED_TOTAL",
+    val playButtonStyle: String = "CIRCLE",
+    val particleEffect: String = "NONE",
+    val smoothAlbumTransitions: Boolean = true,
+    val animatedPlayButton: Boolean = true,
+    val rotatingCircularArt: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
+    val swipeGesturesEnabled: Boolean = true,
+    val pageTransitionsEnabled: Boolean = true,
+    val lyricsTextSize: String = "MEDIUM",
+    val lyricsAlignment: String = "LEFT",
+    val lyricsHighlightStyle: String = "BRIGHT",
+    val lyricsAutoScroll: Boolean = true,
+    val lyricsShowTimestamps: Boolean = true,
     val nowPlayingAmbientGlow: Boolean = true,
     val vinylTonearmMotion: Boolean = true,
     val homeSectionOrderCsv: String = "",
@@ -100,7 +120,26 @@ class AudraPreferences(private val context: Context) {
         val CELLULAR_STREAM_QUALITY = stringPreferencesKey("cellular_stream_quality")
         val DOWNLOAD_NETWORK_POLICY = stringPreferencesKey("download_network_policy")
         val APP_ACCENT_STYLE = stringPreferencesKey("app_accent_style")
+        val CUSTOM_ACCENT_ARGB = longPreferencesKey("custom_accent_argb")
         val ARTWORK_CORNER_STYLE = stringPreferencesKey("artwork_corner_style")
+        val UI_DENSITY = stringPreferencesKey("ui_density")
+        val PLAYER_LAYOUT_MODE = stringPreferencesKey("player_layout_mode")
+        val TONEARM_STYLE = stringPreferencesKey("tonearm_style")
+        val TONEARM_COLOR = stringPreferencesKey("tonearm_color")
+        val PLAYBACK_TIME_STYLE = stringPreferencesKey("playback_time_style")
+        val PLAY_BUTTON_STYLE = stringPreferencesKey("play_button_style")
+        val PARTICLE_EFFECT = stringPreferencesKey("particle_effect")
+        val SMOOTH_ALBUM_TRANSITIONS = booleanPreferencesKey("smooth_album_transitions")
+        val ANIMATED_PLAY_BUTTON = booleanPreferencesKey("animated_play_button")
+        val ROTATING_CIRCULAR_ART = booleanPreferencesKey("rotating_circular_art")
+        val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
+        val SWIPE_GESTURES = booleanPreferencesKey("swipe_gestures")
+        val PAGE_TRANSITIONS = booleanPreferencesKey("page_transitions")
+        val LYRICS_TEXT_SIZE = stringPreferencesKey("lyrics_text_size")
+        val LYRICS_ALIGNMENT = stringPreferencesKey("lyrics_alignment")
+        val LYRICS_HIGHLIGHT_STYLE = stringPreferencesKey("lyrics_highlight_style")
+        val LYRICS_AUTO_SCROLL = booleanPreferencesKey("lyrics_auto_scroll")
+        val LYRICS_SHOW_TIMESTAMPS = booleanPreferencesKey("lyrics_show_timestamps")
         val NOW_PLAYING_AMBIENT_GLOW = booleanPreferencesKey("now_playing_ambient_glow")
         val VINYL_TONEARM_MOTION = booleanPreferencesKey("vinyl_tonearm_motion")
         val HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
@@ -172,7 +211,26 @@ class AudraPreferences(private val context: Context) {
             cellularStreamingQuality = prefs[Keys.CELLULAR_STREAM_QUALITY] ?: "MEDIUM",
             downloadNetworkPolicy = prefs[Keys.DOWNLOAD_NETWORK_POLICY] ?: "WIFI_AND_DATA",
             appAccentStyle = prefs[Keys.APP_ACCENT_STYLE] ?: if (prefs[Keys.DYNAMIC_THEME] == false) "ROSE" else "DYNAMIC",
+            customAccentArgb = prefs[Keys.CUSTOM_ACCENT_ARGB] ?: 0xFFFF3B6BL,
             artworkCornerStyle = prefs[Keys.ARTWORK_CORNER_STYLE] ?: "ROUNDED",
+            uiDensity = prefs[Keys.UI_DENSITY] ?: "COMFORTABLE",
+            playerLayoutMode = prefs[Keys.PLAYER_LAYOUT_MODE] ?: "CLASSIC",
+            tonearmStyle = prefs[Keys.TONEARM_STYLE] ?: "REALISTIC",
+            tonearmColor = prefs[Keys.TONEARM_COLOR] ?: "SILVER",
+            playbackTimeStyle = prefs[Keys.PLAYBACK_TIME_STYLE] ?: "ELAPSED_TOTAL",
+            playButtonStyle = prefs[Keys.PLAY_BUTTON_STYLE] ?: "CIRCLE",
+            particleEffect = prefs[Keys.PARTICLE_EFFECT] ?: "NONE",
+            smoothAlbumTransitions = prefs[Keys.SMOOTH_ALBUM_TRANSITIONS] ?: true,
+            animatedPlayButton = prefs[Keys.ANIMATED_PLAY_BUTTON] ?: true,
+            rotatingCircularArt = prefs[Keys.ROTATING_CIRCULAR_ART] ?: true,
+            hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
+            swipeGesturesEnabled = prefs[Keys.SWIPE_GESTURES] ?: true,
+            pageTransitionsEnabled = prefs[Keys.PAGE_TRANSITIONS] ?: true,
+            lyricsTextSize = prefs[Keys.LYRICS_TEXT_SIZE] ?: "MEDIUM",
+            lyricsAlignment = prefs[Keys.LYRICS_ALIGNMENT] ?: "LEFT",
+            lyricsHighlightStyle = prefs[Keys.LYRICS_HIGHLIGHT_STYLE] ?: "BRIGHT",
+            lyricsAutoScroll = prefs[Keys.LYRICS_AUTO_SCROLL] ?: true,
+            lyricsShowTimestamps = prefs[Keys.LYRICS_SHOW_TIMESTAMPS] ?: true,
             nowPlayingAmbientGlow = prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] ?: true,
             vinylTonearmMotion = prefs[Keys.VINYL_TONEARM_MOTION] ?: true,
             homeSectionOrderCsv = prefs[Keys.HOME_SECTION_ORDER] ?: "",
@@ -258,7 +316,26 @@ class AudraPreferences(private val context: Context) {
         cellularStreamingQuality: String,
         downloadNetworkPolicy: String = "WIFI_AND_DATA",
         appAccentStyle: String,
+        customAccentArgb: Long = 0xFFFF3B6BL,
         artworkCornerStyle: String,
+        uiDensity: String = "COMFORTABLE",
+        playerLayoutMode: String = "CLASSIC",
+        tonearmStyle: String = "REALISTIC",
+        tonearmColor: String = "SILVER",
+        playbackTimeStyle: String = "ELAPSED_TOTAL",
+        playButtonStyle: String = "CIRCLE",
+        particleEffect: String = "NONE",
+        smoothAlbumTransitions: Boolean = true,
+        animatedPlayButton: Boolean = true,
+        rotatingCircularArt: Boolean = true,
+        hapticFeedbackEnabled: Boolean = true,
+        swipeGesturesEnabled: Boolean = true,
+        pageTransitionsEnabled: Boolean = true,
+        lyricsTextSize: String = "MEDIUM",
+        lyricsAlignment: String = "LEFT",
+        lyricsHighlightStyle: String = "BRIGHT",
+        lyricsAutoScroll: Boolean = true,
+        lyricsShowTimestamps: Boolean = true,
         nowPlayingAmbientGlow: Boolean,
         vinylTonearmMotion: Boolean
     ) {
@@ -282,7 +359,26 @@ class AudraPreferences(private val context: Context) {
             it[Keys.CELLULAR_STREAM_QUALITY] = cellularStreamingQuality
             it[Keys.DOWNLOAD_NETWORK_POLICY] = downloadNetworkPolicy
             it[Keys.APP_ACCENT_STYLE] = appAccentStyle
+            it[Keys.CUSTOM_ACCENT_ARGB] = customAccentArgb
             it[Keys.ARTWORK_CORNER_STYLE] = artworkCornerStyle
+            it[Keys.UI_DENSITY] = uiDensity
+            it[Keys.PLAYER_LAYOUT_MODE] = playerLayoutMode
+            it[Keys.TONEARM_STYLE] = tonearmStyle
+            it[Keys.TONEARM_COLOR] = tonearmColor
+            it[Keys.PLAYBACK_TIME_STYLE] = playbackTimeStyle
+            it[Keys.PLAY_BUTTON_STYLE] = playButtonStyle
+            it[Keys.PARTICLE_EFFECT] = particleEffect
+            it[Keys.SMOOTH_ALBUM_TRANSITIONS] = smoothAlbumTransitions
+            it[Keys.ANIMATED_PLAY_BUTTON] = animatedPlayButton
+            it[Keys.ROTATING_CIRCULAR_ART] = rotatingCircularArt
+            it[Keys.HAPTIC_FEEDBACK] = hapticFeedbackEnabled
+            it[Keys.SWIPE_GESTURES] = swipeGesturesEnabled
+            it[Keys.PAGE_TRANSITIONS] = pageTransitionsEnabled
+            it[Keys.LYRICS_TEXT_SIZE] = lyricsTextSize
+            it[Keys.LYRICS_ALIGNMENT] = lyricsAlignment
+            it[Keys.LYRICS_HIGHLIGHT_STYLE] = lyricsHighlightStyle
+            it[Keys.LYRICS_AUTO_SCROLL] = lyricsAutoScroll
+            it[Keys.LYRICS_SHOW_TIMESTAMPS] = lyricsShowTimestamps
             it[Keys.NOW_PLAYING_AMBIENT_GLOW] = nowPlayingAmbientGlow
             it[Keys.VINYL_TONEARM_MOTION] = vinylTonearmMotion
         }

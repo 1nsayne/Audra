@@ -42,7 +42,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.MiniPlayerStyle
@@ -61,6 +63,8 @@ fun FloatingMiniPlayer(
     bitPerfectActive: Boolean,
     showQualityBadge: Boolean = true,
     style: MiniPlayerStyle = MiniPlayerStyle.COLORED_GLASS,
+    swipeGesturesEnabled: Boolean = true,
+    hapticFeedbackEnabled: Boolean = true,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -68,6 +72,10 @@ fun FloatingMiniPlayer(
     modifier: Modifier = Modifier
 ) {
     val layout = LocalAudraLayout.current
+    val haptic = LocalHapticFeedback.current
+    fun triggerHaptic() {
+        if (hapticFeedbackEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
     val compact = layout.isCompactWidth
     val artSize = if (compact) 42.dp else 46.dp
     val navBtnSize = if (compact) 32.dp else 36.dp
@@ -136,7 +144,8 @@ fun FloatingMiniPlayer(
                 ),
                 shape = RoundedCornerShape(shapeCorner)
             )
-            .pointerInput(track.id) {
+            .pointerInput(track.id, swipeGesturesEnabled) {
+                if (!swipeGesturesEnabled) return@pointerInput
                 detectDragGestures(
                     onDragStart = {
                         dragX = 0f
@@ -148,9 +157,18 @@ fun FloatingMiniPlayer(
                     },
                     onDragEnd = {
                         when {
-                            dragY < -48f && abs(dragY) > abs(dragX) -> onExpand()
-                            dragX < -72f && abs(dragX) > abs(dragY) -> onNext()
-                            dragX > 72f && abs(dragX) > abs(dragY) -> onPrevious()
+                            dragY < -44f && abs(dragY) > abs(dragX) -> {
+                                triggerHaptic()
+                                onExpand()
+                            }
+                            dragX < -68f && abs(dragX) > abs(dragY) -> {
+                                triggerHaptic()
+                                onNext()
+                            }
+                            dragX > 68f && abs(dragX) > abs(dragY) -> {
+                                triggerHaptic()
+                                onPrevious()
+                            }
                         }
                         dragX = 0f
                         dragY = 0f
@@ -206,7 +224,10 @@ fun FloatingMiniPlayer(
                 Spacer(modifier = Modifier.width(4.dp))
 
                 IconButton(
-                    onClick = onPrevious,
+                    onClick = {
+                        triggerHaptic()
+                        onPrevious()
+                    },
                     modifier = Modifier.size(navBtnSize)
                 ) {
                     Icon(
@@ -223,7 +244,10 @@ fun FloatingMiniPlayer(
                         .size(playBtnSize)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f))
-                        .clickable(onClick = onTogglePlayPause)
+                        .clickable {
+                            triggerHaptic()
+                            onTogglePlayPause()
+                        }
                 ) {
                     if (isResolvingStream) {
                         CircularProgressIndicator(
@@ -242,7 +266,10 @@ fun FloatingMiniPlayer(
                 }
 
                 IconButton(
-                    onClick = onNext,
+                    onClick = {
+                        triggerHaptic()
+                        onNext()
+                    },
                     modifier = Modifier.size(navBtnSize)
                 ) {
                     Icon(

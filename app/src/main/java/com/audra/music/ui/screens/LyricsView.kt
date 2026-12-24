@@ -43,10 +43,14 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audra.music.data.model.LyricLine
+import com.audra.music.data.model.LyricsAlignment
+import com.audra.music.data.model.LyricsHighlightStyle
+import com.audra.music.data.model.LyricsTextSize
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.formatDuration
@@ -59,6 +63,11 @@ fun SyncedLyricsPane(
     track: Track,
     activeIndex: Int,
     isLoading: Boolean,
+    textSize: LyricsTextSize = LyricsTextSize.MEDIUM,
+    alignment: LyricsAlignment = LyricsAlignment.LEFT,
+    highlightStyle: LyricsHighlightStyle = LyricsHighlightStyle.BRIGHT,
+    autoScroll: Boolean = true,
+    showTimestamps: Boolean = true,
     onSeekToSeconds: (Int) -> Unit,
     onRetryLyrics: () -> Unit,
     onBackToPlayer: () -> Unit = {},
@@ -66,12 +75,13 @@ fun SyncedLyricsPane(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
-    val isLight = LocalAudraPalette.current.isLight
+    val palette = LocalAudraPalette.current
+    val isLight = palette.isLight
     val lyricFg = if (isLight) Color(0xFF111114) else Color.White
-    val lyricSpinnerColor = if (isLight) Color(0xFF111114) else track.artwork.accentColor
+    val lyricSpinnerColor = if (isLight) Color(0xFF111114) else palette.primaryGlow
 
-    LaunchedEffect(activeIndex, track.id) {
-        if (activeIndex >= 0 && track.lyrics.isNotEmpty()) {
+    LaunchedEffect(activeIndex, track.id, autoScroll) {
+        if (autoScroll && activeIndex >= 0 && track.lyrics.isNotEmpty()) {
             listState.animateScrollToItem(
                 index = (activeIndex - 1).coerceAtLeast(0),
                 scrollOffset = 0
@@ -209,7 +219,11 @@ fun SyncedLyricsPane(
                         line = line,
                         isActive = index == activeIndex,
                         isPast = index < activeIndex,
-                        accentColor = track.artwork.accentColor,
+                        accentColor = palette.primaryGlow,
+                        textSize = textSize,
+                        alignment = alignment,
+                        highlightStyle = highlightStyle,
+                        showTimestamps = showTimestamps,
                         onClick = { onSeekToSeconds(line.timeSec) }
                     )
                 }
@@ -224,14 +238,22 @@ private fun LyricLineItem(
     isActive: Boolean,
     isPast: Boolean,
     accentColor: Color,
+    textSize: LyricsTextSize,
+    alignment: LyricsAlignment,
+    highlightStyle: LyricsHighlightStyle,
+    showTimestamps: Boolean,
     onClick: () -> Unit
 ) {
     val isLight = LocalAudraPalette.current.isLight
     val baseFg = if (isLight) Color(0xFF111114) else Color.White
-    val activeAccent = if (isLight) Color(0xFF111114) else accentColor
+    val activeAccent = if (isLight) accentColor else accentColor
+    val activeTextTarget = when (highlightStyle) {
+        LyricsHighlightStyle.ACCENT_GLOW -> activeAccent
+        else -> baseFg
+    }
     val textColor by animateColorAsState(
         targetValue = when {
-            isActive -> baseFg
+            isActive -> activeTextTarget
             isPast -> baseFg.copy(alpha = if (isLight) 0.30f else 0.45f)
             else -> baseFg.copy(alpha = if (isLight) 0.46f else 0.64f)
         },
@@ -244,13 +266,23 @@ private fun LyricLineItem(
         animationSpec = tween(260),
         label = "lyricScale"
     )
+    val textAlign = if (alignment == LyricsAlignment.CENTER) TextAlign.Center else TextAlign.Start
+    val horizAlign = if (alignment == LyricsAlignment.CENTER) Alignment.CenterHorizontally else Alignment.Start
+    val pillBg = if (isActive && highlightStyle == LyricsHighlightStyle.PILL) {
+        if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.12f)
+    } else Color.Transparent
 
     Column(
+        horizontalAlignment = horizAlign,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
+            .background(pillBg)
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp, horizontal = 4.dp)
+            .padding(
+                vertical = if (isActive && highlightStyle == LyricsHighlightStyle.PILL) 10.dp else 4.dp,
+                horizontal = if (isActive && highlightStyle == LyricsHighlightStyle.PILL) 12.dp else 4.dp
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -283,13 +315,15 @@ private fun LyricLineItem(
             Text(
                 text = line.text,
                 style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = if (isActive) 25.sp else 21.sp,
-                    lineHeight = if (isActive) 33.sp else 28.sp,
+                    fontSize = if (isActive) textSize.activeSp.sp else textSize.inactiveSp.sp,
+                    lineHeight = if (isActive) (textSize.activeSp + 8f).sp else (textSize.inactiveSp + 7f).sp,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
                 ),
-                color = textColor
+                textAlign = textAlign,
+                color = textColor,
+                modifier = Modifier.fillMaxWidth()
             )
-            if (isActive) {
+            if (isActive && showTimestamps) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = formatDuration(line.timeSec),

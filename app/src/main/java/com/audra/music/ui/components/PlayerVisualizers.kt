@@ -47,11 +47,15 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.audra.music.data.model.ArtworkSpec
+import com.audra.music.data.model.PlayerParticleEffect
+import com.audra.music.data.model.TonearmColorStyle
+import com.audra.music.data.model.TonearmStyle
 import com.audra.music.data.model.VinylDeckFinish
 import com.audra.music.player.AudraEngineBridge
 import com.audra.music.player.AudraSpectrumAudioProcessor
 import com.audra.music.ui.theme.LocalAudraPalette
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
@@ -104,6 +108,9 @@ fun VinylTurntablePlayer(
     progress: Float,
     tonearmMotionEnabled: Boolean = true,
     deckFinish: VinylDeckFinish = VinylDeckFinish.SILVER_STUDIO,
+    tonearmStyle: TonearmStyle = TonearmStyle.REALISTIC,
+    tonearmColor: TonearmColorStyle = TonearmColorStyle.SILVER,
+    accentColor: Color = Color(0xFFFF3B6B),
     modifier: Modifier = Modifier
 ) {
     val spinDeg = rememberInertiaSpinAngle(isPlaying = isPlaying, targetDegPerSec = 44f)
@@ -124,6 +131,9 @@ fun VinylTurntablePlayer(
 
     val metalLight = deckFinish.metalAccent
     val metalDark = if (deckFinish == VinylDeckFinish.GOLD_EDITION) Color(0xFF8A6A28) else Color(0xFF7B808E)
+    val armLight = tonearmColor.lightMetal ?: lerp(accentColor, Color.White, 0.35f)
+    val armDark = tonearmColor.darkMetal ?: lerp(accentColor, Color(0xFF101218), 0.45f)
+    val armHousing = tonearmColor.housingColor
 
     BoxWithConstraints(
         modifier = modifier
@@ -393,117 +403,283 @@ fun VinylTurntablePlayer(
             )
             drawCircle(color = Color(0xFF101116), radius = w * 0.007f, center = Offset(cx, cy))
 
-            // Top-right anodized tonearm base plate
-            val plateLeft = w * 0.805f
-            drawRoundRect(
-                color = Color(0xFF0E1014),
-                topLeft = Offset(plateLeft, 0f),
-                size = Size(w * 0.195f, h * 0.255f),
-                cornerRadius = CornerRadius(8f, 8f)
-            )
+            if (tonearmStyle != TonearmStyle.NONE) {
+                val pivot = Offset(w * 0.885f, h * 0.145f)
 
-            val pivot = Offset(w * 0.885f, h * 0.145f)
-
-            // Tonearm rest cradle post
-            val restX = w * 0.916f
-            val restY = h * 0.485f
-            drawCircle(color = Color(0xFF181A20), radius = w * 0.018f, center = Offset(restX, restY))
-            drawCircle(color = metalDark, radius = w * 0.011f, center = Offset(restX, restY))
-
-            rotate(degrees = armAngle, pivot = pivot) {
-                val armLen = h * 0.505f
-                val armEnd = Offset(pivot.x, pivot.y + armLen)
-
-                // Soft shadow underneath tonearm
-                drawLine(
-                    color = Color.Black.copy(alpha = 0.42f),
-                    start = Offset(pivot.x - w * 0.012f, pivot.y + h * 0.015f),
-                    end = Offset(armEnd.x - w * 0.014f, armEnd.y + h * 0.018f),
-                    strokeWidth = w * 0.024f,
-                    cap = StrokeCap.Round
-                )
-
-                // Rear balance shaft + cylindrical counterweight
-                drawLine(
-                    color = metalLight.copy(alpha = 0.85f),
-                    start = Offset(pivot.x, pivot.y - h * 0.105f),
-                    end = pivot,
-                    strokeWidth = w * 0.018f,
-                    cap = StrokeCap.Round
-                )
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(metalDark, metalLight, metalDark),
-                        startX = pivot.x - w * 0.032f,
-                        endX = pivot.x + w * 0.032f
-                    ),
-                    topLeft = Offset(pivot.x - w * 0.032f, pivot.y - h * 0.125f),
-                    size = Size(w * 0.064f, h * 0.064f),
-                    cornerRadius = CornerRadius(6f, 6f)
-                )
-
-                // Main metallic tonearm wand
-                drawLine(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(metalDark, metalLight, metalDark),
-                        startX = pivot.x - w * 0.012f,
-                        endX = pivot.x + w * 0.012f
-                    ),
-                    start = pivot,
-                    end = armEnd,
-                    strokeWidth = w * 0.020f,
-                    cap = StrokeCap.Round
-                )
-
-                // Gimbal bearing collar
-                drawCircle(color = Color(0xFF2B2F3A), radius = w * 0.044f, center = pivot)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(metalLight, metalDark),
-                        center = Offset(pivot.x - w * 0.01f, pivot.y - w * 0.01f),
-                        radius = w * 0.040f
-                    ),
-                    radius = w * 0.030f,
-                    center = pivot
-                )
-                drawCircle(color = Color(0xFF1F222A), radius = w * 0.011f, center = pivot)
-
-                // Angled headshell + finger lift + stylus tip
-                rotate(degrees = 20f, pivot = armEnd) {
-                    val hsW = w * 0.064f
-                    val hsH = h * 0.105f
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = 0.45f),
-                        topLeft = Offset(armEnd.x - hsW / 2 - 2f, armEnd.y - hsH * 0.15f + 3f),
-                        size = Size(hsW, hsH),
-                        cornerRadius = CornerRadius(7f, 7f)
+                if (tonearmStyle == TonearmStyle.REALISTIC) {
+                    // Machined recessed circular gimbal well + Braun/Technics matte housing block
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.42f),
+                        radius = w * 0.095f,
+                        center = pivot
                     )
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(metalLight, metalDark),
-                            start = Offset(armEnd.x - hsW / 2, armEnd.y),
-                            end = Offset(armEnd.x + hsW / 2, armEnd.y + hsH)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFF282B33), Color(0xFF12141A)),
+                            center = Offset(pivot.x - w * 0.02f, pivot.y - w * 0.02f),
+                            radius = w * 0.092f
                         ),
-                        topLeft = Offset(armEnd.x - hsW / 2, armEnd.y - hsH * 0.15f),
-                        size = Size(hsW, hsH),
-                        cornerRadius = CornerRadius(7f, 7f)
+                        radius = w * 0.082f,
+                        center = pivot
                     )
-                    val liftPath = Path().apply {
-                        moveTo(armEnd.x + hsW * 0.45f, armEnd.y + hsH * 0.32f)
-                        lineTo(armEnd.x + hsW * 0.88f, armEnd.y + hsH * 0.18f)
-                    }
-                    drawPath(
-                        path = liftPath,
-                        color = metalLight,
-                        style = Stroke(width = w * 0.008f, cap = StrokeCap.Round)
+                    drawCircle(
+                        color = armLight.copy(alpha = 0.28f),
+                        radius = w * 0.082f,
+                        center = pivot,
+                        style = Stroke(width = 1.2f)
                     )
+                    // Anti-skate dial beside gimbal
+                    val dialCenter = Offset(w * 0.942f, h * 0.258f)
+                    drawCircle(color = armHousing, radius = w * 0.024f, center = dialCenter)
+                    drawCircle(color = armLight.copy(alpha = 0.55f), radius = w * 0.015f, center = dialCenter, style = Stroke(width = 1.2f))
+                } else if (tonearmStyle == TonearmStyle.CLASSIC) {
+                    // Classic top-right anodized base plate
+                    val plateLeft = w * 0.805f
+                    drawRoundRect(
+                        color = armHousing,
+                        topLeft = Offset(plateLeft, 0f),
+                        size = Size(w * 0.195f, h * 0.255f),
+                        cornerRadius = CornerRadius(8f, 8f)
+                    )
+                } else {
+                    // Minimal circular pivot stud
+                    drawCircle(color = armHousing, radius = w * 0.044f, center = pivot)
+                    drawCircle(color = armLight.copy(alpha = 0.32f), radius = w * 0.044f, center = pivot, style = Stroke(width = 1.2f))
+                }
+
+                // Tonearm rest cradle post
+                if (tonearmStyle != TonearmStyle.MINIMAL) {
+                    val restX = w * 0.916f
+                    val restY = h * 0.485f
+                    drawCircle(color = armHousing, radius = w * 0.018f, center = Offset(restX, restY))
+                    drawCircle(color = armDark, radius = w * 0.011f, center = Offset(restX, restY))
+                }
+
+                rotate(degrees = armAngle, pivot = pivot) {
+                    val armLen = h * 0.505f
+                    val armEnd = Offset(pivot.x, pivot.y + armLen)
+
+                    // Soft shadow cast onto vinyl grooves
                     drawLine(
-                        color = Color(0xFFE5E7EB),
-                        start = Offset(armEnd.x, armEnd.y + hsH * 0.82f),
-                        end = Offset(armEnd.x, armEnd.y + hsH * 1.12f),
-                        strokeWidth = w * 0.011f,
+                        color = Color.Black.copy(alpha = if (tonearmStyle == TonearmStyle.MINIMAL) 0.28f else 0.44f),
+                        start = Offset(pivot.x - w * 0.012f, pivot.y + h * 0.015f),
+                        end = Offset(armEnd.x - w * 0.016f, armEnd.y + h * 0.020f),
+                        strokeWidth = if (tonearmStyle == TonearmStyle.MINIMAL) w * 0.014f else w * 0.026f,
                         cap = StrokeCap.Round
                     )
+
+                    when (tonearmStyle) {
+                        TonearmStyle.REALISTIC -> {
+                            // Rear counterweight balance cylinder with tracking-force dial rings
+                            drawLine(
+                                color = armDark,
+                                start = Offset(pivot.x, pivot.y - h * 0.105f),
+                                end = pivot,
+                                strokeWidth = w * 0.022f,
+                                cap = StrokeCap.Round
+                            )
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFF101116), armHousing, Color(0xFF2D303A), armHousing),
+                                    startX = pivot.x - w * 0.044f,
+                                    endX = pivot.x + w * 0.044f
+                                ),
+                                topLeft = Offset(pivot.x - w * 0.044f, pivot.y - h * 0.115f),
+                                size = Size(w * 0.088f, h * 0.068f),
+                                cornerRadius = CornerRadius(5f, 5f)
+                            )
+                            drawLine(
+                                color = armLight.copy(alpha = 0.65f),
+                                start = Offset(pivot.x - w * 0.040f, pivot.y - h * 0.062f),
+                                end = Offset(pivot.x + w * 0.040f, pivot.y - h * 0.062f),
+                                strokeWidth = 1.6f
+                            )
+
+                            // Square machined matte gimbal block housing (Braun/Technics studio look!)
+                            drawRoundRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(Color(0xFF2E313B), armHousing, Color(0xFF0A0B0E)),
+                                    start = Offset(pivot.x - w * 0.056f, pivot.y - h * 0.048f),
+                                    end = Offset(pivot.x + w * 0.056f, pivot.y + h * 0.048f)
+                                ),
+                                topLeft = Offset(pivot.x - w * 0.056f, pivot.y - h * 0.048f),
+                                size = Size(w * 0.112f, h * 0.096f),
+                                cornerRadius = CornerRadius(7f, 7f)
+                            )
+                            // Brushed tubular arm wand with center specular ridge
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(armDark, armLight, Color.White.copy(alpha = 0.85f), armDark),
+                                    startX = pivot.x - w * 0.015f,
+                                    endX = pivot.x + w * 0.015f
+                                ),
+                                start = Offset(pivot.x, pivot.y + h * 0.042f),
+                                end = armEnd,
+                                strokeWidth = w * 0.025f,
+                                cap = StrokeCap.Butt
+                            )
+                            // Gimbal top hex screw & horizontal bridge pin
+                            drawCircle(color = armLight, radius = w * 0.018f, center = pivot)
+                            drawCircle(color = armHousing, radius = w * 0.008f, center = pivot)
+
+                            // Angled matte headshell cartridge + curved finger lift + stylus tip
+                            rotate(degrees = 19f, pivot = armEnd) {
+                                val hsW = w * 0.066f
+                                val hsH = h * 0.118f
+                                drawRoundRect(
+                                    color = Color.Black.copy(alpha = 0.48f),
+                                    topLeft = Offset(armEnd.x - hsW / 2 - 2f, armEnd.y - hsH * 0.12f + 4f),
+                                    size = Size(hsW, hsH),
+                                    cornerRadius = CornerRadius(6f, 6f)
+                                )
+                                drawRoundRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF2A2D36), armHousing, Color(0xFF0D0E12)),
+                                        startX = armEnd.x - hsW / 2,
+                                        endX = armEnd.x + hsW / 2
+                                    ),
+                                    topLeft = Offset(armEnd.x - hsW / 2, armEnd.y - hsH * 0.12f),
+                                    size = Size(hsW, hsH),
+                                    cornerRadius = CornerRadius(6f, 6f)
+                                )
+                                // Metallic bayonet collar where wand locks into headshell
+                                drawRoundRect(
+                                    color = armLight,
+                                    topLeft = Offset(armEnd.x - hsW * 0.36f, armEnd.y - hsH * 0.18f),
+                                    size = Size(hsW * 0.72f, hsH * 0.16f),
+                                    cornerRadius = CornerRadius(3f, 3f)
+                                )
+                                // Finger lift lever
+                                val liftPath = Path().apply {
+                                    moveTo(armEnd.x + hsW * 0.45f, armEnd.y + hsH * 0.34f)
+                                    lineTo(armEnd.x + hsW * 0.94f, armEnd.y + hsH * 0.18f)
+                                }
+                                drawPath(
+                                    path = liftPath,
+                                    color = armLight,
+                                    style = Stroke(width = w * 0.009f, cap = StrokeCap.Round)
+                                )
+                                // Cartridge stylus needle
+                                drawLine(
+                                    color = armLight,
+                                    start = Offset(armEnd.x, armEnd.y + hsH * 0.85f),
+                                    end = Offset(armEnd.x, armEnd.y + hsH * 1.12f),
+                                    strokeWidth = w * 0.011f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+
+                        TonearmStyle.CLASSIC -> {
+                            // Rear balance shaft + cylindrical counterweight
+                            drawLine(
+                                color = armLight.copy(alpha = 0.85f),
+                                start = Offset(pivot.x, pivot.y - h * 0.105f),
+                                end = pivot,
+                                strokeWidth = w * 0.018f,
+                                cap = StrokeCap.Round
+                            )
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(armDark, armLight, armDark),
+                                    startX = pivot.x - w * 0.032f,
+                                    endX = pivot.x + w * 0.032f
+                                ),
+                                topLeft = Offset(pivot.x - w * 0.032f, pivot.y - h * 0.125f),
+                                size = Size(w * 0.064f, h * 0.064f),
+                                cornerRadius = CornerRadius(6f, 6f)
+                            )
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(armDark, armLight, armDark),
+                                    startX = pivot.x - w * 0.012f,
+                                    endX = pivot.x + w * 0.012f
+                                ),
+                                start = pivot,
+                                end = armEnd,
+                                strokeWidth = w * 0.020f,
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(color = armHousing, radius = w * 0.044f, center = pivot)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(armLight, armDark),
+                                    center = Offset(pivot.x - w * 0.01f, pivot.y - w * 0.01f),
+                                    radius = w * 0.040f
+                                ),
+                                radius = w * 0.030f,
+                                center = pivot
+                            )
+                            drawCircle(color = armHousing, radius = w * 0.011f, center = pivot)
+
+                            rotate(degrees = 20f, pivot = armEnd) {
+                                val hsW = w * 0.064f
+                                val hsH = h * 0.105f
+                                drawRoundRect(
+                                    color = Color.Black.copy(alpha = 0.45f),
+                                    topLeft = Offset(armEnd.x - hsW / 2 - 2f, armEnd.y - hsH * 0.15f + 3f),
+                                    size = Size(hsW, hsH),
+                                    cornerRadius = CornerRadius(7f, 7f)
+                                )
+                                drawRoundRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(armLight, armDark),
+                                        start = Offset(armEnd.x - hsW / 2, armEnd.y),
+                                        end = Offset(armEnd.x + hsW / 2, armEnd.y + hsH)
+                                    ),
+                                    topLeft = Offset(armEnd.x - hsW / 2, armEnd.y - hsH * 0.15f),
+                                    size = Size(hsW, hsH),
+                                    cornerRadius = CornerRadius(7f, 7f)
+                                )
+                                val liftPath = Path().apply {
+                                    moveTo(armEnd.x + hsW * 0.45f, armEnd.y + hsH * 0.32f)
+                                    lineTo(armEnd.x + hsW * 0.88f, armEnd.y + hsH * 0.18f)
+                                }
+                                drawPath(
+                                    path = liftPath,
+                                    color = armLight,
+                                    style = Stroke(width = w * 0.008f, cap = StrokeCap.Round)
+                                )
+                                drawLine(
+                                    color = Color(0xFFE5E7EB),
+                                    start = Offset(armEnd.x, armEnd.y + hsH * 0.82f),
+                                    end = Offset(armEnd.x, armEnd.y + hsH * 1.12f),
+                                    strokeWidth = w * 0.011f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+
+                        TonearmStyle.MINIMAL -> {
+                            // Ultra-sleek precision hairline tonearm
+                            drawLine(
+                                color = armLight,
+                                start = Offset(pivot.x, pivot.y - h * 0.045f),
+                                end = armEnd,
+                                strokeWidth = w * 0.012f,
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(color = armLight, radius = w * 0.022f, center = pivot)
+                            drawCircle(color = armHousing, radius = w * 0.009f, center = pivot)
+                            rotate(degrees = 14f, pivot = armEnd) {
+                                val hsW = w * 0.036f
+                                val hsH = h * 0.078f
+                                drawRoundRect(
+                                    color = armHousing,
+                                    topLeft = Offset(armEnd.x - hsW / 2, armEnd.y - hsH * 0.15f),
+                                    size = Size(hsW, hsH),
+                                    cornerRadius = CornerRadius(5f, 5f)
+                                )
+                                drawCircle(
+                                    color = armLight,
+                                    radius = w * 0.011f,
+                                    center = Offset(armEnd.x, armEnd.y + hsH * 0.72f)
+                                )
+                            }
+                        }
+
+                        TonearmStyle.NONE -> Unit
+                    }
                 }
             }
         }
@@ -525,6 +701,9 @@ fun SpinningCdDiscPlayer(
     trackArtist: String = "",
     progress: Float = 0.35f,
     tonearmMotionEnabled: Boolean = true,
+    tonearmStyle: TonearmStyle = TonearmStyle.CLASSIC,
+    tonearmColor: TonearmColorStyle = TonearmColorStyle.GOLD,
+    accentColor: Color = Color(0xFFFF3B6B),
     modifier: Modifier = Modifier
 ) {
     val spinDeg = rememberInertiaSpinAngle(isPlaying = isPlaying, targetDegPerSec = 42f)
@@ -808,121 +987,140 @@ fun SpinningCdDiscPlayer(
                     center = discCenter
                 )
 
-                // Layer 3: Minimal Matte-Black & Brushed Warm-Gold Straight Tonearm (top-right)
-                val pivot = Offset(cx + discR * 0.86f, h * 0.135f)
-                val armLen = discR * 1.24f
-                val pivotBaseR = discR * 0.138f
-                val goldLight = Color(0xFFF3D27E)
-                val goldMid = Color(0xFFD6A33E)
-                val goldDark = Color(0xFF966B1F)
+                // Layer 3: Customizable Tonearm (Realistic / Classic / Minimal / Hidden) with color finish
+                if (tonearmStyle != TonearmStyle.NONE) {
+                    val pivot = Offset(cx + discR * 0.86f, h * 0.135f)
+                    val armLen = discR * 1.24f
+                    val pivotBaseR = discR * 0.138f
+                    val armLight = tonearmColor.lightMetal ?: lerp(accentColor, Color.White, 0.32f)
+                    val armMid = lerp(armLight, tonearmColor.darkMetal ?: accentColor, 0.38f)
+                    val armDark = tonearmColor.darkMetal ?: lerp(accentColor, Color(0xFF101218), 0.48f)
+                    val armHousing = tonearmColor.housingColor
 
-                // Soft shadow beneath circular black tonearm base
-                drawCircle(
-                    color = Color.Black.copy(alpha = 0.42f),
-                    radius = pivotBaseR * 1.12f,
-                    center = Offset(pivot.x + 2.dp.toPx(), pivot.y + 4.dp.toPx())
-                )
-                // Matte black circular pivot housing
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF2B2D33), Color(0xFF101114)),
-                        center = Offset(pivot.x - pivotBaseR * 0.25f, pivot.y - pivotBaseR * 0.25f),
-                        radius = pivotBaseR * 1.2f
-                    ),
-                    radius = pivotBaseR,
-                    center = pivot
-                )
-
-                rotate(degrees = armAngle, pivot = pivot) {
-                    val armEnd = Offset(pivot.x, pivot.y + armLen)
-                    val tailEnd = Offset(pivot.x, pivot.y - discR * 0.24f)
-
-                    // Soft drop shadow cast by gold tonearm & black cartridge onto the frosted disc
-                    drawLine(
-                        color = Color.Black.copy(alpha = 0.30f),
-                        start = Offset(pivot.x - 3.dp.toPx(), pivot.y + 5.dp.toPx()),
-                        end = Offset(armEnd.x - 4.dp.toPx(), armEnd.y + 6.dp.toPx()),
-                        strokeWidth = discR * 0.068f,
-                        cap = StrokeCap.Round
-                    )
-
-                    // Short matte-black counterweight stub behind pivot
-                    drawLine(
-                        color = Color(0xFF17181C),
-                        start = tailEnd,
-                        end = pivot,
-                        strokeWidth = discR * 0.088f,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.14f),
-                        start = Offset(tailEnd.x - 1.dp.toPx(), tailEnd.y + 2.dp.toPx()),
-                        end = Offset(pivot.x - 1.dp.toPx(), pivot.y),
-                        strokeWidth = 1.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-
-                    // Brushed warm-gold straight tonearm wand
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(goldDark, goldLight, goldMid),
-                            startX = pivot.x - discR * 0.04f,
-                            endX = pivot.x + discR * 0.04f
-                        ),
-                        start = pivot,
-                        end = armEnd,
-                        strokeWidth = discR * 0.058f,
-                        cap = StrokeCap.Round
-                    )
-
-                    // Brushed gold pivot gimbal cap on top of black base
+                    // Soft shadow beneath pivot housing
                     drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(goldLight, goldMid, goldDark),
-                            center = Offset(pivot.x - pivotBaseR * 0.15f, pivot.y - pivotBaseR * 0.15f),
-                            radius = pivotBaseR * 0.55f
-                        ),
-                        radius = pivotBaseR * 0.44f,
-                        center = pivot
+                        color = Color.Black.copy(alpha = 0.42f),
+                        radius = pivotBaseR * 1.12f,
+                        center = Offset(pivot.x + 2.dp.toPx(), pivot.y + 4.dp.toPx())
                     )
-
-                    // Compact matte-black rectangular cartridge headshell + gold stylus pin
-                    rotate(degrees = 6f, pivot = armEnd) {
-                        val hsW = discR * 0.105f
-                        val hsH = discR * 0.195f
-                        // Cartridge shadow
+                    if (tonearmStyle == TonearmStyle.REALISTIC) {
                         drawRoundRect(
-                            color = Color.Black.copy(alpha = 0.38f),
-                            topLeft = Offset(armEnd.x - hsW / 2f - 2.dp.toPx(), armEnd.y - hsH * 0.25f + 4.dp.toPx()),
-                            size = Size(hsW, hsH),
-                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                        )
-                        // Matte-black cartridge body
-                        drawRoundRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF282A30), Color(0xFF101114)),
-                                startX = armEnd.x - hsW / 2f,
-                                endX = armEnd.x + hsW / 2f
+                            brush = Brush.linearGradient(
+                                colors = listOf(Color(0xFF2D3038), armHousing, Color(0xFF0A0B0E)),
+                                start = Offset(pivot.x - pivotBaseR, pivot.y - pivotBaseR),
+                                end = Offset(pivot.x + pivotBaseR, pivot.y + pivotBaseR)
                             ),
-                            topLeft = Offset(armEnd.x - hsW / 2f, armEnd.y - hsH * 0.25f),
-                            size = Size(hsW, hsH),
-                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            topLeft = Offset(pivot.x - pivotBaseR * 0.95f, pivot.y - pivotBaseR * 0.95f),
+                            size = Size(pivotBaseR * 1.9f, pivotBaseR * 1.9f),
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                         )
-                        // Gold mounting collar at top of headshell
-                        drawRoundRect(
-                            color = goldMid,
-                            topLeft = Offset(armEnd.x - hsW * 0.34f, armEnd.y - hsH * 0.28f),
-                            size = Size(hsW * 0.68f, hsH * 0.18f),
-                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    } else {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0xFF2B2D33), armHousing),
+                                center = Offset(pivot.x - pivotBaseR * 0.25f, pivot.y - pivotBaseR * 0.25f),
+                                radius = pivotBaseR * 1.2f
+                            ),
+                            radius = if (tonearmStyle == TonearmStyle.MINIMAL) pivotBaseR * 0.72f else pivotBaseR,
+                            center = pivot
                         )
-                        // Tiny gold stylus needle tip protruding from cartridge front
+                    }
+
+                    rotate(degrees = armAngle, pivot = pivot) {
+                        val armEnd = Offset(pivot.x, pivot.y + armLen)
+                        val tailEnd = Offset(pivot.x, pivot.y - discR * 0.24f)
+
                         drawLine(
-                            color = goldLight,
-                            start = Offset(armEnd.x, armEnd.y + hsH * 0.72f),
-                            end = Offset(armEnd.x, armEnd.y + hsH * 0.90f),
-                            strokeWidth = discR * 0.022f,
+                            color = Color.Black.copy(alpha = 0.30f),
+                            start = Offset(pivot.x - 3.dp.toPx(), pivot.y + 5.dp.toPx()),
+                            end = Offset(armEnd.x - 4.dp.toPx(), armEnd.y + 6.dp.toPx()),
+                            strokeWidth = if (tonearmStyle == TonearmStyle.MINIMAL) discR * 0.036f else discR * 0.068f,
                             cap = StrokeCap.Round
                         )
+
+                        if (tonearmStyle != TonearmStyle.MINIMAL) {
+                            drawLine(
+                                color = armHousing,
+                                start = tailEnd,
+                                end = pivot,
+                                strokeWidth = discR * 0.088f,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.14f),
+                                start = Offset(tailEnd.x - 1.dp.toPx(), tailEnd.y + 2.dp.toPx()),
+                                end = Offset(pivot.x - 1.dp.toPx(), pivot.y),
+                                strokeWidth = 1.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(armDark, armLight, armMid),
+                                startX = pivot.x - discR * 0.04f,
+                                endX = pivot.x + discR * 0.04f
+                            ),
+                            start = pivot,
+                            end = armEnd,
+                            strokeWidth = if (tonearmStyle == TonearmStyle.MINIMAL) discR * 0.034f else discR * 0.058f,
+                            cap = StrokeCap.Round
+                        )
+
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(armLight, armMid, armDark),
+                                center = Offset(pivot.x - pivotBaseR * 0.15f, pivot.y - pivotBaseR * 0.15f),
+                                radius = pivotBaseR * 0.55f
+                            ),
+                            radius = if (tonearmStyle == TonearmStyle.MINIMAL) pivotBaseR * 0.34f else pivotBaseR * 0.44f,
+                            center = pivot
+                        )
+
+                        rotate(degrees = if (tonearmStyle == TonearmStyle.REALISTIC) 14f else 6f, pivot = armEnd) {
+                            val hsW = if (tonearmStyle == TonearmStyle.MINIMAL) discR * 0.075f else discR * 0.105f
+                            val hsH = if (tonearmStyle == TonearmStyle.MINIMAL) discR * 0.145f else discR * 0.195f
+                            drawRoundRect(
+                                color = Color.Black.copy(alpha = 0.38f),
+                                topLeft = Offset(armEnd.x - hsW / 2f - 2.dp.toPx(), armEnd.y - hsH * 0.25f + 4.dp.toPx()),
+                                size = Size(hsW, hsH),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            )
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFF282A30), armHousing),
+                                    startX = armEnd.x - hsW / 2f,
+                                    endX = armEnd.x + hsW / 2f
+                                ),
+                                topLeft = Offset(armEnd.x - hsW / 2f, armEnd.y - hsH * 0.25f),
+                                size = Size(hsW, hsH),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = armMid,
+                                topLeft = Offset(armEnd.x - hsW * 0.34f, armEnd.y - hsH * 0.28f),
+                                size = Size(hsW * 0.68f, hsH * 0.18f),
+                                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                            )
+                            if (tonearmStyle == TonearmStyle.REALISTIC) {
+                                val liftPath = Path().apply {
+                                    moveTo(armEnd.x + hsW * 0.45f, armEnd.y + hsH * 0.28f)
+                                    lineTo(armEnd.x + hsW * 0.92f, armEnd.y + hsH * 0.14f)
+                                }
+                                drawPath(
+                                    path = liftPath,
+                                    color = armLight,
+                                    style = Stroke(width = discR * 0.018f, cap = StrokeCap.Round)
+                                )
+                            }
+                            drawLine(
+                                color = armLight,
+                                start = Offset(armEnd.x, armEnd.y + hsH * 0.72f),
+                                end = Offset(armEnd.x, armEnd.y + hsH * 0.92f),
+                                strokeWidth = discR * 0.022f,
+                                cap = StrokeCap.Round
+                            )
+                        }
                     }
                 }
             }
@@ -1606,5 +1804,508 @@ fun MinimalAudioScrubber(
                 center = Offset(thumbX, cy)
             )
         }
+    }
+}
+
+/**
+ * Studio SoundCloud-Style Interactive Audio Waveform Seek Bar:
+ * 52 vertical rounded bars forming a musical silhouette unique to each track;
+ * played bars glow in [activeColor], unplayed bars sit cleanly in [inactiveColor].
+ */
+@Composable
+fun WaveformAudioScrubber(
+    progress: Float,
+    isPlaying: Boolean,
+    trackSeed: String,
+    activeColor: Color = Color.White,
+    inactiveColor: Color = Color.White.copy(alpha = 0.24f),
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val barCount = 52
+    val barHeights = remember(trackSeed) {
+        val seedBase = trackSeed.hashCode()
+        FloatArray(barCount) { idx ->
+            val h = abs(sin((idx * 12.9898 + seedBase * 0.017) * 1.7) * 43758.5453)
+            val frac = (h - h.toLong()).toFloat()
+            val edgeEnvelope = sin(((idx + 1).toFloat() / (barCount + 1).toFloat()) * PI).toFloat()
+                .coerceIn(0.28f, 1f)
+            val musicalWave = 0.45f + 0.55f * abs(sin(idx * 0.42f + (seedBase % 17))).toFloat()
+            ((0.18f + frac * 0.82f) * (0.55f + 0.45f * musicalWave) * edgeEnvelope).coerceIn(0.14f, 1f)
+        }
+    }
+
+    var pulsePhase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastNs = 0L
+        while (true) {
+            withFrameNanos { ns ->
+                if (lastNs != 0L) {
+                    val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    pulsePhase = (pulsePhase + dt * 6.5f) % (2f * PI.toFloat())
+                }
+                lastNs = ns
+            }
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onSeek(frac)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onSeek(frac)
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cy = h / 2f
+            val pad = 4.dp.toPx()
+            val usableW = (w - pad * 2f).coerceAtLeast(1f)
+            val step = usableW / barCount
+            val barW = (step * 0.56f).coerceIn(2.dp.toPx(), 4.dp.toPx())
+            val clamped = progress.coerceIn(0f, 1f)
+            val playheadIdx = (clamped * barCount).toInt().coerceIn(0, barCount - 1)
+
+            for (i in 0 until barCount) {
+                val x = pad + (i + 0.5f) * step
+                val played = i <= playheadIdx && clamped > 0.002f
+                val isNearHead = isPlaying && abs(i - playheadIdx) <= 2
+                val liveBoost = if (isNearHead) {
+                    1f + 0.16f * sin(pulsePhase + i * 0.9f)
+                } else 1f
+                val halfH = ((h * 0.44f) * barHeights[i] * liveBoost).coerceIn(3.dp.toPx(), h * 0.46f)
+                drawLine(
+                    color = if (played) activeColor else inactiveColor,
+                    start = Offset(x, cy - halfH),
+                    end = Offset(x, cy + halfH),
+                    strokeWidth = barW,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Editorial Accent Ring-Dot Seek Bar (clean thin line + hollow jewel ring thumb).
+ */
+@Composable
+fun RingDotAudioScrubber(
+    progress: Float,
+    activeColor: Color = Color.White,
+    inactiveColor: Color = Color.White.copy(alpha = 0.22f),
+    thumbCenterColor: Color = Color(0xFF0E0E12),
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onSeek(frac)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onSeek(frac)
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val cy = size.height / 2f
+            val pad = 10.dp.toPx()
+            val trackW = (w - pad * 2f).coerceAtLeast(1f)
+            val thumbX = pad + trackW * progress.coerceIn(0f, 1f)
+            val strokePx = 3.dp.toPx()
+
+            drawLine(
+                color = inactiveColor,
+                start = Offset(pad, cy),
+                end = Offset(w - pad, cy),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = activeColor,
+                start = Offset(pad, cy),
+                end = Offset(thumbX, cy),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round
+            )
+            val ringR = 7.5.dp.toPx()
+            drawCircle(
+                color = thumbCenterColor,
+                radius = ringR,
+                center = Offset(thumbX, cy)
+            )
+            drawCircle(
+                color = activeColor,
+                radius = ringR,
+                center = Offset(thumbX, cy),
+                style = Stroke(width = 2.6.dp.toPx())
+            )
+        }
+    }
+}
+
+/**
+ * Circular Spinning Vinyl / Disc Artwork (Editorial Minimalist Disc with organic wave accent
+ * & smooth inertia spin when playing).
+ */
+@Composable
+fun CircularVinylArtworkPlayer(
+    artwork: ArtworkSpec,
+    isPlaying: Boolean,
+    rotatingEnabled: Boolean = true,
+    accentColor: Color = Color.White,
+    modifier: Modifier = Modifier
+) {
+    val spinDeg = rememberInertiaSpinAngle(
+        isPlaying = isPlaying && rotatingEnabled,
+        targetDegPerSec = 28f
+    )
+    val isLight = LocalAudraPalette.current.isLight
+    var wavePhase by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastNs = 0L
+        while (true) {
+            withFrameNanos { ns ->
+                if (lastNs != 0L) {
+                    val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    wavePhase = (wavePhase + dt * 2.8f) % (2f * PI.toFloat())
+                }
+                lastNs = ns
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+    ) {
+        val discSize = minOf(maxWidth, maxHeight) * 0.88f
+
+        // Subtle organic soundwave contour flowing horizontally behind the circular vinyl
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cy = h * 0.50f
+            val waveColor = if (isLight) Color.Black.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.34f)
+            val path = Path()
+            val steps = 64
+            for (i in 0..steps) {
+                val frac = i / steps.toFloat()
+                val x = frac * w
+                // Amplitude peaks gracefully outside the disc rim
+                val distFromCenter = abs(frac - 0.5f) * 2f
+                val env = (distFromCenter * 1.15f).coerceIn(0.12f, 1f)
+                val amp = h * 0.24f * env * (if (isPlaying) 1f else 0.35f)
+                val y = cy + sin(frac * 18f + wavePhase) * cos(frac * 7f - wavePhase * 0.6f) * amp
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path = path,
+                color = waveColor,
+                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // Translucent frosted vinyl outer rim + spinning circular album artwork + crisp center hole
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(discSize)
+                .shadow(
+                    elevation = if (isPlaying) 28.dp else 14.dp,
+                    shape = CircleShape,
+                    spotColor = accentColor.copy(alpha = 0.55f)
+                )
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (isLight) 0.35f else 0.18f),
+                            Color.White.copy(alpha = if (isLight) 0.14f else 0.08f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.5.dp,
+                    color = if (isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.26f),
+                    shape = CircleShape
+                )
+        ) {
+            AudraArtwork(
+                spec = artwork,
+                shape = CircleShape,
+                showGlassRim = false,
+                modifier = Modifier
+                    .fillMaxSize(0.92f)
+                    .graphicsLayer { rotationZ = spinDeg }
+            )
+            // Center translucent vinyl spindle ring
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val r = size.minDimension * 0.075f
+                drawCircle(
+                    color = if (isLight) Color(0xFFF4F4F6) else Color(0xFF0C0D11),
+                    radius = r,
+                    center = c
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.45f),
+                    radius = r * 1.18f,
+                    center = c,
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight 60fps Ambient Particle Overlay for Now Playing (Sparkles, Embers, Cosmic, Petals).
+ * Gently reacts to audio bass energy while playing and coasts smoothly when paused.
+ */
+@Composable
+fun NowPlayingParticleOverlay(
+    effect: PlayerParticleEffect,
+    isPlaying: Boolean,
+    accentColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    if (effect == PlayerParticleEffect.NONE) return
+
+    val count = 28
+    val seeds = remember(effect) {
+        FloatArray(count * 4) { idx ->
+            val v = abs(sin((idx + 1) * 78.233 + effect.ordinal * 19.7) * 43758.5453)
+            (v - v.toLong()).toFloat()
+        }
+    }
+    var elapsed by remember { mutableFloatStateOf(0f) }
+    var audioEnergy by remember { mutableFloatStateOf(0f) }
+    val spectrumBuf = remember { FloatArray(AudraSpectrumAudioProcessor.BAND_COUNT) }
+
+    LaunchedEffect(effect, isPlaying) {
+        var lastNs = 0L
+        while (true) {
+            withFrameNanos { ns ->
+                if (lastNs != 0L) {
+                    val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    val speedMul = if (isPlaying) 1f + audioEnergy * 0.65f else 0.28f
+                    elapsed = (elapsed + dt * speedMul) % 600f
+                    if (isPlaying) {
+                        val live = AudraEngineBridge.readSpectrumAt(SystemClock.elapsedRealtime(), spectrumBuf)
+                        val target = if (live.hasLiveAudio) live.bass else 0.25f
+                        audioEnergy += (target - audioEnergy) * (dt * 8f).coerceAtMost(1f)
+                    } else {
+                        audioEnergy *= 0.92f
+                    }
+                }
+                lastNs = ns
+            }
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val t = elapsed
+        for (i in 0 until count) {
+            val sx = seeds[i * 4]
+            val sy = seeds[i * 4 + 1]
+            val sizeSeed = seeds[i * 4 + 2]
+            val phaseSeed = seeds[i * 4 + 3]
+
+            when (effect) {
+                PlayerParticleEffect.EMBERS -> {
+                    val yFrac = (1f - ((sy + t * (0.08f + sizeSeed * 0.11f)) % 1f))
+                    val xFrac = (sx + sin(t * (1.2f + phaseSeed) + i) * 0.06f).coerceIn(0f, 1f)
+                    val r = (2.5f + sizeSeed * 4.5f).dp.toPx() * (1f + audioEnergy * 0.35f)
+                    val alpha = (sin(yFrac * PI).toFloat() * (0.45f + 0.45f * sin(t * 4f + i))).coerceIn(0f, 0.92f)
+                    val col = if (i % 3 == 0) Color(0xFFFFD166) else if (i % 2 == 0) Color(0xFFFF6B35) else Color(0xFFFF2A54)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(col.copy(alpha = alpha), Color.Transparent),
+                            center = Offset(xFrac * w, yFrac * h),
+                            radius = r * 2.4f
+                        ),
+                        radius = r * 2.4f,
+                        center = Offset(xFrac * w, yFrac * h)
+                    )
+                    drawCircle(color = Color.White.copy(alpha = alpha * 0.7f), radius = r * 0.45f, center = Offset(xFrac * w, yFrac * h))
+                }
+
+                PlayerParticleEffect.COSMIC -> {
+                    val angle = phaseSeed * 2f * PI.toFloat() + t * (0.08f + sizeSeed * 0.10f)
+                    val orbitR = (0.18f + sx * 0.42f) * minOf(w, h)
+                    val px = w * 0.5f + cos(angle) * orbitR
+                    val py = h * 0.42f + sin(angle) * orbitR * 0.85f
+                    val twinkle = (0.30f + 0.70f * abs(sin(t * (1.8f + phaseSeed * 2.5f) + i))).coerceIn(0f, 1f)
+                    val r = (1.6f + sizeSeed * 3.0f).dp.toPx() * (0.85f + twinkle * 0.35f + audioEnergy * 0.25f)
+                    val col = if (i % 3 == 0) Color(0xFF7DD3FC) else if (i % 3 == 1) Color(0xFFC4B5FD) else Color.White
+                    drawCircle(color = col.copy(alpha = twinkle * 0.85f), radius = r, center = Offset(px, py))
+                    if (sizeSeed > 0.65f) {
+                        val arm = r * 2.8f
+                        drawLine(col.copy(alpha = twinkle * 0.45f), Offset(px - arm, py), Offset(px + arm, py), strokeWidth = 1.2f)
+                        drawLine(col.copy(alpha = twinkle * 0.45f), Offset(px, py - arm), Offset(px, py + arm), strokeWidth = 1.2f)
+                    }
+                }
+
+                PlayerParticleEffect.SPARKLES -> {
+                    val yFrac = (sy - t * (0.03f + sizeSeed * 0.04f) + 100f) % 1f
+                    val xFrac = (sx + sin(t * 0.9f + phaseSeed * 6f) * 0.04f).coerceIn(0f, 1f)
+                    val shimmer = (0.25f + 0.75f * abs(sin(t * 2.4f + i * 1.3f))).coerceIn(0f, 1f)
+                    val r = (2f + sizeSeed * 3.8f).dp.toPx() * (1f + audioEnergy * 0.3f)
+                    val col = if (i % 2 == 0) accentColor else lerp(secondaryColor, Color.White, 0.5f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(col.copy(alpha = shimmer * 0.75f), Color.Transparent),
+                            center = Offset(xFrac * w, yFrac * h),
+                            radius = r * 2.5f
+                        ),
+                        radius = r * 2.5f,
+                        center = Offset(xFrac * w, yFrac * h)
+                    )
+                    drawCircle(color = Color.White.copy(alpha = shimmer * 0.85f), radius = r * 0.4f, center = Offset(xFrac * w, yFrac * h))
+                }
+
+                PlayerParticleEffect.PETALS -> {
+                    val yFrac = ((sy + t * (0.045f + sizeSeed * 0.055f)) % 1f)
+                    val xFrac = (sx + sin(t * 1.1f + i) * 0.08f).coerceIn(0f, 1f)
+                    val px = xFrac * w
+                    val py = yFrac * h
+                    val wing = (4.5f + sizeSeed * 6.5f).dp.toPx()
+                    val flap = 0.55f + 0.45f * abs(sin(t * (3.2f + phaseSeed * 2f) + i))
+                    val alpha = (sin(yFrac * PI).toFloat() * 0.72f).coerceIn(0f, 0.78f)
+                    val col = if (i % 2 == 0) Color(0xFFE0F2FE) else lerp(accentColor, Color.White, 0.62f)
+                    rotate(degrees = sin(t + i) * 28f, pivot = Offset(px, py)) {
+                        drawOval(
+                            color = col.copy(alpha = alpha),
+                            topLeft = Offset(px - wing * flap, py - wing * 0.55f),
+                            size = Size(wing * flap, wing * 1.1f)
+                        )
+                        drawOval(
+                            color = col.copy(alpha = alpha * 0.88f),
+                            topLeft = Offset(px, py - wing * 0.55f),
+                            size = Size(wing * flap, wing * 1.1f)
+                        )
+                    }
+                }
+
+                PlayerParticleEffect.NONE -> Unit
+            }
+        }
+    }
+}
+
+/**
+ * Live Music-Reactive Ambient Background Canvas:
+ * Drives soft breathing color nebulae in sync with real-time PCM/FFT bass & high energy.
+ */
+@Composable
+fun MusicReactiveBackdropCanvas(
+    primaryColor: Color,
+    secondaryColor: Color,
+    baseColor: Color,
+    isPlaying: Boolean,
+    isLight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var phase by remember { mutableFloatStateOf(0f) }
+    var bass by remember { mutableFloatStateOf(0.25f) }
+    var highs by remember { mutableFloatStateOf(0.20f) }
+    val buf = remember { FloatArray(AudraSpectrumAudioProcessor.BAND_COUNT) }
+
+    LaunchedEffect(isPlaying) {
+        var lastNs = 0L
+        while (true) {
+            withFrameNanos { ns ->
+                if (lastNs != 0L) {
+                    val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    phase = (phase + dt * (if (isPlaying) 0.9f else 0.25f)) % (2f * PI.toFloat())
+                    val targetBass: Float
+                    val targetHigh: Float
+                    if (isPlaying) {
+                        val live = AudraEngineBridge.readSpectrumAt(SystemClock.elapsedRealtime(), buf)
+                        if (live.hasLiveAudio) {
+                            targetBass = live.bass
+                            targetHigh = live.high
+                        } else {
+                            targetBass = 0.32f + 0.22f * abs(sin(phase * 2.2f))
+                            targetHigh = 0.25f + 0.18f * abs(cos(phase * 3.1f))
+                        }
+                    } else {
+                        targetBass = 0.12f
+                        targetHigh = 0.10f
+                    }
+                    val rate = (dt * 9f).coerceAtMost(1f)
+                    bass += (targetBass - bass) * rate
+                    highs += (targetHigh - highs) * rate
+                }
+                lastNs = ns
+            }
+        }
+    }
+
+    Canvas(modifier = modifier.background(baseColor)) {
+        val w = size.width
+        val h = size.height
+        val alphaScale = if (isLight) 0.28f else 0.62f
+
+        val c1 = Offset(
+            w * (0.30f + 0.14f * cos(phase)),
+            h * (0.24f + 0.08f * sin(phase * 1.2f))
+        )
+        val r1 = maxOf(w, h) * (0.58f + bass * 0.22f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(primaryColor.copy(alpha = (0.35f + bass * 0.45f) * alphaScale), Color.Transparent),
+                center = c1,
+                radius = r1
+            ),
+            radius = r1,
+            center = c1
+        )
+
+        val c2 = Offset(
+            w * (0.72f + 0.12f * sin(phase * 0.8f)),
+            h * (0.48f + 0.10f * cos(phase))
+        )
+        val r2 = maxOf(w, h) * (0.52f + highs * 0.20f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(secondaryColor.copy(alpha = (0.32f + highs * 0.40f) * alphaScale), Color.Transparent),
+                center = c2,
+                radius = r2
+            ),
+            radius = r2,
+            center = c2
+        )
     }
 }

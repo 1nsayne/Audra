@@ -30,6 +30,8 @@ fun audraFontFamilyFor(style: AppFontStyle): FontFamily = when (style) {
     AppFontStyle.YOUTUBE_MUSIC -> YouTubeMusicFontFamily
     AppFontStyle.APPLE_MUSIC -> AppleMusicFontFamily
     AppFontStyle.SPOTIFY -> SpotifyFontFamily
+    AppFontStyle.EDITORIAL_SERIF -> FontFamily.Serif
+    AppFontStyle.STUDIO_MONO -> FontFamily.Monospace
 }
 
 fun audraTypographyFor(style: AppFontStyle): Typography {
@@ -38,6 +40,8 @@ fun audraTypographyFor(style: AppFontStyle): Typography {
         AppFontStyle.SPOTIFY -> (-0.75).sp
         AppFontStyle.APPLE_MUSIC -> (-0.55).sp
         AppFontStyle.YOUTUBE_MUSIC -> (-0.5).sp
+        AppFontStyle.EDITORIAL_SERIF -> (-0.2).sp
+        AppFontStyle.STUDIO_MONO -> (-0.4).sp
         AppFontStyle.SYSTEM -> (-0.6).sp
     }
     return Typography(

@@ -191,6 +191,7 @@ fun AudraApp(
     var showSettings by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
+    var appearanceInitialCategory by remember { mutableStateOf<com.audra.music.ui.screens.PersonalizeCategory?>(null) }
     var showAbout by remember { mutableStateOf(false) }
     var showPatchNotes by remember { mutableStateOf(false) }
     var showAccountIntegrations by remember { mutableStateOf(false) }
@@ -306,7 +307,8 @@ fun AudraApp(
     val surfaceBgColor = themeSurface.surfaceColor(systemInDark)
     val elevatedBgColor = themeSurface.elevatedColor(systemInDark)
 
-    val accentTarget = uiState.settings.appAccentStyle.swatchColor
+    val resolvedAccent = uiState.settings.appAccentStyle.resolveColor(uiState.settings.customAccentArgb)
+    val accentTarget = resolvedAccent
         ?: if (uiState.settings.dynamicArtworkTheme) uiState.currentTrack.artwork.primaryColor else AudraAccentRose
     val animatedPrimary by animateColorAsState(
         targetValue = accentTarget,
@@ -314,7 +316,7 @@ fun AudraApp(
         label = "themePrimary"
     )
     val animatedSecondary by animateColorAsState(
-        targetValue = if (uiState.settings.appAccentStyle.swatchColor != null) {
+        targetValue = if (resolvedAccent != null) {
             accentTarget
         } else if (uiState.settings.dynamicArtworkTheme) {
             uiState.currentTrack.artwork.secondaryColor
@@ -360,7 +362,8 @@ fun AudraApp(
 
     AudraTheme(
         dynamicPalette = palette,
-        fontStyle = uiState.settings.appFontStyle
+        fontStyle = uiState.settings.appFontStyle,
+        uiDensity = uiState.settings.uiDensity
     ) {
         val layout = LocalAudraLayout.current
         val baseBg = baseBgColor
@@ -433,7 +436,12 @@ fun AudraApp(
             AnimatedContent(
                 targetState = routeKey,
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(110))
+                    if (uiState.settings.pageTransitionsEnabled) {
+                        (fadeIn(animationSpec = tween(190)) + slideInVertically(animationSpec = tween(200)) { it / 28 }) togetherWith
+                            fadeOut(animationSpec = tween(130))
+                    } else {
+                        fadeIn(animationSpec = tween(0)) togetherWith fadeOut(animationSpec = tween(0))
+                    }
                 },
                 label = "audraScreenRouter"
             ) { targetRoute ->
@@ -554,8 +562,17 @@ fun AudraApp(
                     AppearanceScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
-                        onBack = { showAppearance = false },
+                        initialCategory = appearanceInitialCategory,
+                        onBack = {
+                            showAppearance = false
+                            appearanceInitialCategory = null
+                        },
                         onOpenCustomizeHome = { showCustomizeHome = true },
+                        onOpenAudioEngine = { showAudioEngineSheet = true },
+                        onToggleBitPerfect = viewModel::toggleBitPerfect,
+                        onToggleGapless = viewModel::toggleGapless,
+                        onToggleLoudness = viewModel::toggleLoudnessNormalization,
+                        onShowMessage = viewModel::showToast,
                         onUpdateSettings = viewModel::updateSettings
                     )
                 }
@@ -595,7 +612,10 @@ fun AudraApp(
                         },
                         onUpdateSettings = viewModel::updateSettings,
                         onOpenDownloads = { showDownloads = true },
-                        onOpenAppearance = { showAppearance = true },
+                        onOpenAppearance = { cat ->
+                            appearanceInitialCategory = cat
+                            showAppearance = true
+                        },
                         onOpenAbout = { showAbout = true }
                     )
                 }
@@ -918,6 +938,8 @@ fun AudraApp(
                         bitPerfectActive = uiState.audioEngine.bitPerfectEnabled,
                         showQualityBadge = uiState.settings.showBitrateBadges,
                         style = uiState.settings.miniPlayerStyle,
+                        swipeGesturesEnabled = uiState.settings.swipeGesturesEnabled,
+                        hapticFeedbackEnabled = uiState.settings.hapticFeedbackEnabled,
                         onExpand = { viewModel.setNowPlayingExpanded(true) },
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onNext = viewModel::skipNext,

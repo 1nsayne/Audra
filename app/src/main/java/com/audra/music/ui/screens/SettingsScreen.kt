@@ -29,20 +29,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Search
@@ -50,6 +49,7 @@ import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,9 +65,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,6 +83,7 @@ import com.audra.music.data.AudraAppInfo
 import com.audra.music.data.model.DownloadNetworkPolicy
 import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.StreamQualityPreset
+import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.state.AudraUiState
 import com.audra.music.ui.theme.LocalAudraPalette
 
@@ -85,10 +91,10 @@ private val SettingsBg: Color
     @Composable get() = LocalAudraPalette.current.baseBg
 private val SettingsCardBg: Color
     @Composable get() = LocalAudraPalette.current.surfaceBg
+private val SettingsCardBorder: Color
+    @Composable get() = LocalAudraPalette.current.borderColor
 private val SettingsDivider: Color
     @Composable get() = LocalAudraPalette.current.dividerColor
-private val SettingsSearchBg: Color
-    @Composable get() = LocalAudraPalette.current.surfaceBg
 private val SettingsPillTrack: Color
     @Composable get() = LocalAudraPalette.current.elevatedBg
 private val SettingsPillActive: Color
@@ -117,13 +123,16 @@ fun SettingsScreen(
     onRescanLibrary: () -> Unit,
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit,
     onOpenDownloads: () -> Unit = {},
-    onOpenAppearance: () -> Unit = {},
+    onOpenAppearance: (PersonalizeCategory?) -> Unit = {},
     onOpenAbout: () -> Unit = {}
 ) {
     val settings = uiState.settings
     val engine = uiState.audioEngine
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val haptic = LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
-    var activeQualityTarget by remember { mutableStateOf<String?>(null) } // "WIFI" or "DATA"
+    var activeQualityTarget by remember { mutableStateOf<String?>(null) } // "WIFI", "DATA", "DOWNLOAD_NETWORK"
     val q = searchQuery.trim().lowercase()
 
     BackHandler(enabled = activeQualityTarget != null) {
@@ -146,7 +155,11 @@ fun SettingsScreen(
         val isWifiPicker = activeQualityTarget == "WIFI"
         StreamQualityPickerScreen(
             title = if (isWifiPicker) "On Wi-Fi" else "On Mobile Data",
-            footerNote = if (isWifiPicker) "While on wi-fi" else "While on mobile data",
+            footerNote = if (isWifiPicker) {
+                "Controls streaming bitrate while connected to Wi-Fi."
+            } else {
+                "Controls streaming bitrate while using Mobile Data."
+            },
             selectedPreset = if (isWifiPicker) settings.wifiStreamingQuality else settings.cellularStreamingQuality,
             bottomContentPadding = bottomContentPadding,
             onSelect = { preset ->
@@ -171,56 +184,245 @@ fun SettingsScreen(
         return keywords.any { it.lowercase().contains(q) }
     }
 
+    // Precompute matching sections & rows cleanly so zero orphan dividers ever appear and empty search state works!
+    val showAppMode = matches("app mode", "online", "local only", "offline", "streaming")
+    val showAccountRow = matches(
+        "account", "google", "youtube", "spotify", "integrations",
+        "last.fm", "listenbrainz", "scrobble", "discord", "rich presence"
+    )
+    val showListenTogetherRow = matches("listen together", "room", "code", "share", "sync", "friends")
+
+    val matchedPersonalizeShortcuts = remember(q) {
+        if (q.isEmpty()) emptyList()
+        else PersonalizeCategory.entries.filter { cat ->
+            cat.title.lowercase().contains(q) ||
+                cat.subtitle.lowercase().contains(q) ||
+                cat.searchKeywords.any { it.contains(q) }
+        }
+    }
+    val showPersonalizeHubRow = q.isEmpty() || matches(
+        "personalize", "appearance", "customize", "theme", "color", "style", "player"
+    )
+
+    val audioRows = buildList<@Composable () -> Unit> {
+        if (matches("audio", "sound", "eq", "equalizer", "pipeline", "dsp", "bass", "vocal", "treble")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Equalizer,
+                    title = "Sound & Equalizer",
+                    subtitle = "10-band EQ, bass & vocal controls, and DSP presets",
+                    trailingValue = when {
+                        engine.bitPerfectEnabled -> "Bit-Perfect"
+                        !engine.eqEnabled -> "Off"
+                        else -> engine.activePreset
+                    },
+                    onClick = onOpenAudioEngine
+                )
+            }
+        }
+        if (matches("bit-perfect", "direct", "dac", "usb", "exclusive", "lhdc", "lhdcv5", "ldac", "bluetooth", "hi-res", "audio")) {
+            add {
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.Usb,
+                    title = "Bit-Perfect / Direct Mode",
+                    subtitle = if (engine.activeOutputDevice.supportsBitPerfect) {
+                        val codecInfo = engine.activeOutputDevice.codecSpecLabel?.let { " ($it)" } ?: ""
+                        "Bypass DSP for pure Hi-Res PCM to ${engine.activeOutputDevice.name}$codecInfo"
+                    } else {
+                        "Available with a USB-C DAC or Hi-Res Bluetooth (LHDCv5 / LDAC / aptX)"
+                    },
+                    badgeText = if (engine.bitPerfectEnabled) "IN USE" else null,
+                    checked = engine.bitPerfectEnabled,
+                    enabled = engine.activeOutputDevice.supportsBitPerfect,
+                    onCheckedChange = onToggleBitPerfect
+                )
+            }
+        }
+        if (matches("gapless", "audio", "playback", "silence")) {
+            add {
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "Gapless Playback",
+                    subtitle = "Zero silence between continuous album tracks",
+                    checked = engine.gaplessPlayback,
+                    onCheckedChange = onToggleGapless
+                )
+            }
+        }
+        if (matches("loudness", "normalization", "normalize", "volume", "level", "quiet", "loud", "replaygain", "audio")) {
+            add {
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Normalize Volume",
+                    subtitle = if (engine.bitPerfectEnabled) {
+                        "Paused while Bit-Perfect / Direct Mode is active"
+                    } else {
+                        "Keep local files (.mp3, .flac, .wav) and streams at a steady volume"
+                    },
+                    checked = engine.loudnessNormalization,
+                    onCheckedChange = onToggleLoudness
+                )
+            }
+        }
+    }
+
+    val libraryStreamRows = buildList<@Composable () -> Unit> {
+        if (matches("wifi", "wi-fi", "streaming", "quality", "opus", "lossless")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Wifi,
+                    title = "Streaming on Wi-Fi",
+                    badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnWifi) "IN USE" else null,
+                    trailingValue = settings.wifiStreamingQuality.label,
+                    onClick = { activeQualityTarget = "WIFI" }
+                )
+            }
+        }
+        if (matches("data", "mobile", "cellular", "streaming", "quality", "opus", "lossless")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.SignalCellularAlt,
+                    title = "Streaming on Mobile Data",
+                    badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnCellular) "IN USE" else null,
+                    trailingValue = settings.cellularStreamingQuality.label,
+                    onClick = { activeQualityTarget = "DATA" }
+                )
+            }
+        }
+        if (matches("download", "wifi", "wi-fi", "data", "mobile", "cellular", "network", "offline")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Download,
+                    title = "Download Network",
+                    subtitle = settings.downloadNetworkPolicy.subtitle,
+                    trailingValue = settings.downloadNetworkPolicy.label,
+                    onClick = { activeQualityTarget = "DOWNLOAD_NETWORK" }
+                )
+            }
+        }
+        if (matches("download", "offline", "saved", "storage", "queue")) {
+            val downloadedCount = uiState.downloadedTracks.size
+            val activeDlCount = uiState.downloadProgress.size
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.CloudDownload,
+                    title = "Offline Downloads",
+                    subtitle = when {
+                        activeDlCount > 0 -> "Downloading $activeDlCount ${if (activeDlCount == 1) "song" else "songs"} to Music/Audra…"
+                        downloadedCount > 0 -> "$downloadedCount ${if (downloadedCount == 1) "song" else "songs"} saved in Music/Audra"
+                        else -> "Saved to Music/Audra on your phone"
+                    },
+                    badgeText = if (activeDlCount > 0) "ACTIVE" else null,
+                    trailingValue = if (activeDlCount > 0) "$activeDlCount" else "$downloadedCount",
+                    onClick = onOpenDownloads
+                )
+            }
+        }
+        if (matches("local", "library", "folder", "rescan", "scan", "storage", "flac", "mp3", "wav", "device", "files")) {
+            add {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !uiState.isScanningLocal) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRescanLibrary()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = SettingsTextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Local Music Library",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                            color = SettingsTextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                uiState.isScanningLocal -> "Scanning device storage for audio files…"
+                                uiState.localTrackCount > 0 -> "${uiState.localTrackCount} local songs · Tap to rescan folders"
+                                else -> "Tap to scan FLAC, WAV, MP3 & AAC folders"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SettingsLabelGray
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    if (uiState.isScanningLocal) {
+                        CircularProgressIndicator(
+                            color = SettingsTextPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "Rescan",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = LocalAudraPalette.current.primaryGlow
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val showAbout = matches(
+        "about", "audra", "version", "patch", "changelog", "notes", "update",
+        "eljan", "1nsayne", "developer", "github", "coffee", "kape", "donate", "support", "email"
+    )
+
+    val nothingMatched = q.isNotEmpty() &&
+        !showAppMode &&
+        !showAccountRow &&
+        !showListenTogetherRow &&
+        !showPersonalizeHubRow &&
+        matchedPersonalizeShortcuts.isEmpty() &&
+        audioRows.isEmpty() &&
+        libraryStreamRows.isEmpty() &&
+        !showAbout
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(SettingsBg)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
+        contentPadding = PaddingValues(top = 8.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Circular Back Button + Large Bold Title
+        // Unified Header: AudraBackButton + 32sp Bold Title + Bordered Search Bar
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(SettingsCardBg)
-                        .border(0.75.dp, LocalAudraPalette.current.borderColor, CircleShape)
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = SettingsTextPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                AudraBackButton(onClick = onBack)
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "Settings",
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.7).sp
+                        letterSpacing = (-0.6).sp
                     ),
                     color = SettingsTextPrimary
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Search Settings Input
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(SettingsSearchBg)
+                        .background(SettingsCardBg)
+                        .border(0.75.dp, SettingsCardBorder, RoundedCornerShape(14.dp))
                         .padding(horizontal = 14.dp)
                 ) {
                     Icon(
@@ -233,17 +435,29 @@ fun SettingsScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search settings",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = SettingsLabelGray
+                                text = "Search settings, tonearm, lyrics, EQ…",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
+                                color = SettingsLabelGray,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         BasicTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = SettingsTextPrimary),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = SettingsTextPrimary,
+                                fontSize = 15.sp
+                            ),
                             cursorBrush = SolidColor(SettingsTextPrimary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                }
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -261,8 +475,41 @@ fun SettingsScreen(
             }
         }
 
-        // App Mode Segmented Pill Card (Online & Local vs Local only)
-        if (matches("app mode", "online", "local only", "offline", "streaming")) {
+        // Empty Search State
+        if (nothingMatched) {
+            item {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 32.dp)
+                ) {
+                    Text(
+                        text = "No settings matching \"${searchQuery.trim()}\"",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = SettingsTextPrimary
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(SettingsCardBg)
+                            .border(0.75.dp, SettingsCardBorder, CircleShape)
+                            .clickable { searchQuery = "" }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Clear search",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = SettingsTextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1. App Mode Card
+        if (showAppMode) {
             item {
                 Column(
                     modifier = Modifier
@@ -270,6 +517,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(SettingsCardBg)
+                        .border(0.75.dp, SettingsCardBorder, RoundedCornerShape(20.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -298,7 +546,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    // 2-Segment Pill Control
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -310,13 +557,19 @@ fun SettingsScreen(
                         SegmentedModePill(
                             label = "Online & Local",
                             selected = !settings.localOnlyMode,
-                            onClick = { onUpdateSettings { it.copy(localOnlyMode = false) } },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings { it.copy(localOnlyMode = false) }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         SegmentedModePill(
                             label = "Local only",
                             selected = settings.localOnlyMode,
-                            onClick = { onUpdateSettings { it.copy(localOnlyMode = true) } },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings { it.copy(localOnlyMode = true) }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -324,12 +577,7 @@ fun SettingsScreen(
             }
         }
 
-        // Account & integrations + Listen together Card (matches reference screenshot!)
-        val showAccountRow = matches(
-            "account", "google", "youtube", "spotify", "integrations",
-            "last.fm", "listenbrainz", "scrobble", "discord", "rich presence"
-        )
-        val showListenTogetherRow = matches("listen together", "room", "code", "share", "sync", "friends")
+        // 2. Account & Integrations + Listen Together
         if (showAccountRow || showListenTogetherRow) {
             item {
                 val accountSubtitle = when {
@@ -367,155 +615,67 @@ fun SettingsScreen(
             }
         }
 
-        // AUDIO QUALITY Card (Matches reference screenshot structure!)
-        val showAudioCard = matches(
-            "audio", "quality", "eq", "equalizer", "bit-perfect", "dac",
-            "gapless", "loudness", "volume", "level", "quiet", "loud", "normalize",
-            "wifi", "wi-fi", "data", "cellular", "mobile", "streaming", "download", "lossless"
-        )
-        if (showAudioCard) {
+        // 3. PERSONALIZE (Clean entry to the 9-Category Hub + Direct Search Deep-Links!)
+        if (showPersonalizeHubRow || matchedPersonalizeShortcuts.isNotEmpty()) {
             item {
-                SettingsCardContainer(sectionLabel = "AUDIO QUALITY") {
-                    if (matches("audio", "eq", "equalizer", "pipeline", "dsp", "dac")) {
-                        SettingsNavRow(
-                            icon = Icons.Rounded.Equalizer,
-                            title = "Sound & Equalizer",
-                            subtitle = "Sound presets, bass & vocal controls, plus advanced DSP",
-                            trailingValue = if (engine.bitPerfectEnabled) "Bit-Perfect"
-                            else if (!engine.eqEnabled) "Off"
-                            else engine.activePreset,
-                            onClick = onOpenAudioEngine
-                        )
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("bit-perfect", "direct", "dac", "usb", "exclusive", "lhdc", "lhdcv5", "ldac", "bluetooth", "hi-res", "audio")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.Usb,
-                            title = "Bit-Perfect / Direct Mode",
-                            subtitle = if (engine.activeOutputDevice.supportsBitPerfect) {
-                                val codecInfo = engine.activeOutputDevice.codecSpecLabel?.let { " ($it)" } ?: ""
-                                "Bypass DSP for pure Hi-Res PCM to ${engine.activeOutputDevice.name}$codecInfo"
-                            } else {
-                                "Available with a USB-C DAC or Hi-Res Bluetooth (LHDCv5 / LDAC / aptX)"
-                            },
-                            badgeText = if (engine.bitPerfectEnabled) "IN USE" else null,
-                            checked = engine.bitPerfectEnabled,
-                            enabled = engine.activeOutputDevice.supportsBitPerfect,
-                            onCheckedChange = onToggleBitPerfect
-                        )
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("gapless", "audio", "playback")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = "Gapless Playback",
-                            subtitle = "Zero silence between continuous album tracks",
-                            checked = engine.gaplessPlayback,
-                            onCheckedChange = onToggleGapless
-                        )
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("loudness", "normalization", "normalize", "volume", "level", "quiet", "loud", "replaygain", "local", "mp3", "flac", "wav", "audio")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.GraphicEq,
-                            title = "Normalize Volume",
-                            subtitle = if (engine.bitPerfectEnabled) {
-                                "Paused while Bit-Perfect / Direct Mode is active"
-                            } else {
-                                "Keep local files (.mp3, .flac, .wav) and streams at a steady volume"
-                            },
-                            checked = engine.loudnessNormalization,
-                            onCheckedChange = onToggleLoudness
-                        )
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("wifi", "wi-fi", "streaming", "quality", "opus", "lossless")) {
-                        SettingsNavRow(
-                            icon = Icons.Rounded.Wifi,
-                            title = "On Wi-Fi",
-                            badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnWifi) "IN USE" else null,
-                            trailingValue = settings.wifiStreamingQuality.label,
-                            onClick = { activeQualityTarget = "WIFI" }
-                        )
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("data", "mobile", "cellular", "streaming", "quality", "opus", "lossless")) {
-                        SettingsNavRow(
-                            icon = Icons.Rounded.SignalCellularAlt,
-                            title = "On Mobile Data",
-                            badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnCellular) "IN USE" else null,
-                            trailingValue = settings.cellularStreamingQuality.label,
-                            onClick = { activeQualityTarget = "DATA" }
-                        )
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("download", "wifi", "wi-fi", "data", "mobile", "cellular", "network", "offline")) {
-                        SettingsNavRow(
-                            icon = Icons.Rounded.Download,
-                            title = "Download Network",
-                            subtitle = settings.downloadNetworkPolicy.subtitle,
-                            trailingValue = settings.downloadNetworkPolicy.label,
-                            onClick = { activeQualityTarget = "DOWNLOAD_NETWORK" }
-                        )
-                        SettingsRowDivider()
-                    }
-
-                    if (matches("download", "offline", "quality", "music", "saved", "local", "library", "folder", "rescan", "storage")) {
-                        val downloadedCount = uiState.downloadedTracks.size
-                        val activeDlCount = uiState.downloadProgress.size
-                        SettingsNavRow(
-                            icon = Icons.Rounded.CloudDownload,
-                            title = "Offline Downloads",
-                            subtitle = when {
-                                activeDlCount > 0 -> "Downloading $activeDlCount ${if (activeDlCount == 1) "song" else "songs"} to Music/Audra..."
-                                downloadedCount > 0 -> "$downloadedCount ${if (downloadedCount == 1) "song" else "songs"} saved in Music/Audra"
-                                else -> "Saved to Music/Audra on your phone"
-                            },
-                            badgeText = if (activeDlCount > 0) "DOWNLOADING" else null,
-                            trailingValue = if (activeDlCount > 0) "$activeDlCount" else "$downloadedCount",
-                            onClick = onOpenDownloads
-                        )
-                    }
-                }
-            }
-        }
-
-        // APPEARANCE & LYRICS Card
-        if (matches("appearance", "amoled", "black", "light", "dark", "system", "theme", "font", "screen", "awake", "dynamic", "vinyl", "turntable", "player", "color", "accent", "badge", "lyrics", "lrclib")) {
-            item {
-                SettingsCardContainer(sectionLabel = "APPEARANCE & LYRICS") {
-                    if (matches("appearance", "amoled", "black", "light", "dark", "system", "theme", "font", "screen", "awake", "dynamic", "vinyl", "turntable", "player", "color", "accent", "badge")) {
-                        SettingsNavRow(
-                            icon = Icons.Rounded.Palette,
-                            title = "Appearance",
-                            subtitle = "${settings.appThemeSurface.label} • ${settings.appFontStyle.label} • ${settings.playerVisualStyle.label}",
-                            onClick = onOpenAppearance
-                        )
-                        if (matches("lyrics", "lrclib", "synced")) {
-                            SettingsRowDivider()
+                SettingsCardContainer(sectionLabel = "PERSONALIZE") {
+                    val rows = buildList<@Composable () -> Unit> {
+                        if (showPersonalizeHubRow) {
+                            add {
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Palette,
+                                    title = "Personalize",
+                                    subtitle = "${settings.appThemeSurface.label} • ${settings.playerVisualStyle.label} • ${settings.playerLayoutMode.label}",
+                                    onClick = { onOpenAppearance(null) }
+                                )
+                            }
+                        }
+                        matchedPersonalizeShortcuts.forEach { cat ->
+                            add {
+                                SettingsNavRow(
+                                    icon = cat.icon,
+                                    title = cat.title,
+                                    subtitle = cat.subtitle,
+                                    trailingValue = "Open",
+                                    onClick = { onOpenAppearance(cat) }
+                                )
+                            }
                         }
                     }
-                    if (matches("lyrics", "lrclib", "synced")) {
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.Lyrics,
-                            title = "LRCLIB Synced Lyrics",
-                            subtitle = "Auto-fetch time-synced lyrics & cache offline",
-                            checked = settings.lrclibSyncedLyrics,
-                            onCheckedChange = { v -> onUpdateSettings { it.copy(lrclibSyncedLyrics = v) } }
-                        )
+                    rows.forEachIndexed { idx, row ->
+                        row()
+                        if (idx < rows.lastIndex) SettingsRowDivider()
                     }
                 }
             }
         }
 
-        // ABOUT Card (clickable -> opens dedicated AboutScreen)
-        if (matches("about", "audra", "version", "patch", "changelog", "notes", "eljan", "1nsayne", "developer", "github", "coffee", "kape", "donate", "support", "email")) {
+        // 4. PLAYBACK & AUDIO (Clean 4-row DSP & playback section — zero dangling dividers!)
+        if (audioRows.isNotEmpty()) {
+            item {
+                SettingsCardContainer(sectionLabel = "PLAYBACK & AUDIO") {
+                    audioRows.forEachIndexed { idx, row ->
+                        row()
+                        if (idx < audioRows.lastIndex) SettingsRowDivider()
+                    }
+                }
+            }
+        }
+
+        // 5. STREAMING & LIBRARY (Streaming quality, download policy, offline downloads, local folder scan)
+        if (libraryStreamRows.isNotEmpty()) {
+            item {
+                SettingsCardContainer(sectionLabel = "STREAMING & LIBRARY") {
+                    libraryStreamRows.forEachIndexed { idx, row ->
+                        row()
+                        if (idx < libraryStreamRows.lastIndex) SettingsRowDivider()
+                    }
+                }
+            }
+        }
+
+        // 6. ABOUT
+        if (showAbout) {
             item {
                 SettingsCardContainer(sectionLabel = "ABOUT") {
                     Row(
@@ -576,109 +736,85 @@ private fun StreamQualityPickerScreen(
     onSelect: (StreamQualityPreset) -> Unit,
     onBack: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(SettingsBg)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding)
+        contentPadding = PaddingValues(top = 8.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(SettingsCardBg)
-                        .border(0.75.dp, LocalAudraPalette.current.borderColor, CircleShape)
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = SettingsTextPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                AudraBackButton(onClick = onBack)
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.7).sp
+                        letterSpacing = (-0.6).sp
                     ),
                     color = SettingsTextPrimary
                 )
-
-                Spacer(modifier = Modifier.height(18.dp))
             }
         }
 
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-            ) {
+            SettingsCardContainer(sectionLabel = "AUDIO QUALITY") {
                 StreamQualityPreset.entries.forEachIndexed { idx, preset ->
                     val selected = preset == selectedPreset
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(preset) }
-                            .padding(vertical = 16.dp)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(preset)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 15.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = preset.label,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 16.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    fontSize = 15.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
                                 color = SettingsTextPrimary
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = preset.subtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp
-                                ),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
                                 color = SettingsLabelGray
                             )
                         }
                         if (selected) {
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = "Selected",
-                                tint = SettingsTextPrimary,
-                                modifier = Modifier.size(22.dp)
+                                tint = LocalAudraPalette.current.primaryGlow,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-
                     if (idx < StreamQualityPreset.entries.lastIndex) {
-                        HorizontalDivider(
-                            color = SettingsDivider,
-                            thickness = 0.6.dp
-                        )
+                        HorizontalDivider(color = SettingsDivider, thickness = 0.6.dp, modifier = Modifier.padding(horizontal = 16.dp))
                     }
                 }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = footerNote,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                    color = SettingsLabelGray
-                )
             }
+        }
+
+        item {
+            Text(
+                text = footerNote,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                color = SettingsLabelGray,
+                modifier = Modifier.padding(horizontal = 22.dp)
+            )
         }
     }
 }
@@ -690,109 +826,85 @@ private fun DownloadNetworkPickerScreen(
     onSelect: (DownloadNetworkPolicy) -> Unit,
     onBack: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(SettingsBg)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding)
+        contentPadding = PaddingValues(top = 8.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(SettingsCardBg)
-                        .border(0.75.dp, LocalAudraPalette.current.borderColor, CircleShape)
-                        .clickable(onClick = onBack)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Back",
-                        tint = SettingsTextPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                AudraBackButton(onClick = onBack)
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "Download Network",
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.7).sp
+                        letterSpacing = (-0.6).sp
                     ),
                     color = SettingsTextPrimary
                 )
-
-                Spacer(modifier = Modifier.height(18.dp))
             }
         }
 
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-            ) {
+            SettingsCardContainer(sectionLabel = "ALLOWED NETWORKS") {
                 DownloadNetworkPolicy.entries.forEachIndexed { idx, policy ->
                     val selected = policy == selectedPolicy
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(policy) }
-                            .padding(vertical = 16.dp)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(policy)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 15.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = policy.label,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 16.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    fontSize = 15.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
                                 color = SettingsTextPrimary
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = policy.subtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp
-                                ),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
                                 color = SettingsLabelGray
                             )
                         }
                         if (selected) {
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = "Selected",
-                                tint = SettingsTextPrimary,
-                                modifier = Modifier.size(22.dp)
+                                tint = LocalAudraPalette.current.primaryGlow,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-
                     if (idx < DownloadNetworkPolicy.entries.lastIndex) {
-                        HorizontalDivider(
-                            color = SettingsDivider,
-                            thickness = 0.6.dp
-                        )
+                        HorizontalDivider(color = SettingsDivider, thickness = 0.6.dp, modifier = Modifier.padding(horizontal = 16.dp))
                     }
                 }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = "Active downloads pause automatically when your connection doesn't match and resume with saved progress when eligible.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
-                    color = SettingsLabelGray
-                )
             }
+        }
+
+        item {
+            Text(
+                text = "Active downloads pause automatically when your connection doesn't match and resume with saved progress when eligible.",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
+                color = SettingsLabelGray,
+                modifier = Modifier.padding(horizontal = 22.dp)
+            )
         }
     }
 }
@@ -846,11 +958,11 @@ private fun SettingsCardContainer(
                 text = sectionLabel,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.8.sp
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.85.sp
                 ),
                 color = SettingsLabelGray,
-                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
             )
         }
         Column(
@@ -858,6 +970,7 @@ private fun SettingsCardContainer(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
                 .background(SettingsCardBg)
+                .border(0.75.dp, SettingsCardBorder, RoundedCornerShape(20.dp))
         ) {
             content()
         }
@@ -950,13 +1063,17 @@ private fun SettingsSwitchRow(
     onRowClick: (() -> Unit)? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .then(
                 if (onRowClick != null) Modifier.clickable(onClick = onRowClick)
-                else Modifier.clickable(enabled = enabled) { onCheckedChange(!checked) }
+                else Modifier.clickable(enabled = enabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(!checked)
+                }
             )
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
@@ -1023,9 +1140,14 @@ internal fun AudraIosSwitch(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val isLight = LocalAudraPalette.current.isLight
+    val haptic = LocalHapticFeedback.current
+    val disabledTrack = if (isLight) Color(0xFFE5E5EA) else Color(0xFF28282C)
+    val disabledThumb = if (isLight) Color(0xFFB5B5BE) else Color(0xFF74747A)
+
     val trackColor by animateColorAsState(
         targetValue = when {
-            !enabled -> Color(0xFF28282C)
+            !enabled -> disabledTrack
             checked -> SettingsSwitchGreen
             else -> SettingsSwitchOff
         },
@@ -1049,14 +1171,17 @@ internal fun AudraIosSwitch(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
-            ) { onCheckedChange(!checked) }
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
     ) {
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
                 .size(26.dp)
                 .clip(CircleShape)
-                .background(if (enabled) Color.White else Color(0xFF8E8E93))
+                .background(if (enabled) Color.White else disabledThumb)
         )
     }
 }

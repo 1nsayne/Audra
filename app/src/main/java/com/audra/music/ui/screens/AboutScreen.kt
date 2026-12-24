@@ -228,12 +228,12 @@ fun AboutScreen(
         contentPadding = PaddingValues(top = 8.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Back Button + Header
+        // Back Button + Header (unified 18dp margin, AudraBackButton, 32sp bold title)
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 18.dp)
             ) {
                 AudraBackButton(onClick = onBack)
 
@@ -243,7 +243,7 @@ fun AboutScreen(
                     text = "About",
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 34.sp,
+                        fontSize = 32.sp,
                         letterSpacing = (-0.6).sp
                     ),
                     color = AboutTextPrimary
@@ -257,9 +257,10 @@ fun AboutScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .padding(horizontal = 18.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(AboutCardBg)
+                    .border(0.75.dp, LocalAudraPalette.current.borderColor, RoundedCornerShape(20.dp))
                     .padding(horizontal = 20.dp, vertical = 24.dp)
             ) {
                 Image(
@@ -424,14 +425,14 @@ private fun AboutCardSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 18.dp)
     ) {
         Text(
             text = sectionLabel,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.9.sp,
-                fontSize = 11.5.sp
+                letterSpacing = 0.85.sp,
+                fontSize = 11.sp
             ),
             color = AboutLabelGray,
             modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
@@ -439,8 +440,9 @@ private fun AboutCardSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(AboutCardBg)
+                .border(0.75.dp, LocalAudraPalette.current.borderColor, RoundedCornerShape(20.dp))
         ) {
             content()
         }

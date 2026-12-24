@@ -34,6 +34,7 @@ import com.audra.music.ui.theme.AudraAccentCyan
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
+import com.audra.music.ui.theme.LocalAudraLayout
 import com.audra.music.ui.theme.LocalAudraPalette
 
 @Composable
@@ -49,10 +50,13 @@ fun TrackRow(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAudraPalette.current
+    val layout = LocalAudraLayout.current
     val isLight = palette.isLight
     val activeBg = if (isLight) Color(0xFFE8E8EE) else track.artwork.primaryColor.copy(alpha = 0.14f)
     val activeTitleColor = if (isLight) palette.textPrimary else track.artwork.accentColor
     val downloadTint = if (isLight) Color(0xFF0284C7) else AudraAccentCyan
+    val vPad = (9f * layout.densityScale).dp.coerceIn(6.dp, 13.dp)
+    val artDim = (50f * (0.94f + (layout.densityScale - 1f) * 0.55f)).dp.coerceIn(44.dp, 56.dp)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -61,7 +65,7 @@ fun TrackRow(
             .clip(RoundedCornerShape(14.dp))
             .background(if (isActive) activeBg else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp)
+            .padding(horizontal = 12.dp, vertical = vPad)
     ) {
         if (trackIndex != null) {
             Box(
@@ -84,10 +88,10 @@ fun TrackRow(
             Spacer(modifier = Modifier.width(8.dp))
         }
 
-        Box(modifier = Modifier.size(50.dp)) {
+        Box(modifier = Modifier.size(artDim)) {
             AudraArtwork(
                 spec = track.artwork,
-                modifier = Modifier.size(50.dp),
+                modifier = Modifier.size(artDim),
                 cornerRadius = 11.dp
             )
             if (isActive && trackIndex == null) {

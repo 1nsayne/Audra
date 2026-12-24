@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.audra.music.data.model.AppFontStyle
+import com.audra.music.data.model.UiDensity
 
 @Immutable
 data class AudraDynamicPalette(
@@ -34,6 +35,7 @@ val LocalAudraPalette = staticCompositionLocalOf { AudraDynamicPalette() }
 fun AudraTheme(
     dynamicPalette: AudraDynamicPalette = AudraDynamicPalette(),
     fontStyle: AppFontStyle = AppFontStyle.SYSTEM,
+    uiDensity: UiDensity = UiDensity.COMFORTABLE,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (dynamicPalette.isLight) {
@@ -71,7 +73,7 @@ fun AudraTheme(
     }
 
     val typography = remember(fontStyle) { audraTypographyFor(fontStyle) }
-    val layoutMetrics = rememberAudraLayoutMetrics()
+    val layoutMetrics = rememberAudraLayoutMetrics(uiDensity)
 
     CompositionLocalProvider(
         LocalAudraPalette provides dynamicPalette,

@@ -100,17 +100,17 @@ fun AccountIntegrationsScreen(
         contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // Top Circular Back + Bold Title
+        // Top Circular Back + Bold Title (unified 18dp margin, AudraBackButton, 32sp bold)
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 AudraBackButton(onClick = onBack)
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "Account & integrations",
                     style = MaterialTheme.typography.displaySmall.copy(
-                        fontSize = 30.sp,
+                        fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.6).sp
                     ),

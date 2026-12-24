@@ -65,12 +65,19 @@ import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
 import com.audra.music.data.model.ListenTogetherState
+import com.audra.music.data.model.LyricsAlignment
+import com.audra.music.data.model.LyricsHighlightStyle
+import com.audra.music.data.model.LyricsTextSize
 import com.audra.music.data.model.MiniPlayerStyle
 import com.audra.music.data.model.MoodCategoryShelf
 import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.NavBarStyle
 import com.audra.music.data.model.NowPlayingBgStyle
+import com.audra.music.data.model.PlayButtonStyle
+import com.audra.music.data.model.PlaybackTimeStyle
+import com.audra.music.data.model.PlayerLayoutMode
+import com.audra.music.data.model.PlayerParticleEffect
 import com.audra.music.data.model.PlayerVisualStyle
 import com.audra.music.data.model.ProgressBarStyle
 import com.audra.music.data.model.QualityTier
@@ -81,8 +88,11 @@ import com.audra.music.data.model.SearchResultsBundle
 import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.SpotifyAccountInfo
 import com.audra.music.data.model.StreamQualityPreset
+import com.audra.music.data.model.TonearmColorStyle
+import com.audra.music.data.model.TonearmStyle
 import com.audra.music.data.model.Track
 import com.audra.music.data.model.TrackRelatedContent
+import com.audra.music.data.model.UiDensity
 import com.audra.music.data.model.VinylDeckFinish
 import com.audra.music.data.model.YouTubeAccountInfo
 import com.audra.music.data.network.NetworkConnectionState
@@ -546,8 +556,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         vinylDeckFinish = runCatching { VinylDeckFinish.valueOf(saved.vinylDeckFinish) }.getOrDefault(VinylDeckFinish.SILVER_STUDIO),
                         navBarStyle = runCatching { NavBarStyle.valueOf(saved.navBarStyle) }.getOrDefault(NavBarStyle.FLOATING_GLASS),
                         miniPlayerStyle = runCatching { MiniPlayerStyle.valueOf(saved.miniPlayerStyle) }.getOrDefault(MiniPlayerStyle.COLORED_GLASS),
-                        progressBarStyle = runCatching { ProgressBarStyle.valueOf(saved.progressBarStyle) }.getOrDefault(ProgressBarStyle.SMOOTH),
-                        nowPlayingBgStyle = runCatching { NowPlayingBgStyle.valueOf(saved.nowPlayingBgStyle) }.getOrDefault(NowPlayingBgStyle.AMBIENT_WASH),
+                        progressBarStyle = ProgressBarStyle.fromSaved(saved.progressBarStyle),
+                        nowPlayingBgStyle = NowPlayingBgStyle.fromSaved(saved.nowPlayingBgStyle),
                         showSourcePillInPlayer = saved.showSourcePillInPlayer,
                         showInlineLyricsInPlayer = saved.showInlineLyricsInPlayer,
                         appThemeSurface = AppThemeSurface.fromSaved(saved.appThemeSurface),
@@ -558,7 +568,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         downloadNetworkPolicy = DownloadNetworkPolicy.fromSaved(saved.downloadNetworkPolicy),
                         ytStreamingQuality = StreamQualityPreset.fromSaved(saved.wifiStreamingQuality, StreamQualityPreset.LOSSLESS).label,
                         appAccentStyle = runCatching { AppAccentStyle.valueOf(saved.appAccentStyle) }.getOrDefault(AppAccentStyle.DYNAMIC),
-                        artworkCornerStyle = runCatching { ArtworkCornerStyle.valueOf(saved.artworkCornerStyle) }.getOrDefault(ArtworkCornerStyle.ROUNDED),
+                        customAccentArgb = saved.customAccentArgb,
+                        artworkCornerStyle = ArtworkCornerStyle.fromSaved(saved.artworkCornerStyle),
+                        uiDensity = UiDensity.fromSaved(saved.uiDensity),
+                        playerLayoutMode = PlayerLayoutMode.fromSaved(saved.playerLayoutMode),
+                        tonearmStyle = TonearmStyle.fromSaved(saved.tonearmStyle),
+                        tonearmColor = TonearmColorStyle.fromSaved(saved.tonearmColor),
+                        playbackTimeStyle = PlaybackTimeStyle.fromSaved(saved.playbackTimeStyle),
+                        playButtonStyle = PlayButtonStyle.fromSaved(saved.playButtonStyle),
+                        particleEffect = PlayerParticleEffect.fromSaved(saved.particleEffect),
+                        smoothAlbumTransitions = saved.smoothAlbumTransitions,
+                        animatedPlayButton = saved.animatedPlayButton,
+                        rotatingCircularArt = saved.rotatingCircularArt,
+                        hapticFeedbackEnabled = saved.hapticFeedbackEnabled,
+                        swipeGesturesEnabled = saved.swipeGesturesEnabled,
+                        pageTransitionsEnabled = saved.pageTransitionsEnabled,
+                        lyricsTextSize = LyricsTextSize.fromSaved(saved.lyricsTextSize),
+                        lyricsAlignment = LyricsAlignment.fromSaved(saved.lyricsAlignment),
+                        lyricsHighlightStyle = LyricsHighlightStyle.fromSaved(saved.lyricsHighlightStyle),
+                        lyricsAutoScroll = saved.lyricsAutoScroll,
+                        lyricsShowTimestamps = saved.lyricsShowTimestamps,
                         nowPlayingAmbientGlow = saved.nowPlayingAmbientGlow,
                         vinylTonearmMotion = saved.vinylTonearmMotion,
                         homeSectionOrder = HomeSectionId.parseOrder(saved.homeSectionOrderCsv),
@@ -5808,7 +5837,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 cellularStreamingQuality = s.cellularStreamingQuality.name,
                 downloadNetworkPolicy = s.downloadNetworkPolicy.name,
                 appAccentStyle = s.appAccentStyle.name,
+                customAccentArgb = s.customAccentArgb,
                 artworkCornerStyle = s.artworkCornerStyle.name,
+                uiDensity = s.uiDensity.name,
+                playerLayoutMode = s.playerLayoutMode.name,
+                tonearmStyle = s.tonearmStyle.name,
+                tonearmColor = s.tonearmColor.name,
+                playbackTimeStyle = s.playbackTimeStyle.name,
+                playButtonStyle = s.playButtonStyle.name,
+                particleEffect = s.particleEffect.name,
+                smoothAlbumTransitions = s.smoothAlbumTransitions,
+                animatedPlayButton = s.animatedPlayButton,
+                rotatingCircularArt = s.rotatingCircularArt,
+                hapticFeedbackEnabled = s.hapticFeedbackEnabled,
+                swipeGesturesEnabled = s.swipeGesturesEnabled,
+                pageTransitionsEnabled = s.pageTransitionsEnabled,
+                lyricsTextSize = s.lyricsTextSize.name,
+                lyricsAlignment = s.lyricsAlignment.name,
+                lyricsHighlightStyle = s.lyricsHighlightStyle.name,
+                lyricsAutoScroll = s.lyricsAutoScroll,
+                lyricsShowTimestamps = s.lyricsShowTimestamps,
                 nowPlayingAmbientGlow = s.nowPlayingAmbientGlow,
                 vinylTonearmMotion = s.vinylTonearmMotion
             )

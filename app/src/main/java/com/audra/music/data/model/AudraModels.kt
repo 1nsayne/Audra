@@ -355,14 +355,149 @@ enum class MiniPlayerStyle(val label: String, val subtitle: String) {
 enum class ProgressBarStyle(val label: String) {
     SMOOTH("Smooth"),
     WAVY("Wavy"),
-    MINIMAL("Minimal")
+    WAVEFORM("Waveform"),
+    RING_DOT("Ring"),
+    MINIMAL("Minimal");
+
+    companion object {
+        fun fromSaved(raw: String?): ProgressBarStyle =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(SMOOTH)
+    }
+}
+
+enum class PlaybackTimeStyle(val label: String, val previewSample: String) {
+    ELAPSED_TOTAL("Elapsed / Total", "1:24 · 3:45"),
+    ELAPSED_REMAINING("Remaining", "1:24 · -2:21"),
+    CENTER_PILL("Center Pill", "01:24 / 03:45"),
+    PERCENTAGE("Percent", "1:24 · 37%"),
+    HIDDEN("Hidden", "Clean view");
+
+    companion object {
+        fun fromSaved(raw: String?): PlaybackTimeStyle =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(ELAPSED_TOTAL)
+    }
 }
 
 enum class NowPlayingBgStyle(val label: String) {
-    AMBIENT_WASH("Ambient Wash"),
-    SUBTLE_TINT("Subtle Tint"),
+    AMBIENT_WASH("Gradient"),
+    BLURRED_ART("Blurred Art"),
+    MUSIC_REACTIVE("Reactive"),
     SPOTLIGHT("Spotlight"),
-    PURE_DARK("Pure Dark")
+    SUBTLE_TINT("Subtle"),
+    PURE_DARK("Solid");
+
+    companion object {
+        fun fromSaved(raw: String?): NowPlayingBgStyle =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(AMBIENT_WASH)
+    }
+}
+
+enum class PlayerLayoutMode(val label: String, val subtitle: String) {
+    MINIMAL("Minimal", "Centered clean typography & zen controls"),
+    CLASSIC("Classic", "Balanced studio layout with badges & dock"),
+    MODERN("Modern", "Top hi-fi spec bar & expressive controls");
+
+    companion object {
+        fun fromSaved(raw: String?): PlayerLayoutMode =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(CLASSIC)
+    }
+}
+
+enum class TonearmStyle(val label: String, val subtitle: String) {
+    REALISTIC("Realistic", "Machined gimbal, counterweight & stylus"),
+    CLASSIC("Classic", "Audiophile rounded pivot & straight arm"),
+    MINIMAL("Minimal", "Ultra-slim precision hairline wand"),
+    NONE("Hidden", "Clean floating spinning disc");
+
+    companion object {
+        fun fromSaved(raw: String?): TonearmStyle =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(REALISTIC)
+    }
+}
+
+enum class TonearmColorStyle(
+    val label: String,
+    val lightMetal: Color?,
+    val darkMetal: Color?,
+    val housingColor: Color
+) {
+    SILVER("Silver", Color(0xFFE6E9F0), Color(0xFF7B8190), Color(0xFF191B21)),
+    MATTE_BLACK("Stealth", Color(0xFF474B57), Color(0xFF1A1C22), Color(0xFF0E1014)),
+    GOLD("Warm Gold", Color(0xFFF3D27E), Color(0xFF966B1F), Color(0xFF1F1B14)),
+    ROSE_COPPER("Copper", Color(0xFFF2B394), Color(0xFF9A563E), Color(0xFF211715)),
+    ACCENT("Accent", null, null, Color(0xFF171920));
+
+    companion object {
+        fun fromSaved(raw: String?): TonearmColorStyle =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(SILVER)
+    }
+}
+
+enum class PlayerParticleEffect(val label: String) {
+    NONE("Off"),
+    SPARKLES("Sparkles"),
+    EMBERS("Embers"),
+    COSMIC("Cosmic"),
+    PETALS("Petals");
+
+    companion object {
+        fun fromSaved(raw: String?): PlayerParticleEffect =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(NONE)
+    }
+}
+
+enum class PlayButtonStyle(val label: String) {
+    CIRCLE("Circle"),
+    SQUIRCLE("Rounded Sq"),
+    GLOW("Accent Glow");
+
+    companion object {
+        fun fromSaved(raw: String?): PlayButtonStyle =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(CIRCLE)
+    }
+}
+
+enum class UiDensity(val label: String, val scale: Float) {
+    COMPACT("Compact", 0.86f),
+    COMFORTABLE("Comfortable", 1.0f),
+    SPACIOUS("Spacious", 1.14f);
+
+    companion object {
+        fun fromSaved(raw: String?): UiDensity =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(COMFORTABLE)
+    }
+}
+
+enum class LyricsTextSize(val label: String, val activeSp: Float, val inactiveSp: Float) {
+    SMALL("Compact", 21f, 18f),
+    MEDIUM("Standard", 25f, 21f),
+    LARGE("Large", 30f, 24f);
+
+    companion object {
+        fun fromSaved(raw: String?): LyricsTextSize =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(MEDIUM)
+    }
+}
+
+enum class LyricsAlignment(val label: String) {
+    LEFT("Left"),
+    CENTER("Centered");
+
+    companion object {
+        fun fromSaved(raw: String?): LyricsAlignment =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(LEFT)
+    }
+}
+
+enum class LyricsHighlightStyle(val label: String) {
+    BRIGHT("Crisp White"),
+    ACCENT_GLOW("Accent Color"),
+    PILL("Highlighted Card");
+
+    companion object {
+        fun fromSaved(raw: String?): LyricsHighlightStyle =
+            runCatching { valueOf(raw.orEmpty()) }.getOrDefault(BRIGHT)
+    }
 }
 
 enum class AppThemeSurface(val label: String) {
@@ -414,7 +549,9 @@ enum class AppFontStyle(
     SYSTEM("System", "System (Default)", "Default device font"),
     YOUTUBE_MUSIC("YT Music", "Plus Jakarta Sans (YT Music)", "Bold geometric sans"),
     APPLE_MUSIC("Apple Music", "Inter (Apple Music)", "Clean neo-grotesque"),
-    SPOTIFY("Spotify", "DM Sans (Spotify)", "Rounded circular sans");
+    SPOTIFY("Spotify", "DM Sans (Spotify)", "Rounded circular sans"),
+    EDITORIAL_SERIF("Editorial", "Editorial Serif", "Timeless serif elegance"),
+    STUDIO_MONO("Studio Mono", "Studio Mono", "Crisp technical hi-fi mono");
 
     companion object {
         fun fromSaved(raw: String?): AppFontStyle =
@@ -496,18 +633,33 @@ enum class KeepScreenOnMode(val label: String, val subtitle: String) {
 
 enum class AppAccentStyle(val label: String, val swatchColor: Color?) {
     DYNAMIC("Dynamic", null),
+    CUSTOM("Custom", null),
     ROSE("Rose", Color(0xFFFF3B6B)),
     CYAN("Cyan", Color(0xFF38BDF8)),
     AMBER("Amber", Color(0xFFF59E0B)),
     EMERALD("Emerald", Color(0xFF1DB954)),
     VIOLET("Violet", Color(0xFFA855F7)),
-    WHITE("Mono", Color(0xFFF4F4F6))
+    WHITE("Mono", Color(0xFFF4F4F6));
+
+    fun resolveColor(customAccentArgb: Long): Color? = when (this) {
+        DYNAMIC -> null
+        CUSTOM -> Color(customAccentArgb.toInt())
+        else -> swatchColor
+    }
 }
 
 enum class ArtworkCornerStyle(val label: String, val radiusDp: Int) {
-    SHARP("Sharp", 10),
-    ROUNDED("Rounded", 24),
-    SOFT("Soft", 36)
+    SQUARE("Square", 6),
+    ROUNDED("Rounded", 22),
+    CIRCULAR("Circular", 999);
+
+    companion object {
+        fun fromSaved(raw: String?): ArtworkCornerStyle = when (raw?.uppercase()) {
+            "SQUARE", "SHARP" -> SQUARE
+            "CIRCULAR", "CIRCLE" -> CIRCULAR
+            else -> ROUNDED
+        }
+    }
 }
 
 enum class HomeSectionId(
@@ -630,7 +782,26 @@ data class SettingsState(
     val appFontStyle: AppFontStyle = AppFontStyle.SYSTEM,
     val keepScreenOnMode: KeepScreenOnMode = KeepScreenOnMode.OFF,
     val appAccentStyle: AppAccentStyle = AppAccentStyle.DYNAMIC,
+    val customAccentArgb: Long = 0xFFFF3B6BL,
     val artworkCornerStyle: ArtworkCornerStyle = ArtworkCornerStyle.ROUNDED,
+    val uiDensity: UiDensity = UiDensity.COMFORTABLE,
+    val playerLayoutMode: PlayerLayoutMode = PlayerLayoutMode.CLASSIC,
+    val tonearmStyle: TonearmStyle = TonearmStyle.REALISTIC,
+    val tonearmColor: TonearmColorStyle = TonearmColorStyle.SILVER,
+    val playbackTimeStyle: PlaybackTimeStyle = PlaybackTimeStyle.ELAPSED_TOTAL,
+    val playButtonStyle: PlayButtonStyle = PlayButtonStyle.CIRCLE,
+    val particleEffect: PlayerParticleEffect = PlayerParticleEffect.NONE,
+    val smoothAlbumTransitions: Boolean = true,
+    val animatedPlayButton: Boolean = true,
+    val rotatingCircularArt: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
+    val swipeGesturesEnabled: Boolean = true,
+    val pageTransitionsEnabled: Boolean = true,
+    val lyricsTextSize: LyricsTextSize = LyricsTextSize.MEDIUM,
+    val lyricsAlignment: LyricsAlignment = LyricsAlignment.LEFT,
+    val lyricsHighlightStyle: LyricsHighlightStyle = LyricsHighlightStyle.BRIGHT,
+    val lyricsAutoScroll: Boolean = true,
+    val lyricsShowTimestamps: Boolean = true,
     val nowPlayingAmbientGlow: Boolean = true,
     val vinylTonearmMotion: Boolean = true,
     val homeSectionOrder: List<HomeSectionId> = HomeSectionId.DEFAULT_ORDER,

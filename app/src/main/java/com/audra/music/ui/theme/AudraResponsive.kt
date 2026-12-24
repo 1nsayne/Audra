@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.audra.music.data.model.UiDensity
 
 enum class AudraWindowWidthClass {
     COMPACT_SMALL, // < 360dp (small phones / high display scaling)
@@ -33,19 +34,21 @@ data class AudraLayoutMetrics(
     val wideColumnCardWidth: Dp = 314.dp,
     val shelfCardSize: Dp = 152.dp,
     val collectionHeroArtSize: Dp = 232.dp,
-    val queueSheetHeight: Dp = 440.dp
+    val queueSheetHeight: Dp = 440.dp,
+    val uiDensity: UiDensity = UiDensity.COMFORTABLE,
+    val densityScale: Float = 1.0f
 )
 
 val LocalAudraLayout = compositionLocalOf { AudraLayoutMetrics() }
 
 @Composable
-fun rememberAudraLayoutMetrics(): AudraLayoutMetrics {
+fun rememberAudraLayoutMetrics(uiDensity: UiDensity = UiDensity.COMFORTABLE): AudraLayoutMetrics {
     val config = LocalConfiguration.current
     val widthDp = config.screenWidthDp.coerceAtLeast(280)
     val heightDp = config.screenHeightDp.coerceAtLeast(360)
     val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE || widthDp > heightDp
 
-    return remember(widthDp, heightDp, isLandscape) {
+    return remember(widthDp, heightDp, isLandscape, uiDensity) {
         val widthClass = when {
             widthDp < 360 -> AudraWindowWidthClass.COMPACT_SMALL
             widthDp < 600 -> AudraWindowWidthClass.STANDARD
@@ -94,11 +97,12 @@ fun rememberAudraLayoutMetrics(): AudraLayoutMetrics {
         val wideColumnCardWidth = (effectiveContentWidth - horizontalPadding * 2 - 32.dp)
             .coerceIn(244.dp, 356.dp)
 
+        val densityScale = uiDensity.scale
         val shelfCardSize = when (widthClass) {
-            AudraWindowWidthClass.COMPACT_SMALL -> 136.dp
-            AudraWindowWidthClass.STANDARD -> 152.dp
-            AudraWindowWidthClass.MEDIUM -> 168.dp
-            AudraWindowWidthClass.EXPANDED -> 182.dp
+            AudraWindowWidthClass.COMPACT_SMALL -> (136f * (0.94f + (densityScale - 1f) * 0.45f)).dp
+            AudraWindowWidthClass.STANDARD -> (152f * (1f + (densityScale - 1f) * 0.45f)).dp
+            AudraWindowWidthClass.MEDIUM -> (168f * (1f + (densityScale - 1f) * 0.45f)).dp
+            AudraWindowWidthClass.EXPANDED -> (182f * (1f + (densityScale - 1f) * 0.45f)).dp
         }
 
         val collectionHeroArtSize = (minOf(widthDp, heightDp).dp * 0.54f)
@@ -123,7 +127,9 @@ fun rememberAudraLayoutMetrics(): AudraLayoutMetrics {
             wideColumnCardWidth = wideColumnCardWidth,
             shelfCardSize = shelfCardSize,
             collectionHeroArtSize = collectionHeroArtSize,
-            queueSheetHeight = queueSheetHeight
+            queueSheetHeight = queueSheetHeight,
+            uiDensity = uiDensity,
+            densityScale = densityScale
         )
     }
 }

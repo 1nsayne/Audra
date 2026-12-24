@@ -682,8 +682,15 @@ private fun YtMusicLyricsPage(
         }
     }
 
-    LaunchedEffect(activeIndex, uiState.currentTrack.id) {
-        if (activeIndex >= 0 && activeIndex < lyrics.size) {
+    val lyricsSize = uiState.settings.lyricsTextSize
+    val lyricsAlign = uiState.settings.lyricsAlignment
+    val lyricsHighlight = uiState.settings.lyricsHighlightStyle
+    val lyricsAutoScroll = uiState.settings.lyricsAutoScroll
+    val lyricsShowTs = uiState.settings.lyricsShowTimestamps
+    val accentGlow = LocalAudraPalette.current.primaryGlow
+
+    LaunchedEffect(activeIndex, uiState.currentTrack.id, lyricsAutoScroll) {
+        if (lyricsAutoScroll && activeIndex >= 0 && activeIndex < lyrics.size) {
             listState.animateScrollToItem(
                 index = (activeIndex - 2).coerceAtLeast(0)
             )
@@ -763,21 +770,53 @@ private fun YtMusicLyricsPage(
                         isPast -> 0.42f
                         else -> 0.56f
                     }
-                    Text(
-                        text = if (line.isInstrumental) "♪  ♪  ♪" else line.text,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontSize = if (isCurrent) 24.sp else 21.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                            lineHeight = if (isCurrent) 33.sp else 30.sp,
-                            letterSpacing = (-0.2).sp
-                        ),
-                        color = primaryText.copy(alpha = lineAlpha),
+                    val lineColor = when {
+                        isCurrent && lyricsHighlight == com.audra.music.data.model.LyricsHighlightStyle.ACCENT_GLOW -> accentGlow
+                        else -> primaryText.copy(alpha = lineAlpha)
+                    }
+                    val lineBg = if (isCurrent && lyricsHighlight == com.audra.music.data.model.LyricsHighlightStyle.PILL) {
+                        primaryText.copy(alpha = 0.11f)
+                    } else Color.Transparent
+                    val align = if (lyricsAlign == com.audra.music.data.model.LyricsAlignment.CENTER) {
+                        androidx.compose.ui.text.style.TextAlign.Center
+                    } else {
+                        androidx.compose.ui.text.style.TextAlign.Start
+                    }
+                    Column(
+                        horizontalAlignment = if (lyricsAlign == com.audra.music.data.model.LyricsAlignment.CENTER) {
+                            Alignment.CenterHorizontally
+                        } else Alignment.Start,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(lineBg)
                             .clickable { onSeekToSeconds(line.timeSec) }
-                            .padding(vertical = 2.dp)
-                    )
+                            .padding(
+                                vertical = if (isCurrent && lyricsHighlight == com.audra.music.data.model.LyricsHighlightStyle.PILL) 8.dp else 2.dp,
+                                horizontal = if (isCurrent && lyricsHighlight == com.audra.music.data.model.LyricsHighlightStyle.PILL) 10.dp else 0.dp
+                            )
+                    ) {
+                        Text(
+                            text = if (line.isInstrumental) "♪  ♪  ♪" else line.text,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = if (isCurrent) lyricsSize.activeSp.sp else lyricsSize.inactiveSp.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                lineHeight = if (isCurrent) (lyricsSize.activeSp + 9f).sp else (lyricsSize.inactiveSp + 8f).sp,
+                                letterSpacing = (-0.2).sp
+                            ),
+                            textAlign = align,
+                            color = lineColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (isCurrent && lyricsShowTs) {
+                            Text(
+                                text = formatDuration(line.timeSec),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = accentGlow.copy(alpha = 0.82f),
+                                modifier = Modifier.padding(top = 3.dp)
+                            )
+                        }
+                    }
                 }
 
                 item(key = "lyrics_source_footer") {
