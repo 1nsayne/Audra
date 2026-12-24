@@ -26,7 +26,10 @@ data class NetworkStatus(
     val showBanner: Boolean = false,
     val isOnWifi: Boolean = true,
     val isOnCellular: Boolean = false
-)
+) {
+    val isOffline: Boolean
+        get() = state == NetworkConnectionState.OFFLINE
+}
 
 /**
  * Monitors real-time Android network connectivity and stream/buffering latency to surface

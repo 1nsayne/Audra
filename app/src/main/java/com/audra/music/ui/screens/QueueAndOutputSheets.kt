@@ -147,10 +147,15 @@ fun QueueBottomSheet(
     val isLight = palette.isLight
     val scope = rememberCoroutineScope()
 
-    // YouTube Music 3-tab HorizontalPager: 0 = UP NEXT, 1 = LYRICS, 2 = RELATED
+    // Offline / Local-Only Mode shows 2 clean tabs (UP NEXT | LYRICS); Online shows 3 (UP NEXT | LYRICS | RELATED)
+    val tabTitles = if (uiState.isOfflineExperience) {
+        listOf("UP NEXT", "LYRICS")
+    } else {
+        listOf("UP NEXT", "LYRICS", "RELATED")
+    }
     val pagerState = rememberPagerState(
-        initialPage = initialTab.coerceIn(0, 2),
-        pageCount = { 3 }
+        initialPage = initialTab.coerceIn(0, tabTitles.lastIndex),
+        pageCount = { tabTitles.size }
     )
 
     // Tinted YT Music backdrop derived smoothly from the current track's artwork
@@ -337,8 +342,7 @@ fun QueueBottomSheet(
                 }
             }
 
-            // ── YT Music 3-Tab Underline Strip: UP NEXT | LYRICS | RELATED ──
-            val tabTitles = listOf("UP NEXT", "LYRICS", "RELATED")
+            // ── YT Music Tab Underline Strip: UP NEXT | LYRICS (| RELATED when online) ──
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier

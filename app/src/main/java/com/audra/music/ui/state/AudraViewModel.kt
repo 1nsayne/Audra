@@ -204,9 +204,13 @@ data class AudraUiState(
     val hasActiveTrack: Boolean
         get() = currentTrack.id.isNotBlank()
 
+    /** True whenever Local-Only Mode is toggled ON or the device currently has no internet/data. */
+    val isOfflineExperience: Boolean
+        get() = settings.localOnlyMode || networkStatus.isOffline
+
     val canLoadMoreQueue: Boolean
         get() = hasActiveTrack &&
-            !settings.localOnlyMode &&
+            !isOfflineExperience &&
             !isLoadingMoreQueue &&
             queueHasMoreRelated &&
             queueLoadMoreCount < 3
@@ -2791,13 +2795,30 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         // Populate smart YouTube Music RDAMVM song radio (same band hits + related bands in same genre/era!)
         val shouldSeedRadio = startRadio ||
-            (updatedContextQueue.isEmpty() && state.userQueue.isEmpty() && !_uiState.value.settings.localOnlyMode)
-        if (shouldSeedRadio) {
+            (updatedContextQueue.isEmpty() && state.userQueue.isEmpty() && !_uiState.value.isOfflineExperience)
+        if (shouldSeedRadio && !_uiState.value.isOfflineExperience) {
             populateSmartRadio(
                 seedTrack = resolvedTrack,
                 replaceContext = startRadio,
                 label = if (startRadio) "${resolvedTrack.title} Radio" else "${resolvedTrack.artist} Radio"
             )
+        } else if (updatedContextQueue.isEmpty() && state.userQueue.isEmpty() && _uiState.value.isOfflineExperience) {
+            // In Local / Offline mode, seed remaining playable offline tracks cleanly as Up Next
+            val offlineRest = state.tracks
+                .filter { it.isPlayableOffline && it.id != resolvedTrack.id }
+                .distinctBy { it.id }
+            if (offlineRest.isNotEmpty()) {
+                val ordered = if (state.shuffleEnabled) offlineRest.shuffled() else offlineRest
+                fullContextList = listOf(resolvedTrack) + ordered
+                _uiState.update { cur ->
+                    if (cur.currentTrack.id != resolvedTrack.id) cur
+                    else cur.copy(
+                        contextQueue = ordered,
+                        queueSourceLabel = "Offline Library"
+                    )
+                }
+                persistPlaybackQueue()
+            }
         }
     }
 
@@ -3569,12 +3590,19 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playCollection(collection: MusicCollection, shuffle: Boolean = false) {
         val state = _uiState.value
-        val collectionTracks = collection.trackIds.mapNotNull { id -> state.tracks.find { it.id == id } }
+        val rawTracks = collection.trackIds.mapNotNull { id -> state.tracks.find { it.id == id } }
+        val collectionTracks = if (state.isOfflineExperience) {
+            rawTracks.filter { it.isPlayableOffline }
+        } else rawTracks
         if (collectionTracks.isNotEmpty()) {
             val ordered = if (shuffle) collectionTracks.shuffled() else collectionTracks
             _uiState.update { it.copy(shuffleEnabled = shuffle) }
             AudraEngineBridge.updatePlaybackModes(shuffle, _uiState.value.repeatMode)
             playTrack(ordered.first(), ordered, sourceLabel = collection.title)
+            return
+        }
+        if (state.isOfflineExperience) {
+            _uiState.update { it.copy(snackbarMessage = "No offline playable songs in \"${collection.title}\"") }
             return
         }
 
@@ -4924,7 +4952,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // Ultra-fast live autocomplete suggestions while typing
-        if (!immediate && !_uiState.value.settings.localOnlyMode) {
+        if (!immediate && !_uiState.value.isOfflineExperience) {
             ytSuggestJob = viewModelScope.launch {
                 delay(120L)
                 val suggestions = ytMusicClient.fetchSearchSuggestions(trimmed)
@@ -4940,7 +4968,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         if (trimmed.length < 2 && !immediate) return
 
         val tab = _uiState.value.searchCategoryTab
-        if (tab == SearchCategoryTab.LIBRARY || _uiState.value.settings.localOnlyMode) {
+        if (tab == SearchCategoryTab.LIBRARY || _uiState.value.isOfflineExperience) {
             _uiState.update { it.copy(isSearchingYt = false) }
             if (immediate) recordRecentSearch(trimmed)
             return
@@ -5097,12 +5125,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         artistAllSongsJob?.cancel()
 
         val cacheKey = browseId?.takeIf { it.isNotBlank() } ?: cleanName.lowercase()
-        val localMatches = cachedLocalTracks.filter { t ->
-            t.artist.contains(cleanName, ignoreCase = true) ||
-                cleanName.contains(t.artist, ignoreCase = true)
-        }
+        val offlineExperience = _uiState.value.isOfflineExperience
+        val offlineMatches = (cachedLocalTracks + downloadManager.downloadedTracks.value)
+            .distinctBy { it.id }
+            .filter { t ->
+                t.artist.contains(cleanName, ignoreCase = true) ||
+                    cleanName.contains(t.artist, ignoreCase = true)
+            }
+        val localMatches = offlineMatches
         val cached = artistProfileCache[cacheKey]
-        if (cached != null) {
+        if (cached != null && !offlineExperience) {
             _uiState.update {
                 it.copy(
                     activeArtistProfile = cached,
@@ -5112,33 +5144,42 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     isNowPlayingExpanded = false
                 )
             }
-            if (!cached.hasLoadedAllSongs && !_uiState.value.settings.localOnlyMode) {
+            if (!cached.hasLoadedAllSongs) {
                 fetchAllSongsForActiveArtist(cached, localMatches, showLoadingIndicator = false)
             }
             return
         }
 
         // Show artist shell immediately (collapsing Now Playing cleanly like YouTube Music)
+        val offlineAlbums = if (offlineExperience) {
+            _uiState.value.collections.filter { col ->
+                col.type == CollectionType.ALBUM &&
+                    col.trackIds.any { id -> localMatches.any { it.id == id } }
+            }
+        } else emptyList()
         val initialProfile = ArtistProfile(
             name = cleanName.ifBlank { "Artist" },
             browseId = browseId,
-            subtitle = if (localMatches.isNotEmpty()) "${localMatches.size} local songs" else "Artist",
+            subtitle = if (localMatches.isNotEmpty()) {
+                "${localMatches.size} offline song${if (localMatches.size == 1) "" else "s"}"
+            } else "Artist",
             bannerUrl = fallbackArtworkUrl ?: localMatches.firstOrNull()?.artwork?.imageUri,
             avatarUrl = fallbackArtworkUrl ?: localMatches.firstOrNull()?.artwork?.imageUri,
             topSongs = localMatches,
-            hasLoadedAllSongs = _uiState.value.settings.localOnlyMode
+            albums = offlineAlbums,
+            hasLoadedAllSongs = offlineExperience
         )
         _uiState.update {
             it.copy(
                 activeArtistProfile = initialProfile,
-                isLoadingArtist = !_uiState.value.settings.localOnlyMode,
+                isLoadingArtist = !offlineExperience,
                 isShowingAllArtistSongs = false,
                 isLoadingMoreArtistSongs = false,
                 isNowPlayingExpanded = false
             )
         }
 
-        if (_uiState.value.settings.localOnlyMode) return
+        if (offlineExperience) return
 
         artistLoadJob = viewModelScope.launch {
             val fetched = ytMusicClient.fetchArtistProfile(
@@ -5427,6 +5468,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleLocalOnlyMode() {
+        updateSettings { it.copy(localOnlyMode = !it.localOnlyMode) }
+    }
+
     fun updateSettings(transform: (SettingsState) -> SettingsState) {
         val prevLocalOnly = _uiState.value.settings.localOnlyMode
         val prevInlineLyrics = _uiState.value.settings.showInlineLyricsInPlayer
@@ -5436,9 +5481,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         if (s.localOnlyMode != prevLocalOnly) {
             _uiState.update {
                 it.copy(
-                    librarySourceFilter = if (s.localOnlyMode) LibrarySourceFilter.LOCAL else LibrarySourceFilter.ALL,
+                    librarySourceFilter = LibrarySourceFilter.ALL,
                     searchFilterSource = if (s.localOnlyMode) LibrarySourceFilter.LOCAL else LibrarySourceFilter.ALL,
-                    snackbarMessage = if (s.localOnlyMode) "App mode: Local files only" else "App mode: Online & Local"
+                    snackbarMessage = if (s.localOnlyMode) "Local & Offline Mode enabled" else "Online & Local Mode enabled"
                 )
             }
         }

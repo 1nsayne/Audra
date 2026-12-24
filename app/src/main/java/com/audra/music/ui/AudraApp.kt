@@ -79,9 +79,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.audra.music.data.model.AppThemeSurface
 import com.audra.music.data.model.KeepScreenOnMode
+import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.NavBarStyle
 import com.audra.music.data.model.Track
+import com.audra.music.data.network.NetworkConnectionState
 import com.audra.music.ui.components.AppUpdateDialog
 import com.audra.music.ui.components.AudraLaunchOverlay
 import com.audra.music.ui.components.ConnectionStatusBanner
@@ -107,6 +109,7 @@ import com.audra.music.ui.screens.HistoryScreen
 import com.audra.music.ui.screens.HomeScreen
 import com.audra.music.ui.screens.LastFmConnectDialog
 import com.audra.music.ui.screens.LibraryScreen
+import com.audra.music.ui.screens.LocalOfflineHomeScreen
 import com.audra.music.ui.screens.ListenBrainzConnectDialog
 import com.audra.music.ui.screens.ListenTogetherScreen
 import com.audra.music.ui.screens.MoodCategoryDetailScreen
@@ -170,6 +173,11 @@ fun AudraApp(
     }
 
     var activeTab by remember { mutableStateOf(AudraTab.HOME) }
+    LaunchedEffect(uiState.isOfflineExperience) {
+        if (uiState.isOfflineExperience && activeTab == AudraTab.EXPLORE) {
+            activeTab = AudraTab.HOME
+        }
+    }
     var showSearch by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showMoodsAndGenres by remember { mutableStateOf(false) }
@@ -400,6 +408,7 @@ fun AudraApp(
                 uiState.activeMoodCategory != null -> "moodCat:${uiState.activeMoodCategory!!.params}"
                 showMoodsAndGenres -> "moods"
                 activeTab == AudraTab.LIBRARY && showHistory -> "library:history"
+                activeTab == AudraTab.HOME && uiState.isOfflineExperience -> "tab:HOME_OFFLINE"
                 else -> "tab:${activeTab.name}"
             }
 
@@ -731,6 +740,36 @@ fun AudraApp(
                     )
                 }
 
+                targetRoute == "tab:HOME_OFFLINE" -> {
+                    LocalOfflineHomeScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onPlayTrack = { track, queue, label ->
+                            viewModel.playTrack(track, queue, sourceLabel = label)
+                        },
+                        onOpenCollection = openCollectionAction,
+                        onOpenArtist = { name, artUrl ->
+                            openSingleArtist(name, null, artUrl)
+                        },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onTrackMore = { actionSheetTrack = it },
+                        onOpenDownloads = { showDownloads = true },
+                        onOpenLibraryFolders = {
+                            viewModel.setLibraryCategoryTab(LibraryCategoryTab.FOLDERS)
+                            activeTab = AudraTab.LIBRARY
+                        },
+                        onOpenLibraryPlaylists = {
+                            viewModel.setLibraryCategoryTab(LibraryCategoryTab.PLAYLISTS)
+                            activeTab = AudraTab.LIBRARY
+                        },
+                        onOpenSearch = { showSearch = true },
+                        onOpenSettings = { showSettings = true },
+                        onToggleLocalOnlyMode = viewModel::toggleLocalOnlyMode,
+                        onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
+                        onRescanLocal = viewModel::rescanLocalLibrary
+                    )
+                }
+
                 else -> {
                     val displayedTab = when (targetRoute) {
                         "tab:EXPLORE" -> AudraTab.EXPLORE
@@ -755,6 +794,7 @@ fun AudraApp(
                             onOpenSettings = { showSettings = true },
                             onOpenSearch = { showSearch = true },
                             onOpenDownloads = { showDownloads = true },
+                            onToggleLocalOnlyMode = viewModel::toggleLocalOnlyMode,
                             onSelectMood = { mood ->
                                 viewModel.submitSearch(mood)
                                 showSearch = true
@@ -864,8 +904,16 @@ fun AudraApp(
                     )
                 }
 
+                val visibleTabs = remember(uiState.isOfflineExperience) {
+                    if (uiState.isOfflineExperience) {
+                        listOf(AudraTab.HOME, AudraTab.LIBRARY)
+                    } else {
+                        AudraTab.entries
+                    }
+                }
                 AudraGlassBottomNav(
-                    activeTab = activeTab,
+                    activeTab = if (activeTab in visibleTabs) activeTab else AudraTab.HOME,
+                    visibleTabs = visibleTabs,
                     accentColor = animatedPrimary,
                     navBarStyle = uiState.settings.navBarStyle,
                     onSelectTab = { tab ->
@@ -958,10 +1006,14 @@ fun AudraApp(
                     .statusBarsPadding()
                     .padding(top = 8.dp)
             ) {
-                ConnectionStatusBanner(
-                    networkStatus = uiState.networkStatus,
-                    onDismiss = viewModel::dismissNetworkBanner
-                )
+                val suppressRedundantOfflineBanner = uiState.isOfflineExperience &&
+                    uiState.networkStatus.state == NetworkConnectionState.OFFLINE
+                if (!suppressRedundantOfflineBanner) {
+                    ConnectionStatusBanner(
+                        networkStatus = uiState.networkStatus,
+                        onDismiss = viewModel::dismissNetworkBanner
+                    )
+                }
 
                 MinimizedUpdatePill(
                     state = uiState.appUpdate,
@@ -1267,6 +1319,7 @@ fun AudraApp(
 @Composable
 private fun AudraGlassBottomNav(
     activeTab: AudraTab,
+    visibleTabs: List<AudraTab> = AudraTab.entries,
     accentColor: Color,
     navBarStyle: NavBarStyle = NavBarStyle.FLOATING_GLASS,
     onSelectTab: (AudraTab) -> Unit,
@@ -1310,7 +1363,7 @@ private fun AudraGlassBottomNav(
             )
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
-        AudraTab.entries.forEach { tab ->
+        visibleTabs.forEach { tab ->
             val selected = tab == activeTab
             val interactionSource = remember { MutableInteractionSource() }
             val activePillBg = when {

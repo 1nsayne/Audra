@@ -161,7 +161,10 @@ fun CollectionDetailScreen(
         ?: uiState.searchResults.albums.find { it.id == collection.id }
         ?: uiState.searchResults.playlists.find { it.id == collection.id }
         ?: collection
-    val baseTracks = liveCollection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
+    val rawBaseTracks = liveCollection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
+    val baseTracks = if (uiState.isOfflineExperience) {
+        rawBaseTracks.filter { it.isPlayableOffline }
+    } else rawBaseTracks
     val primary = liveCollection.artwork.primaryColor
     val isPinned = liveCollection.id in uiState.pinnedCollectionIds
 

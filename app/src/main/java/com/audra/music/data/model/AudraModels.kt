@@ -87,7 +87,24 @@ data class Track(
     val trackNumber: Int = 1,
     val year: Int = 2025,
     val lyrics: List<LyricLine> = emptyList()
-)
+) {
+    /** True when this track can play right now without any internet/data connection. */
+    val isPlayableOffline: Boolean
+        get() = source == AudioSource.LOCAL ||
+            source == AudioSource.DOWNLOADED ||
+            isDownloaded ||
+            (!mediaUri.isNullOrBlank() && !mediaUri.startsWith("http", ignoreCase = true))
+
+    /** True when this track is lossless or Hi-Res (>48 kHz or >=24-bit or FLAC/WAV/ALAC). */
+    val isHiResAudio: Boolean
+        get() = format.qualityTier == QualityTier.HI_RES_LOSSLESS ||
+            format.qualityTier == QualityTier.LOSSLESS ||
+            format.codec.equals("FLAC", ignoreCase = true) ||
+            format.codec.equals("WAV", ignoreCase = true) ||
+            format.codec.equals("ALAC", ignoreCase = true) ||
+            (format.bitDepth ?: 16) >= 24 ||
+            format.sampleRateHz > 48_000
+}
 
 @Immutable
 data class MusicCollection(

@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.SearchArtistResult
@@ -116,23 +117,37 @@ fun SearchScreen(
     }
 
     val q = uiState.searchQuery.trim()
-    val tab = uiState.searchCategoryTab
+    val isOfflineUi = uiState.isOfflineExperience
+    val tab = if (isOfflineUi) SearchCategoryTab.LIBRARY else uiState.searchCategoryTab
     val res = uiState.searchResults
 
-    val matchedLibraryTracks = remember(uiState.tracks, q) {
+    val playableOfflinePool = remember(uiState.tracks, uiState.downloadedTracks, isOfflineUi) {
+        if (isOfflineUi) {
+            (uiState.tracks.filter { it.isPlayableOffline } + uiState.downloadedTracks).distinctBy { it.id }
+        } else {
+            uiState.tracks
+        }
+    }
+    val playableOfflineIds = remember(playableOfflinePool) { playableOfflinePool.map { it.id }.toSet() }
+
+    val matchedLibraryTracks = remember(playableOfflinePool, q) {
         if (q.isEmpty()) emptyList()
-        else uiState.tracks.filter { track ->
+        else playableOfflinePool.filter { track ->
             track.title.contains(q, ignoreCase = true) ||
                 track.artist.contains(q, ignoreCase = true) ||
                 track.album.contains(q, ignoreCase = true) ||
                 track.format.codec.contains(q, ignoreCase = true)
-        }.take(20)
+        }.take(25)
     }
 
-    val matchedLibraryCollections = remember(uiState.collections, q) {
+    val matchedLibraryCollections = remember(uiState.collections, playableOfflineIds, isOfflineUi, q) {
         if (q.isEmpty()) emptyList()
         else uiState.collections.filter { col ->
-            col.title.contains(q, ignoreCase = true) || col.subtitle.contains(q, ignoreCase = true)
+            val offlineOk = !isOfflineUi ||
+                col.source == AudioSource.LOCAL ||
+                col.source == AudioSource.DOWNLOADED ||
+                col.trackIds.any { it in playableOfflineIds }
+            offlineOk && (col.title.contains(q, ignoreCase = true) || col.subtitle.contains(q, ignoreCase = true))
         }.take(10)
     }
 
@@ -189,7 +204,11 @@ fun SearchScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (uiState.searchQuery.isEmpty()) {
                             Text(
-                                text = "Search songs, artists, albums, videos...",
+                                text = if (isOfflineUi) {
+                                    "Search offline songs, albums, artists..."
+                                } else {
+                                    "Search songs, artists, albums, videos..."
+                                },
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
                                 color = AudraTextTertiary,
                                 maxLines = 1,
@@ -238,8 +257,8 @@ fun SearchScreen(
             }
         }
 
-        // 2. Search Category Pills (All | Songs | Videos | Albums | Playlists | Artists | Library)
-        if (q.isNotEmpty()) {
+        // 2. Search Category Pills (hidden in Offline Mode since search is strictly offline library)
+        if (q.isNotEmpty() && !isOfflineUi) {
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 18.dp),
@@ -410,7 +429,7 @@ fun SearchScreen(
                 }
             }
 
-            if (uiState.exploreTracks.isNotEmpty()) {
+            if (!isOfflineUi && uiState.exploreTracks.isNotEmpty()) {
                 item {
                     val quickTerms = remember(uiState.exploreTracks) {
                         uiState.exploreTracks.take(8).map { it.artist.substringBefore(",").trim() }
@@ -454,9 +473,54 @@ fun SearchScreen(
                         }
                     }
                 }
+            } else if (isOfflineUi && playableOfflinePool.isNotEmpty()) {
+                item {
+                    val offlineQuickArtists = remember(playableOfflinePool) {
+                        playableOfflinePool.map { it.artist.substringBefore(",").trim() }
+                            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+                            .distinct()
+                            .take(8)
+                    }
+                    if (offlineQuickArtists.isNotEmpty()) {
+                        Column {
+                            Text(
+                                text = "Your offline artists",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp
+                                ),
+                                color = AudraTextPrimary,
+                                modifier = Modifier.padding(horizontal = 18.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(offlineQuickArtists) { term ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(SearchPillBg)
+                                            .border(0.6.dp, AudraGlassBorder, CircleShape)
+                                            .clickable { triggerSubmit(term) }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = term,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                            color = AudraTextPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            // Browse All Categories
+            // Browse All Categories (online only)
+            if (!isOfflineUi) {
             item {
                 Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                     Text(
@@ -510,6 +574,7 @@ fun SearchScreen(
                         }
                     }
                 }
+            }
             }
         } else {
             // 5. Loading Shimmer Skeletons
@@ -832,7 +897,7 @@ fun SearchScreen(
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = AudraTextPrimary
                             )
-                            if (tab != SearchCategoryTab.VIDEOS && !uiState.settings.localOnlyMode) {
+                            if (tab != SearchCategoryTab.VIDEOS && !isOfflineUi) {
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)

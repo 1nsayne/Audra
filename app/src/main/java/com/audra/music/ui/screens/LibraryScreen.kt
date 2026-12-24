@@ -124,21 +124,77 @@ fun LibraryScreen(
         )
     }
 
-    val filteredTracks = uiState.tracks.filter { track ->
-        when (uiState.librarySourceFilter) {
+    val isOfflineUi = uiState.isOfflineExperience
+    val visibleSourceFilters = remember(isOfflineUi) {
+        if (isOfflineUi) {
+            listOf(LibrarySourceFilter.ALL, LibrarySourceFilter.LOCAL, LibrarySourceFilter.DOWNLOADED)
+        } else {
+            LibrarySourceFilter.entries
+        }
+    }
+    val effectiveSourceFilter = if (uiState.librarySourceFilter in visibleSourceFilters) {
+        uiState.librarySourceFilter
+    } else {
+        LibrarySourceFilter.ALL
+    }
+
+    val playableBaseTracks = remember(uiState.tracks, uiState.downloadedTracks, isOfflineUi) {
+        if (isOfflineUi) {
+            (uiState.tracks.filter { it.isPlayableOffline } + uiState.downloadedTracks).distinctBy { it.id }
+        } else {
+            uiState.tracks
+        }
+    }
+    val playableTrackIds = remember(playableBaseTracks) {
+        playableBaseTracks.map { it.id }.toSet()
+    }
+
+    val filteredTracks = playableBaseTracks.filter { track ->
+        when (effectiveSourceFilter) {
             LibrarySourceFilter.ALL -> true
             LibrarySourceFilter.LOCAL -> track.source == AudioSource.LOCAL
             LibrarySourceFilter.YOUTUBE_MUSIC -> track.source == AudioSource.YOUTUBE_MUSIC
-            LibrarySourceFilter.DOWNLOADED -> track.isDownloaded
+            LibrarySourceFilter.DOWNLOADED -> track.isDownloaded || track.source == AudioSource.DOWNLOADED
         }
     }
 
     val filteredCollections = uiState.collections.filter { col ->
-        when (uiState.librarySourceFilter) {
+        val offlineOk = !isOfflineUi ||
+            col.source == AudioSource.LOCAL ||
+            col.source == AudioSource.DOWNLOADED ||
+            col.trackIds.any { it in playableTrackIds }
+        offlineOk && when (effectiveSourceFilter) {
             LibrarySourceFilter.ALL -> true
             LibrarySourceFilter.LOCAL -> col.source == AudioSource.LOCAL
             LibrarySourceFilter.YOUTUBE_MUSIC -> col.source == AudioSource.YOUTUBE_MUSIC
             LibrarySourceFilter.DOWNLOADED -> col.source == AudioSource.DOWNLOADED || col.source == AudioSource.LOCAL
+        }
+    }
+
+    val visibleArtists = remember(uiState.artists, playableBaseTracks, isOfflineUi) {
+        if (!isOfflineUi) {
+            uiState.artists
+        } else {
+            val offlineNames = playableBaseTracks
+                .filter { it.artist.isNotBlank() }
+                .groupBy { it.artist.trim().lowercase() }
+            uiState.artists.filter { it.name.trim().lowercase() in offlineNames }
+                .ifEmpty {
+                    playableBaseTracks
+                        .filter { it.artist.isNotBlank() }
+                        .groupBy { it.artist.trim() }
+                        .entries
+                        .sortedByDescending { it.value.size }
+                        .map { (name, list) ->
+                            com.audra.music.data.model.ArtistItem(
+                                id = "off_artist_${name.lowercase()}",
+                                name = name,
+                                monthlyListeners = "Offline",
+                                trackCount = list.size,
+                                artwork = list.first().artwork
+                            )
+                        }
+                }
         }
     }
 
@@ -169,10 +225,10 @@ fun LibraryScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (uiState.isDeviceLibraryLoaded) {
-                            "${filteredTracks.size} tracks • ${uiState.localTrackCount} scanned from device"
-                        } else {
-                            "${filteredTracks.size} tracks in your library"
+                        text = when {
+                            isOfflineUi -> "Offline · ${filteredTracks.size} playable tracks"
+                            uiState.isDeviceLibraryLoaded -> "${filteredTracks.size} tracks • ${uiState.localTrackCount} scanned from device"
+                            else -> "${filteredTracks.size} tracks in your library"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = AudraTextSecondary
@@ -286,16 +342,16 @@ fun LibraryScreen(
             }
         }
 
-        // Source Filter Chips (All / Local Files / YouTube Music / Downloads)
+        // Source Filter Chips (hides YouTube Music automatically in Local / Offline Mode)
         item {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(LibrarySourceFilter.entries) { filter ->
+                items(visibleSourceFilters) { filter ->
                     AudraFilterChip(
-                        label = filter.label,
-                        selected = uiState.librarySourceFilter == filter,
+                        label = if (isOfflineUi && filter == LibrarySourceFilter.ALL) "All Offline" else filter.label,
+                        selected = effectiveSourceFilter == filter,
                         accentColor = accent,
                         onClick = { onSelectSourceFilter(filter) }
                     )
@@ -501,7 +557,7 @@ fun LibraryScreen(
             }
 
             LibraryCategoryTab.ARTISTS -> {
-                items(uiState.artists, key = { it.id }) { artist ->
+                items(visibleArtists, key = { it.id }) { artist ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -537,20 +593,22 @@ fun LibraryScreen(
 
             LibraryCategoryTab.HISTORY -> {
                 val filteredHistoryEntries = uiState.historyEntries.filter { entry ->
-                    when (uiState.librarySourceFilter) {
-                        LibrarySourceFilter.ALL -> true
-                        LibrarySourceFilter.LOCAL -> entry.track.source == AudioSource.LOCAL
-                        LibrarySourceFilter.YOUTUBE_MUSIC -> entry.track.source == AudioSource.YOUTUBE_MUSIC
-                        LibrarySourceFilter.DOWNLOADED -> entry.track.isDownloaded
-                    }
+                    (!isOfflineUi || entry.track.isPlayableOffline) &&
+                        when (effectiveSourceFilter) {
+                            LibrarySourceFilter.ALL -> true
+                            LibrarySourceFilter.LOCAL -> entry.track.source == AudioSource.LOCAL
+                            LibrarySourceFilter.YOUTUBE_MUSIC -> entry.track.source == AudioSource.YOUTUBE_MUSIC
+                            LibrarySourceFilter.DOWNLOADED -> entry.track.isDownloaded || entry.track.source == AudioSource.DOWNLOADED
+                        }
                 }
                 val filteredHistoryFallback = uiState.history.filter { track ->
-                    when (uiState.librarySourceFilter) {
-                        LibrarySourceFilter.ALL -> true
-                        LibrarySourceFilter.LOCAL -> track.source == AudioSource.LOCAL
-                        LibrarySourceFilter.YOUTUBE_MUSIC -> track.source == AudioSource.YOUTUBE_MUSIC
-                        LibrarySourceFilter.DOWNLOADED -> track.isDownloaded
-                    }
+                    (!isOfflineUi || track.isPlayableOffline) &&
+                        when (effectiveSourceFilter) {
+                            LibrarySourceFilter.ALL -> true
+                            LibrarySourceFilter.LOCAL -> track.source == AudioSource.LOCAL
+                            LibrarySourceFilter.YOUTUBE_MUSIC -> track.source == AudioSource.YOUTUBE_MUSIC
+                            LibrarySourceFilter.DOWNLOADED -> track.isDownloaded || track.source == AudioSource.DOWNLOADED
+                        }
                 }
                 val historyGroups = groupHistoryEntriesByDate(filteredHistoryEntries, filteredHistoryFallback)
                 val allHistoryTracks = historyGroups.flatMap { it.tracks }
