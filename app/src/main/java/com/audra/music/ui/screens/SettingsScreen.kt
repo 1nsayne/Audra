@@ -540,8 +540,13 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = SettingsTextPrimary
                             )
+                            val aboutSubtitle = remember {
+                                val channel = BuildConfig.VERSION_CHANNEL.replaceFirstChar { it.uppercaseChar() }
+                                val codename = BuildConfig.VERSION_CODENAME.takeIf { it.isNotBlank() }?.let { " \"$it\"" }.orEmpty()
+                                "v${BuildConfig.VERSION_NAME}$codename • $channel"
+                            }
                             Text(
-                                text = "Version ${BuildConfig.VERSION_NAME} • ${AudraAppInfo.DEVELOPER_NAME}",
+                                text = aboutSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SettingsLabelGray,
                                 maxLines = 1,

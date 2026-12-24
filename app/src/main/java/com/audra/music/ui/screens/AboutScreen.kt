@@ -147,7 +147,14 @@ fun AboutScreen(
 
     fun openSupportEmail(subject: String) {
         val deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
-        val body = "\n\n---\nAudra v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})\nDevice: $deviceInfo"
+        val channelLabel = BuildConfig.VERSION_CHANNEL.replaceFirstChar { it.uppercaseChar() }
+        val codenamePart = BuildConfig.VERSION_CODENAME.takeIf { it.isNotBlank() }?.let { " \"$it\"" }.orEmpty()
+        val body = buildString {
+            append("\n\n---\n")
+            append("Audra v${BuildConfig.VERSION_NAME}$codenamePart [$channelLabel]\n")
+            append("Build: ${BuildConfig.VERSION_CODE} (${BuildConfig.GIT_COMMIT_HASH}) · ${BuildConfig.VERSION_DATE_DISPLAY}\n")
+            append("Device: $deviceInfo")
+        }
         val mailtoUri = Uri.parse(
             "mailto:${AudraAppInfo.SUPPORT_EMAIL}" +
                 "?subject=${Uri.encode(subject)}" +
@@ -270,20 +277,38 @@ fun AboutScreen(
                     color = AboutTextPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                val channelLabel = BuildConfig.VERSION_CHANNEL.replaceFirstChar { it.uppercaseChar() }
+                val codenamePart = BuildConfig.VERSION_CODENAME.takeIf { it.isNotBlank() }?.let { " \"$it\"" }.orEmpty()
+                val versionChipLabel = "v${BuildConfig.VERSION_NAME}$codenamePart · $channelLabel"
+                val buildMetaLine = "Build ${BuildConfig.VERSION_CODE} (${BuildConfig.GIT_COMMIT_HASH}) · ${BuildConfig.VERSION_DATE_DISPLAY}"
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(LocalAudraPalette.current.elevatedBg)
                         .clickable(onClick = onOpenPatchNotes)
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .padding(horizontal = 13.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · What's New",
+                        text = versionChipLabel,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = AboutTextPrimary.copy(alpha = 0.88f)
+                        color = AboutTextPrimary.copy(alpha = 0.92f)
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = buildMetaLine,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum",
+                        letterSpacing = 0.2.sp
+                    ),
+                    color = AboutLabelGray,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { copyText("version info", "Audra $versionChipLabel ($buildMetaLine)") }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Local Hi-Res Audio & YouTube Music Player",
                     style = MaterialTheme.typography.bodySmall,

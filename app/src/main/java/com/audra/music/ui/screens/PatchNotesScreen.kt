@@ -117,8 +117,10 @@ fun PatchNotesScreen(
                     color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
+                val codenameSuffix = BuildConfig.VERSION_CODENAME.takeIf { it.isNotBlank() }?.let { " \"$it\"" }.orEmpty()
+                val channelLabel = BuildConfig.VERSION_CHANNEL.replaceFirstChar { it.uppercaseChar() }
                 Text(
-                    text = "Version ${BuildConfig.VERSION_NAME}",
+                    text = "v${BuildConfig.VERSION_NAME}$codenameSuffix · $channelLabel · ${BuildConfig.VERSION_DATE_DISPLAY}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )
