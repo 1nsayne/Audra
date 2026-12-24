@@ -719,14 +719,22 @@ data class ArtistProfile(
 
 @Immutable
 data class SearchResultsBundle(
+    val topResultTrack: Track? = null,
+    val topResultIsVideo: Boolean = false,
     val songs: List<Track> = emptyList(),
     val videos: List<Track> = emptyList(),
     val albums: List<MusicCollection> = emptyList(),
     val playlists: List<MusicCollection> = emptyList(),
-    val artists: List<SearchArtistResult> = emptyList()
+    val artists: List<SearchArtistResult> = emptyList(),
+    val usedVideoFallback: Boolean = false
 ) {
     val isEmpty: Boolean
-        get() = songs.isEmpty() && videos.isEmpty() && albums.isEmpty() && playlists.isEmpty() && artists.isEmpty()
+        get() = topResultTrack == null &&
+            songs.isEmpty() &&
+            videos.isEmpty() &&
+            albums.isEmpty() &&
+            playlists.isEmpty() &&
+            artists.isEmpty()
 }
 
 @Immutable

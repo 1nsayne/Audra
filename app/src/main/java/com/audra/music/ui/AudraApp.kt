@@ -681,6 +681,7 @@ fun AudraApp(
                         bottomContentPadding = bottomListInset,
                         onQueryChange = { viewModel.setSearchQuery(it) },
                         onSubmitSearch = viewModel::submitSearch,
+                        onRetrySearch = viewModel::retrySearch,
                         onCategoryTabChange = viewModel::setSearchCategoryTab,
                         onRemoveRecent = viewModel::removeRecentSearch,
                         onClearRecent = viewModel::clearRecentSearches,

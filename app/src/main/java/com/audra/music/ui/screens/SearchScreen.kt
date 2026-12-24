@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,6 +94,7 @@ fun SearchScreen(
     bottomContentPadding: Dp,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: (String) -> Unit,
+    onRetrySearch: () -> Unit = {},
     onCategoryTabChange: (SearchCategoryTab) -> Unit,
     onRemoveRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
@@ -120,6 +122,17 @@ fun SearchScreen(
     val isOfflineUi = uiState.isOfflineExperience
     val tab = if (isOfflineUi) SearchCategoryTab.LIBRARY else uiState.searchCategoryTab
     val res = uiState.searchResults
+    val topResult = if (tab == SearchCategoryTab.ALL) res.topResultTrack else null
+    val songsForTab = remember(res.songs, topResult, tab) {
+        if (tab == SearchCategoryTab.ALL && topResult != null) {
+            res.songs.filterNot { it.id == topResult.id }
+        } else res.songs
+    }
+    val videosForTab = remember(res.videos, topResult, tab) {
+        if (tab == SearchCategoryTab.ALL && topResult != null) {
+            res.videos.filterNot { it.id == topResult.id }
+        } else res.videos
+    }
 
     val playableOfflinePool = remember(uiState.tracks, uiState.downloadedTracks, isOfflineUi) {
         if (isOfflineUi) {
@@ -257,8 +270,21 @@ fun SearchScreen(
             }
         }
 
-        // 2. Search Category Pills (hidden in Offline Mode since search is strictly offline library)
+        // 2. Search Category Pills + Slim Live Loading Bar (hidden in Offline Mode)
         if (q.isNotEmpty() && !isOfflineUi) {
+            if (uiState.isSearchingYt) {
+                item(key = "search_progress_bar") {
+                    LinearProgressIndicator(
+                        color = AudraTextPrimary,
+                        trackColor = AudraGlassBorder.copy(alpha = 0.35f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                    )
+                }
+            }
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 18.dp),
@@ -311,13 +337,13 @@ fun SearchScreen(
                         .background(SearchPillBg)
                         .border(0.6.dp, AudraGlassBorder, RoundedCornerShape(14.dp))
                 ) {
-                    uiState.searchSuggestions.take(6).forEach { suggestion ->
+                    uiState.searchSuggestions.take(4).forEach { suggestion ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { triggerSubmit(suggestion) }
-                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
@@ -589,14 +615,37 @@ fun SearchScreen(
                     item { AudraShelfSkeletonRow(cardSize = 148.dp, count = 3) }
                 }
             } else {
-                // SONGS (on ALL or SONGS tab)
-                val showSongs = (tab == SearchCategoryTab.ALL || tab == SearchCategoryTab.SONGS) && res.songs.isNotEmpty()
+                // TOP RESULT HERO CARD (YouTube Music–style exact top match on ALL tab)
+                if (topResult != null) {
+                    item(key = "sr_top_header") {
+                        SearchSectionHeader(title = "Top result")
+                    }
+                    item(key = "sr_top_${topResult.id}") {
+                        SearchTopResultCard(
+                            track = topResult,
+                            isVideo = res.topResultIsVideo,
+                            isActive = uiState.currentTrack.id == topResult.id && uiState.hasActiveTrack,
+                            isPlaying = uiState.isPlaying,
+                            dlProgress = uiState.downloadProgress[topResult.id],
+                            onClick = {
+                                showSuggestions = false
+                                keyboardController?.hide()
+                                onPlayTrack(topResult, res.songs.ifEmpty { listOf(topResult) })
+                            },
+                            onDownload = { onToggleDownload(topResult) },
+                            onMore = { onAddToQueueNext(topResult) }
+                        )
+                    }
+                }
+
+                // SONGS (on ALL or SONGS tab, deduplicating Top Result on ALL)
+                val showSongs = (tab == SearchCategoryTab.ALL || tab == SearchCategoryTab.SONGS) && songsForTab.isNotEmpty()
                 if (showSongs) {
-                    val displayedSongs = if (tab == SearchCategoryTab.ALL) res.songs.take(6) else res.songs
+                    val displayedSongs = if (tab == SearchCategoryTab.ALL) songsForTab.take(6) else songsForTab
                     item {
                         SearchSectionHeader(
                             title = "Songs",
-                            actionLabel = if (tab == SearchCategoryTab.ALL && res.songs.size > 6) "See all" else null,
+                            actionLabel = if (tab == SearchCategoryTab.ALL && songsForTab.size > 6) "See all" else null,
                             onAction = { onCategoryTabChange(SearchCategoryTab.SONGS) }
                         )
                     }
@@ -618,17 +667,40 @@ fun SearchScreen(
                     }
                 }
 
-                // VIDEOS (on VIDEOS tab, or automatically on ALL if songs were sparse)
-                val showVideos = (tab == SearchCategoryTab.VIDEOS || (tab == SearchCategoryTab.ALL && res.videos.isNotEmpty())) && res.videos.isNotEmpty()
+                // VIDEOS (on VIDEOS tab, ALWAYS on ALL when available, and automatically on SONGS when songs are empty/sparse!)
+                val showVideos = videosForTab.isNotEmpty() && (
+                    tab == SearchCategoryTab.VIDEOS ||
+                        tab == SearchCategoryTab.ALL ||
+                        (tab == SearchCategoryTab.SONGS && res.usedVideoFallback)
+                    )
                 if (showVideos) {
-                    item {
-                        SearchSectionHeader(
-                            title = "Videos & Live",
-                            actionLabel = if (tab == SearchCategoryTab.ALL) "See all" else null,
-                            onAction = { onCategoryTabChange(SearchCategoryTab.VIDEOS) }
-                        )
+                    val displayedVideos = if (tab == SearchCategoryTab.ALL && songsForTab.isNotEmpty()) {
+                        videosForTab.take(5)
+                    } else videosForTab
+                    val videoHeaderTitle = when {
+                        tab == SearchCategoryTab.SONGS && res.songs.isEmpty() -> "Videos & YouTube Audio"
+                        tab == SearchCategoryTab.SONGS -> "More from YouTube Videos"
+                        res.songs.isEmpty() && tab == SearchCategoryTab.ALL -> "Videos & YouTube Audio"
+                        else -> "Videos & Live"
                     }
-                    items(res.videos, key = { "sr_vid_${it.id}" }) { track ->
+                    item {
+                        Column {
+                            SearchSectionHeader(
+                                title = videoHeaderTitle,
+                                actionLabel = if (tab != SearchCategoryTab.VIDEOS && videosForTab.size > displayedVideos.size) "See all" else null,
+                                onAction = { onCategoryTabChange(SearchCategoryTab.VIDEOS) }
+                            )
+                            if (res.songs.isEmpty() && res.usedVideoFallback && tab != SearchCategoryTab.VIDEOS) {
+                                Text(
+                                    text = "No official songs matched — showing playable YouTube videos",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                    color = SearchSubtleGray,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    items(displayedVideos, key = { "sr_vid_${it.id}" }) { track ->
                         SearchPlayableRow(
                             track = track,
                             isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
@@ -870,10 +942,10 @@ fun SearchScreen(
                     }
                 }
 
-                // Clean Empty State (with quick jump to Videos tab!)
+                // Clean Empty State (with Retry + quick jump to Videos tab!)
                 val noResults = when (tab) {
                     SearchCategoryTab.ALL -> res.isEmpty && matchedLibraryTracks.isEmpty() && matchedLibraryCollections.isEmpty()
-                    SearchCategoryTab.SONGS -> res.songs.isEmpty()
+                    SearchCategoryTab.SONGS -> res.songs.isEmpty() && res.videos.isEmpty()
                     SearchCategoryTab.VIDEOS -> res.videos.isEmpty()
                     SearchCategoryTab.ALBUMS -> res.albums.isEmpty()
                     SearchCategoryTab.PLAYLISTS -> res.playlists.isEmpty()
@@ -885,6 +957,11 @@ fun SearchScreen(
                         val palette = LocalAudraPalette.current
                         val primaryBtnBg = if (palette.isLight) Color(0xFF111114) else Color.White
                         val primaryBtnFg = if (palette.isLight) Color.White else Color.Black
+                        val emptyLabel = if (tab == SearchCategoryTab.ALL) {
+                            "No results found for \"$q\""
+                        } else {
+                            "No ${tab.label.lowercase()} found for \"$q\""
+                        }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -893,23 +970,47 @@ fun SearchScreen(
                                 .padding(horizontal = 28.dp, vertical = 38.dp)
                         ) {
                             Text(
-                                text = "No ${tab.label.lowercase()} found for \"$q\"",
+                                text = emptyLabel,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = AudraTextPrimary
                             )
-                            if (tab != SearchCategoryTab.VIDEOS && !isOfflineUi) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(primaryBtnBg)
-                                        .clickable { onCategoryTabChange(SearchCategoryTab.VIDEOS) }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "Try searching Videos & Live",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = primaryBtnFg
-                                    )
+                            if (!isOfflineUi) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(SearchPillBg)
+                                            .border(0.75.dp, AudraGlassBorder, CircleShape)
+                                            .clickable {
+                                                showSuggestions = false
+                                                onRetrySearch()
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Retry search",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = AudraTextPrimary
+                                        )
+                                    }
+                                    if (tab != SearchCategoryTab.VIDEOS) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(primaryBtnBg)
+                                                .clickable {
+                                                    showSuggestions = false
+                                                    onCategoryTabChange(SearchCategoryTab.VIDEOS)
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Search Videos",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = primaryBtnFg
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -955,6 +1056,134 @@ private fun SearchSectionHeader(
                     color = AudraTextPrimary
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchTopResultCard(
+    track: Track,
+    isVideo: Boolean,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    dlProgress: Float?,
+    onClick: () -> Unit,
+    onDownload: () -> Unit,
+    onMore: () -> Unit
+) {
+    val palette = LocalAudraPalette.current
+    val activeGreen = if (palette.isLight) Color(0xFF137A37) else Color(0xFF1DB954)
+    val dlTint = if (palette.isLight) Color(0xFF0284C7) else AudraAccentCyan
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(SearchPillBg)
+            .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
+    ) {
+        Box(modifier = Modifier.size(64.dp)) {
+            AudraArtwork(
+                spec = track.artwork,
+                modifier = Modifier.size(64.dp),
+                cornerRadius = 10.dp,
+                showGlassRim = false
+            )
+            if (isActive) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    AnimatedEqualizerBars(
+                        isPlaying = isPlaying,
+                        color = Color(0xFF1DB954),
+                        maxHeight = 16.dp
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (isActive) activeGreen else AudraTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = if (isVideo) "VIDEO" else "SONG",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = AudraTextPrimary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(palette.chipBg)
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+                Text(
+                    text = buildString {
+                        append(track.artist)
+                        if (track.durationSec > 0) {
+                            append(" · ")
+                            append(formatDuration(track.durationSec))
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = AudraTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (dlProgress != null) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(38.dp)) {
+                CircularProgressIndicator(
+                    progress = { dlProgress },
+                    color = dlTint,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        } else {
+            IconButton(
+                onClick = onDownload,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = if (track.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                    contentDescription = "Download offline",
+                    tint = if (track.isDownloaded) dlTint else SearchSubtleGray,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+        IconButton(
+            onClick = onMore,
+            modifier = Modifier.size(38.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "More",
+                tint = SearchSubtleGray,
+                modifier = Modifier.size(19.dp)
+            )
         }
     }
 }

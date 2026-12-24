@@ -13,6 +13,7 @@ import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.SearchArtistResult
+import com.audra.music.data.model.SearchResultsBundle
 import com.audra.music.data.model.Track
 import com.audra.music.data.model.TrackRelatedContent
 import com.audra.music.data.model.YouTubeAccountInfo
@@ -32,6 +33,7 @@ import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -58,6 +60,11 @@ class YouTubeMusicClient(
 ) {
     companion object {
         private const val TAG = "AudraYTMusic"
+        private const val WEB_REMIX_CLIENT_VERSION = "1.20260401.01.00"
+        private const val YT_WEB_CLIENT_VERSION = "2.20260401.01.00"
+        private const val YT_ANDROID_CLIENT_VERSION = "20.10.38"
+        private const val WEB_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
         private const val STREAM_CACHE_TTL_MS = 45L * 60L * 1000L
         private const val VISITOR_DATA_TTL_MS = 30L * 60L * 1000L
         private const val VISIONOS_CLIENT_NAME = "VISIONOS"
@@ -81,6 +88,8 @@ class YouTubeMusicClient(
     private var cachedVisionOsVisitorData: String? = null
     @Volatile
     private var cachedVisionOsVisitorAtMs: Long = 0L
+    @Volatile
+    private var cachedWebRemixVisitorData: String? = null
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     @Volatile
@@ -106,22 +115,111 @@ class YouTubeMusicClient(
         }
     }
 
+    private fun Request.Builder.applyYtMusicHeaders(useAuth: Boolean = true): Request.Builder {
+        header("User-Agent", WEB_USER_AGENT)
+        header("Origin", "https://music.youtube.com")
+        header("Referer", "https://music.youtube.com/")
+        header("Accept-Language", "en-US,en;q=0.9")
+        header("X-YouTube-Client-Name", "67")
+        header("X-YouTube-Client-Version", WEB_REMIX_CLIENT_VERSION)
+        cachedWebRemixVisitorData?.takeIf { it.isNotBlank() }?.let {
+            header("X-Goog-Visitor-Id", it)
+        }
+        val cookie = authCookie?.takeIf { useAuth && it.isNotBlank() }
+        if (cookie != null) {
+            applyYouTubeMusicAuth(cookie)
+        } else {
+            // Bypass regional EU/carrier consent gates for anonymous requests
+            header("Cookie", "SOCS=CAI")
+        }
+        return this
+    }
+
+    private fun captureVisitorData(root: JSONObject?) {
+        val vd = root?.optJSONObject("responseContext")?.optString("visitorData")?.trim()
+        if (!vd.isNullOrBlank()) {
+            cachedWebRemixVisitorData = vd
+        }
+    }
+
+    private fun hasAnySearchRenderers(root: JSONObject): Boolean {
+        val list = mutableListOf<JSONObject>()
+        collectRenderers(root, "musicResponsiveListItemRenderer", list)
+        if (list.isNotEmpty()) return true
+        collectRenderers(root, "musicCardShelfRenderer", list)
+        return list.isNotEmpty()
+    }
+
+    /**
+     * Resilient YouTube Music search call that survives:
+     * 1) Stale/expired Google auth cookies (automatic anonymous retry)
+     * 2) Regional consent gates (SOCS=CAI cookie + Accept-Language)
+     * 3) Countries/carriers where YT Music catalog is restricted (automatic gl=US fallback)
+     */
+    private fun executeYtMusicSearchJson(query: String, params: String? = null): JSONObject? {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return null
+
+        fun perform(useAuth: Boolean, glOverride: String?): JSONObject? = runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext(glOverride))
+                put("query", trimmed)
+                if (!params.isNullOrBlank()) put("params", params)
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+                .applyYtMusicHeaders(useAuth = useAuth)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "YTM search HTTP ${resp.code} (auth=$useAuth, gl=${glOverride ?: countryCode}) for '$trimmed'")
+                    return@use null
+                }
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                val json = JSONObject(body)
+                captureVisitorData(json)
+                json
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "YTM search error (auth=$useAuth, gl=${glOverride ?: countryCode}) for '$trimmed'", e)
+            null
+        }
+
+        val hasAuth = !authCookie.isNullOrBlank()
+        val primary = perform(useAuth = hasAuth, glOverride = null)
+        if (primary != null && hasAnySearchRenderers(primary)) return primary
+
+        // Retry anonymously if user had a potentially stale/rate-limited cookie
+        if (hasAuth) {
+            val anon = perform(useAuth = false, glOverride = null)
+            if (anon != null && hasAnySearchRenderers(anon)) return anon
+        }
+
+        // Retry with US catalog if local country returned empty or blocked YT Music
+        val currentGl = countryCode.uppercase().ifBlank { "US" }
+        if (currentGl != "US") {
+            val usFallback = perform(useAuth = false, glOverride = "US")
+            if (usFallback != null && hasAnySearchRenderers(usFallback)) return usFallback
+        }
+
+        return primary
+    }
+
     suspend fun fetchSearchSuggestions(input: String): List<String> = withContext(Dispatchers.IO) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return@withContext emptyList()
-        runCatching {
+
+        fun requestYtMusicSuggestions(useAuth: Boolean): List<String> = runCatching {
             val payload = JSONObject().apply {
                 put("context", webRemixContext())
                 put("input", trimmed)
             }
             val req = Request.Builder()
                 .url("https://music.youtube.com/youtubei/v1/music/get_search_suggestions?prettyPrint=false")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
-                .header("Origin", "https://music.youtube.com")
-                .header("Referer", "https://music.youtube.com/")
-                .header("X-YouTube-Client-Name", "67")
-                .header("X-YouTube-Client-Version", "1.20250101.01.00")
-                .applyYouTubeMusicAuth(authCookie)
+                .applyYtMusicHeaders(useAuth = useAuth)
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
 
@@ -129,8 +227,10 @@ class YouTubeMusicClient(
                 if (!resp.isSuccessful) return@use emptyList()
                 val body = resp.body?.string().orEmpty()
                 if (body.isBlank()) return@use emptyList()
+                val root = JSONObject(body)
+                captureVisitorData(root)
                 val renderers = mutableListOf<JSONObject>()
-                collectRenderers(JSONObject(body), "searchSuggestionRenderer", renderers)
+                collectRenderers(root, "searchSuggestionRenderer", renderers)
                 val out = mutableListOf<String>()
                 for (r in renderers) {
                     val text = extractRunsText(r.optJSONObject("suggestion"))
@@ -142,6 +242,583 @@ class YouTubeMusicClient(
                 out
             }
         }.getOrElse { emptyList() }
+
+        val hasAuth = !authCookie.isNullOrBlank()
+        val ytmPrimary = requestYtMusicSuggestions(useAuth = hasAuth)
+        if (ytmPrimary.isNotEmpty()) return@withContext ytmPrimary
+
+        if (hasAuth) {
+            val ytmAnon = requestYtMusicSuggestions(useAuth = false)
+            if (ytmAnon.isNotEmpty()) return@withContext ytmAnon
+        }
+
+        // Ultra-fast public YouTube autocomplete fallback (works even if music.youtube.com is blocked)
+        runCatching {
+            val encoded = URLEncoder.encode(trimmed, "UTF-8")
+            val req = Request.Builder()
+                .url("https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=$encoded")
+                .header("User-Agent", WEB_USER_AGENT)
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+                val arr = JSONArray(body)
+                val items = arr.optJSONArray(1) ?: return@use emptyList()
+                val out = mutableListOf<String>()
+                for (i in 0 until items.length()) {
+                    val text = items.optString(i).trim()
+                    if (text.isNotBlank() && out.none { it.equals(text, ignoreCase = true) }) {
+                        out.add(text)
+                    }
+                    if (out.size >= 8) break
+                }
+                out
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    /**
+     * Unfiltered YouTube Music search (exact same endpoint as the YT Music "All" tab).
+     * Captures the Top Result card (musicCardShelfRenderer) plus Songs, Videos, Artists,
+     * Albums, and Playlists using structural endpoint/video-type detection so it works
+     * consistently across all phones, locales, and languages.
+     */
+    suspend fun searchGeneral(query: String, limit: Int = 20): SearchResultsBundle =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@withContext SearchResultsBundle()
+            val root = executeYtMusicSearchJson(trimmed, params = null) ?: return@withContext SearchResultsBundle()
+
+            var topResultTrack: Track? = null
+            var topResultIsVideo = false
+            val songs = mutableListOf<Track>()
+            val videos = mutableListOf<Track>()
+            val artists = mutableListOf<SearchArtistResult>()
+            val albums = mutableListOf<MusicCollection>()
+            val playlists = mutableListOf<MusicCollection>()
+            val seenVideoIds = mutableSetOf<String>()
+            val seenArtistIds = mutableSetOf<String>()
+            val seenCollectionIds = mutableSetOf<String>()
+
+            fun addPlayable(track: Track, isVideo: Boolean) {
+                val vid = track.youtubeVideoId ?: track.id
+                if (!seenVideoIds.add(vid)) return
+                if (isVideo) {
+                    if (videos.size < limit) videos.add(track)
+                } else {
+                    if (songs.size < limit) songs.add(track)
+                }
+            }
+
+            // 1. Parse Top Result card (musicCardShelfRenderer) + any nested sub-tracks
+            val cardShelves = mutableListOf<JSONObject>()
+            collectRenderers(root, "musicCardShelfRenderer", cardShelves)
+            for (card in cardShelves) {
+                val parsedTop = parseCardShelfTopResult(card)
+                if (parsedTop != null) {
+                    val (track, isVideo) = parsedTop
+                    if (topResultTrack == null) {
+                        topResultTrack = track
+                        topResultIsVideo = isVideo
+                    }
+                    addPlayable(track, isVideo)
+                } else {
+                    // Top result might be an Artist, Album, or Playlist
+                    val navBrowse = card.optJSONObject("title")
+                        ?.optJSONArray("runs")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")
+                        ?: card.optJSONObject("onTap")?.optJSONObject("browseEndpoint")
+                    val browseId = navBrowse?.optString("browseId")?.trim().orEmpty()
+                    val title = extractRunsText(card.optJSONObject("title"))
+                    val subtitle = extractRunsText(card.optJSONObject("subtitle"))
+                    val thumb = extractBestThumbnail(card)
+                    if (browseId.isNotBlank() && title.isNotBlank()) {
+                        val pageType = navBrowse
+                            ?.optJSONObject("browseEndpointContextSupportedConfigs")
+                            ?.optJSONObject("browseEndpointContextMusicConfig")
+                            ?.optString("pageType").orEmpty()
+                        val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+                        when {
+                            pageType.contains("ARTIST", ignoreCase = true) || browseId.startsWith("UC") -> {
+                                if (seenArtistIds.add(browseId)) {
+                                    artists.add(
+                                        SearchArtistResult(
+                                            id = "yt_art_$browseId",
+                                            name = title,
+                                            subtitle = subtitle.ifBlank { "Artist" },
+                                            browseId = browseId,
+                                            artwork = ArtworkSpec(
+                                                primaryColor = seed.first,
+                                                secondaryColor = seed.second,
+                                                accentColor = seed.third,
+                                                style = ArtworkStyle.ORBITAL_RINGS,
+                                                monogram = title.take(2).uppercase(),
+                                                imageUri = thumb
+                                            )
+                                        )
+                                    )
+                                }
+                            }
+                            pageType.contains("ALBUM", ignoreCase = true) || browseId.startsWith("MPREb") || browseId.startsWith("OLAK") -> {
+                                if (seenCollectionIds.add(browseId)) {
+                                    albums.add(
+                                        MusicCollection(
+                                            id = "yt_salb_$browseId",
+                                            title = title,
+                                            subtitle = subtitle.ifBlank { "Album" },
+                                            type = CollectionType.ALBUM,
+                                            source = AudioSource.YOUTUBE_MUSIC,
+                                            artwork = ArtworkSpec(
+                                                primaryColor = seed.first,
+                                                secondaryColor = seed.second,
+                                                accentColor = seed.third,
+                                                style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size],
+                                                monogram = title.take(2).uppercase(),
+                                                imageUri = thumb
+                                            ),
+                                            trackIds = emptyList(),
+                                            description = subtitle,
+                                            ytBrowseId = browseId
+                                        )
+                                    )
+                                }
+                            }
+                            pageType.contains("PLAYLIST", ignoreCase = true) || browseId.startsWith("VL") || browseId.startsWith("PL") -> {
+                                if (seenCollectionIds.add(browseId)) {
+                                    playlists.add(
+                                        MusicCollection(
+                                            id = "yt_spl_$browseId",
+                                            title = title,
+                                            subtitle = subtitle.ifBlank { "Playlist" },
+                                            type = CollectionType.PLAYLIST,
+                                            source = AudioSource.YOUTUBE_MUSIC,
+                                            artwork = ArtworkSpec(
+                                                primaryColor = seed.first,
+                                                secondaryColor = seed.second,
+                                                accentColor = seed.third,
+                                                style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size],
+                                                monogram = title.take(2).uppercase(),
+                                                imageUri = thumb
+                                            ),
+                                            trackIds = emptyList(),
+                                            description = subtitle,
+                                            ytBrowseId = browseId
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Parse nested songs/videos shown inside the Top Result card's contents array
+                val nestedItems = mutableListOf<JSONObject>()
+                collectRenderers(card.optJSONArray("contents"), "musicResponsiveListItemRenderer", nestedItems)
+                for (item in nestedItems) {
+                    val t = parseMusicListItem(item) ?: continue
+                    addPlayable(t, isVideoListItem(item))
+                }
+            }
+
+            // 2. Parse all musicShelfRenderer shelves structurally (works in every language!)
+            val shelves = mutableListOf<JSONObject>()
+            collectRenderers(root, "musicShelfRenderer", shelves)
+            for (shelf in shelves) {
+                val shelfTitle = extractRunsText(shelf.optJSONObject("title")).lowercase(Locale.US)
+                val shelfIsVideos = shelfTitle.contains("video")
+                val items = mutableListOf<JSONObject>()
+                collectRenderers(shelf.optJSONArray("contents"), "musicResponsiveListItemRenderer", items)
+                for (item in items) {
+                    val videoId = extractVideoId(item)
+                    if (!videoId.isNullOrBlank()) {
+                        val track = parseMusicListItem(item) ?: continue
+                        val isVideo = shelfIsVideos || isVideoListItem(item)
+                        addPlayable(track, isVideo)
+                        continue
+                    }
+
+                    val browseEp = item.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
+                    val browseId = browseEp?.optString("browseId")?.trim().orEmpty()
+                    if (browseId.isBlank()) continue
+                    val pageType = browseEp
+                        ?.optJSONObject("browseEndpointContextSupportedConfigs")
+                        ?.optJSONObject("browseEndpointContextMusicConfig")
+                        ?.optString("pageType").orEmpty()
+                    val cols = item.optJSONArray("flexColumns") ?: continue
+                    val title = extractRunsText(
+                        cols.optJSONObject(0)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                    ).ifBlank { continue }
+                    val subtitle = extractRunsText(
+                        cols.optJSONObject(1)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                    )
+                    val thumb = extractBestThumbnail(item)
+                    val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+
+                    when {
+                        pageType.contains("ARTIST", ignoreCase = true) || browseId.startsWith("UC") -> {
+                            if (artists.size < 8 && seenArtistIds.add(browseId)) {
+                                artists.add(
+                                    SearchArtistResult(
+                                        id = "yt_art_$browseId",
+                                        name = title,
+                                        subtitle = subtitle.ifBlank { "Artist" },
+                                        browseId = browseId,
+                                        artwork = ArtworkSpec(
+                                            primaryColor = seed.first,
+                                            secondaryColor = seed.second,
+                                            accentColor = seed.third,
+                                            style = ArtworkStyle.ORBITAL_RINGS,
+                                            monogram = title.take(2).uppercase(),
+                                            imageUri = thumb
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                        pageType.contains("ALBUM", ignoreCase = true) || browseId.startsWith("MPREb") || browseId.startsWith("OLAK") -> {
+                            if (albums.size < 10 && seenCollectionIds.add(browseId)) {
+                                albums.add(
+                                    MusicCollection(
+                                        id = "yt_salb_$browseId",
+                                        title = title,
+                                        subtitle = subtitle.ifBlank { "Album" },
+                                        type = CollectionType.ALBUM,
+                                        source = AudioSource.YOUTUBE_MUSIC,
+                                        artwork = ArtworkSpec(
+                                            primaryColor = seed.first,
+                                            secondaryColor = seed.second,
+                                            accentColor = seed.third,
+                                            style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size],
+                                            monogram = title.take(2).uppercase(),
+                                            imageUri = thumb
+                                        ),
+                                        trackIds = emptyList(),
+                                        description = subtitle,
+                                        ytBrowseId = browseId
+                                    )
+                                )
+                            }
+                        }
+                        pageType.contains("PLAYLIST", ignoreCase = true) || browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RDCLAK") -> {
+                            if (playlists.size < 10 && seenCollectionIds.add(browseId)) {
+                                playlists.add(
+                                    MusicCollection(
+                                        id = "yt_spl_$browseId",
+                                        title = title,
+                                        subtitle = subtitle.ifBlank { "Playlist" },
+                                        type = CollectionType.PLAYLIST,
+                                        source = AudioSource.YOUTUBE_MUSIC,
+                                        artwork = ArtworkSpec(
+                                            primaryColor = seed.first,
+                                            secondaryColor = seed.second,
+                                            accentColor = seed.third,
+                                            style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size],
+                                            monogram = title.take(2).uppercase(),
+                                            imageUri = thumb
+                                        ),
+                                        trackIds = emptyList(),
+                                        description = subtitle,
+                                        ytBrowseId = browseId
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            SearchResultsBundle(
+                topResultTrack = topResultTrack,
+                topResultIsVideo = topResultIsVideo,
+                songs = songs,
+                videos = videos,
+                albums = albums,
+                playlists = playlists,
+                artists = artists
+            )
+        }
+
+    /**
+     * Regular YouTube search fallback (www.youtube.com/youtubei/v1/search with WEB + ANDROID clients).
+     * Guarantees playable audio/video results even when:
+     * - A track is YouTube-only (covers, remixes, lyrics videos, slowed/reverb, live clips, indie uploads)
+     * - music.youtube.com is geo-blocked, restricted, or rate-limited on a user's carrier/country/device
+     */
+    suspend fun searchYouTubeFallback(query: String, limit: Int = 20): List<Track> =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@withContext emptyList()
+
+            fun queryStandardYouTube(useAndroid: Boolean, glOverride: String?): List<Track> = runCatching {
+                val gl = (glOverride ?: countryCode).uppercase().ifBlank { "US" }
+                val clientObj = JSONObject().apply {
+                    if (useAndroid) {
+                        put("clientName", "ANDROID")
+                        put("clientVersion", YT_ANDROID_CLIENT_VERSION)
+                        put("androidSdkVersion", 34)
+                    } else {
+                        put("clientName", "WEB")
+                        put("clientVersion", YT_WEB_CLIENT_VERSION)
+                    }
+                    put("hl", "en")
+                    put("gl", gl)
+                }
+                val payload = JSONObject().apply {
+                    put("context", JSONObject().put("client", clientObj))
+                    put("query", trimmed)
+                    // Filter strictly to playable Videos (skips channels/shorts/playlists)
+                    put("params", "EgIQAQ%3D%3D")
+                }
+                val reqBuilder = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .header("Cookie", "SOCS=CAI")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                if (useAndroid) {
+                    reqBuilder
+                        .header("User-Agent", "com.google.android.youtube/$YT_ANDROID_CLIENT_VERSION (Linux; U; Android 14) gzip")
+                        .header("X-YouTube-Client-Name", "3")
+                        .header("X-YouTube-Client-Version", YT_ANDROID_CLIENT_VERSION)
+                } else {
+                    reqBuilder
+                        .header("User-Agent", WEB_USER_AGENT)
+                        .header("Origin", "https://www.youtube.com")
+                        .header("Referer", "https://www.youtube.com/")
+                        .header("X-YouTube-Client-Name", "1")
+                        .header("X-YouTube-Client-Version", YT_WEB_CLIENT_VERSION)
+                }
+
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use emptyList()
+                    parseStandardYouTubeVideos(JSONObject(body), limit)
+                }
+            }.getOrElse { e ->
+                Log.w(TAG, "Standard YouTube fallback search failed (android=$useAndroid) for '$trimmed'", e)
+                emptyList()
+            }
+
+            val webLocal = queryStandardYouTube(useAndroid = false, glOverride = null)
+            if (webLocal.isNotEmpty()) return@withContext webLocal
+
+            val androidLocal = queryStandardYouTube(useAndroid = true, glOverride = null)
+            if (androidLocal.isNotEmpty()) return@withContext androidLocal
+
+            val currentGl = countryCode.uppercase().ifBlank { "US" }
+            if (currentGl != "US") {
+                val webUs = queryStandardYouTube(useAndroid = false, glOverride = "US")
+                if (webUs.isNotEmpty()) return@withContext webUs
+            }
+
+            emptyList()
+        }
+
+    private fun parseStandardYouTubeVideos(root: JSONObject, limit: Int): List<Track> {
+        val out = mutableListOf<Track>()
+        val seen = mutableSetOf<String>()
+        val renderers = mutableListOf<JSONObject>()
+        collectRenderers(root, "videoRenderer", renderers)
+        collectRenderers(root, "compactVideoRenderer", renderers)
+
+        for (v in renderers) {
+            if (out.size >= limit) break
+            val videoId = v.optString("videoId").trim()
+            if (videoId.length < 6 || !seen.add(videoId)) continue
+
+            val title = extractRunsText(v.optJSONObject("title"))
+                .ifBlank { v.optJSONObject("title")?.optString("simpleText").orEmpty().trim() }
+            if (title.isBlank()) continue
+
+            // Skip active livestreams (no lengthText) or ultra-long (>2h) non-music streams
+            val lengthText = v.optJSONObject("lengthText")?.optString("simpleText")?.trim()
+                ?: extractRunsText(v.optJSONObject("lengthText"))
+            val durationSec = parseDurationToSeconds(lengthText) ?: continue
+            if (durationSec <= 15 || durationSec > 7200) continue
+
+            val channelName = extractRunsText(v.optJSONObject("ownerText"))
+                .ifBlank { extractRunsText(v.optJSONObject("longBylineText")) }
+                .ifBlank { extractRunsText(v.optJSONObject("shortBylineText")) }
+                .removeSuffix(" - Topic")
+                .trim()
+                .ifBlank { "YouTube" }
+
+            val thumbUrl = extractBestThumbnail(v)
+                ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+            val seed = paletteSeeds[abs(videoId.hashCode()) % paletteSeeds.size]
+            val style = ArtworkStyle.entries[abs(videoId.hashCode()) % ArtworkStyle.entries.size]
+
+            out.add(
+                Track(
+                    id = "yt_$videoId",
+                    title = title,
+                    artist = channelName,
+                    album = "YouTube Video",
+                    albumId = "yt_alb_video",
+                    durationSec = durationSec,
+                    source = AudioSource.YOUTUBE_MUSIC,
+                    format = AudioFormatInfo(
+                        codec = "OPUS",
+                        bitDepth = null,
+                        sampleRateHz = 48000,
+                        bitrateKbps = 160,
+                        qualityTier = QualityTier.HIGH_RES_STREAM,
+                        bitPerfectEligible = false
+                    ),
+                    artwork = ArtworkSpec(
+                        primaryColor = seed.first,
+                        secondaryColor = seed.second,
+                        accentColor = seed.third,
+                        style = style,
+                        monogram = title.take(2).uppercase(),
+                        imageUri = thumbUrl
+                    ),
+                    mediaUri = null,
+                    youtubeVideoId = videoId,
+                    isDownloaded = false,
+                    isFavorite = false
+                )
+            )
+        }
+        return out
+    }
+
+    private fun parseCardShelfTopResult(card: JSONObject): Pair<Track, Boolean>? {
+        val watchEp = card.optJSONObject("title")
+            ?.optJSONArray("runs")
+            ?.optJSONObject(0)
+            ?.optJSONObject("navigationEndpoint")
+            ?.optJSONObject("watchEndpoint")
+            ?: card.optJSONObject("onTap")?.optJSONObject("watchEndpoint")
+            ?: card.optJSONObject("thumbnailOverlay")
+                ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+                ?.optJSONObject("content")
+                ?.optJSONObject("musicPlayButtonRenderer")
+                ?.optJSONObject("playNavigationEndpoint")
+                ?.optJSONObject("watchEndpoint")
+
+        val videoId = watchEp?.optString("videoId")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val title = extractRunsText(card.optJSONObject("title")).ifBlank { return null }
+        val subtitleRuns = card.optJSONObject("subtitle")?.optJSONArray("runs")
+
+        var isVideo = false
+        val videoType = watchEp
+            .optJSONObject("watchEndpointMusicSupportedConfigs")
+            ?.optJSONObject("watchEndpointMusicConfig")
+            ?.optString("musicVideoType").orEmpty()
+        if (videoType.contains("OMV", ignoreCase = true) || videoType.contains("UGC", ignoreCase = true)) {
+            isVideo = true
+        }
+
+        val parts = mutableListOf<String>()
+        if (subtitleRuns != null) {
+            for (i in 0 until subtitleRuns.length()) {
+                val raw = subtitleRuns.optJSONObject(i)?.optString("text")?.trim().orEmpty()
+                if (raw.equals("Video", ignoreCase = true)) {
+                    isVideo = true
+                    continue
+                }
+                if (raw.isNotBlank() && !isNoiseSubtitleToken(raw)) {
+                    parts.add(raw)
+                }
+            }
+        }
+        val durationPart = parts.lastOrNull { it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?""")) }
+        val durationSec = parseDurationToSeconds(durationPart) ?: 210
+        val cleanParts = parts.filterNot {
+            it == durationPart ||
+                it.contains("plays", ignoreCase = true) ||
+                it.contains("views", ignoreCase = true)
+        }
+        val artist = cleanParts.firstOrNull() ?: "YouTube Music"
+        val album = cleanParts.getOrNull(1) ?: if (isVideo) "YouTube Video" else "YouTube Music"
+        val thumbUrl = extractBestThumbnail(card) ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        val seed = paletteSeeds[abs(videoId.hashCode()) % paletteSeeds.size]
+        val style = ArtworkStyle.entries[abs(videoId.hashCode()) % ArtworkStyle.entries.size]
+
+        val track = Track(
+            id = "yt_$videoId",
+            title = title,
+            artist = artist,
+            album = album,
+            albumId = "yt_alb_${abs(album.hashCode())}",
+            durationSec = durationSec,
+            source = AudioSource.YOUTUBE_MUSIC,
+            format = AudioFormatInfo(
+                codec = "OPUS",
+                bitDepth = null,
+                sampleRateHz = 48000,
+                bitrateKbps = 160,
+                qualityTier = QualityTier.HIGH_RES_STREAM,
+                bitPerfectEligible = false
+            ),
+            artwork = ArtworkSpec(
+                primaryColor = seed.first,
+                secondaryColor = seed.second,
+                accentColor = seed.third,
+                style = style,
+                monogram = title.take(2).uppercase(),
+                imageUri = thumbUrl
+            ),
+            mediaUri = null,
+            youtubeVideoId = videoId,
+            isDownloaded = false,
+            isFavorite = false
+        )
+        return track to isVideo
+    }
+
+    private fun isVideoListItem(item: JSONObject): Boolean {
+        val watchEp = item.optJSONObject("overlay")
+            ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("musicPlayButtonRenderer")
+            ?.optJSONObject("playNavigationEndpoint")
+            ?.optJSONObject("watchEndpoint")
+            ?: item.optJSONArray("flexColumns")
+                ?.optJSONObject(0)
+                ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                ?.optJSONObject("text")
+                ?.optJSONArray("runs")
+                ?.optJSONObject(0)
+                ?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("watchEndpoint")
+        val videoType = watchEp
+            ?.optJSONObject("watchEndpointMusicSupportedConfigs")
+            ?.optJSONObject("watchEndpointMusicConfig")
+            ?.optString("musicVideoType").orEmpty()
+        if (videoType.contains("ATV", ignoreCase = true)) return false
+        if (videoType.contains("UGC", ignoreCase = true) || videoType.contains("OMV", ignoreCase = true)) return true
+
+        val subtitleText = extractRunsText(
+            item.optJSONArray("flexColumns")
+                ?.optJSONObject(1)
+                ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                ?.optJSONObject("text")
+        )
+        return subtitleText.startsWith("Video", ignoreCase = true) ||
+            subtitleText.contains("views", ignoreCase = true)
+    }
+
+    private fun isNoiseSubtitleToken(token: String): Boolean {
+        val t = token.trim()
+        return t.isEmpty() ||
+            t == "•" || t == "·" || t == "&" || t == "," || t == "-" ||
+            t.equals("Song", ignoreCase = true) ||
+            t.equals("Video", ignoreCase = true) ||
+            t.equals("Episode", ignoreCase = true) ||
+            t.equals("Single", ignoreCase = true) ||
+            t.equals("EP", ignoreCase = true) ||
+            t.equals("Album", ignoreCase = true)
     }
 
     suspend fun searchSongs(query: String, limit: Int = 20): List<Track> =
@@ -154,35 +831,8 @@ class YouTubeMusicClient(
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext emptyList()
-
-            runCatching {
-                val payload = JSONObject().apply {
-                    put("context", webRemixContext())
-                    put("query", trimmed)
-                    put("params", params)
-                }
-
-                val req = Request.Builder()
-                    .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
-                    .header("Origin", "https://music.youtube.com")
-                    .header("Referer", "https://music.youtube.com/")
-                    .header("X-YouTube-Client-Name", "67")
-                    .header("X-YouTube-Client-Version", "1.20250101.01.00")
-                    .applyYouTubeMusicAuth(authCookie)
-                    .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
-
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use emptyList()
-                    val body = resp.body?.string().orEmpty()
-                    if (body.isBlank()) return@use emptyList()
-                    parseSearchSongsResponse(JSONObject(body), limit)
-                }
-            }.getOrElse { e ->
-                Log.w(TAG, "Search failed for '$query'", e)
-                emptyList()
-            }
+            val root = executeYtMusicSearchJson(trimmed, params = params) ?: return@withContext emptyList()
+            parseSearchSongsResponse(root, limit)
         }
 
     suspend fun searchAlbums(query: String, limit: Int = 16): List<MusicCollection> = withContext(Dispatchers.IO) {
@@ -216,73 +866,52 @@ class YouTubeMusicClient(
     suspend fun searchArtists(query: String, limit: Int = 10): List<SearchArtistResult> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext emptyList()
-        runCatching {
-            val payload = JSONObject().apply {
-                put("context", webRemixContext())
-                put("query", trimmed)
-                put("params", "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D")
-            }
-            val req = Request.Builder()
-                .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
-                .header("Origin", "https://music.youtube.com")
-                .header("Referer", "https://music.youtube.com/")
-                .header("X-YouTube-Client-Name", "67")
-                .header("X-YouTube-Client-Version", "1.20250101.01.00")
-                .applyYouTubeMusicAuth(authCookie)
-                .post(payload.toString().toRequestBody(jsonMediaType))
-                .build()
+        val root = executeYtMusicSearchJson(trimmed, params = "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D")
+            ?: return@withContext emptyList()
+        val renderers = mutableListOf<JSONObject>()
+        collectRenderers(root, "musicResponsiveListItemRenderer", renderers)
 
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList()
-                val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) return@use emptyList()
-                val renderers = mutableListOf<JSONObject>()
-                collectRenderers(JSONObject(body), "musicResponsiveListItemRenderer", renderers)
+        val out = mutableListOf<SearchArtistResult>()
+        val seen = mutableSetOf<String>()
+        for (item in renderers) {
+            if (out.size >= limit) break
+            val browseId = item.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optString("browseId")
+                ?.takeIf { it.isNotBlank() } ?: continue
+            if (!seen.add(browseId)) continue
 
-                val out = mutableListOf<SearchArtistResult>()
-                val seen = mutableSetOf<String>()
-                for (item in renderers) {
-                    if (out.size >= limit) break
-                    val browseId = item.optJSONObject("navigationEndpoint")
-                        ?.optJSONObject("browseEndpoint")
-                        ?.optString("browseId")
-                        ?.takeIf { it.isNotBlank() } ?: continue
-                    if (!seen.add(browseId)) continue
-
-                    val cols = item.optJSONArray("flexColumns") ?: continue
-                    val name = extractRunsText(
-                        cols.optJSONObject(0)
-                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-                            ?.optJSONObject("text")
-                    ).ifBlank { continue }
-                    val subtitle = extractRunsText(
-                        cols.optJSONObject(1)
-                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-                            ?.optJSONObject("text")
-                    ).ifBlank { "Artist" }
-                    val thumb = extractBestThumbnail(item)
-                    val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
-                    out.add(
-                        SearchArtistResult(
-                            id = "yt_art_$browseId",
-                            name = name,
-                            subtitle = subtitle,
-                            browseId = browseId,
-                            artwork = ArtworkSpec(
-                                primaryColor = seed.first,
-                                secondaryColor = seed.second,
-                                accentColor = seed.third,
-                                style = ArtworkStyle.ORBITAL_RINGS,
-                                monogram = name.take(2).uppercase(),
-                                imageUri = thumb
-                            )
-                        )
+            val cols = item.optJSONArray("flexColumns") ?: continue
+            val name = extractRunsText(
+                cols.optJSONObject(0)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")
+            ).ifBlank { continue }
+            val subtitle = extractRunsText(
+                cols.optJSONObject(1)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")
+            ).ifBlank { "Artist" }
+            val thumb = extractBestThumbnail(item)
+            val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+            out.add(
+                SearchArtistResult(
+                    id = "yt_art_$browseId",
+                    name = name,
+                    subtitle = subtitle,
+                    browseId = browseId,
+                    artwork = ArtworkSpec(
+                        primaryColor = seed.first,
+                        secondaryColor = seed.second,
+                        accentColor = seed.third,
+                        style = ArtworkStyle.ORBITAL_RINGS,
+                        monogram = name.take(2).uppercase(),
+                        imageUri = thumb
                     )
-                }
-                out
-            }
-        }.getOrElse { emptyList() }
+                )
+            )
+        }
+        out
     }
 
     /**
@@ -669,81 +1298,58 @@ class YouTubeMusicClient(
     ): List<MusicCollection> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
-        return runCatching {
-            val payload = JSONObject().apply {
-                put("context", webRemixContext())
-                put("query", trimmed)
-                put("params", params)
-            }
-            val req = Request.Builder()
-                .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
-                .header("Origin", "https://music.youtube.com")
-                .header("Referer", "https://music.youtube.com/")
-                .header("X-YouTube-Client-Name", "67")
-                .header("X-YouTube-Client-Version", "1.20250101.01.00")
-                .applyYouTubeMusicAuth(authCookie)
-                .post(payload.toString().toRequestBody(jsonMediaType))
-                .build()
+        val root = executeYtMusicSearchJson(trimmed, params = params) ?: return emptyList()
+        val renderers = mutableListOf<JSONObject>()
+        collectRenderers(root, "musicResponsiveListItemRenderer", renderers)
 
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList()
-                val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) return@use emptyList()
+        val out = mutableListOf<MusicCollection>()
+        val seen = mutableSetOf<String>()
+        for (item in renderers) {
+            if (out.size >= limit) break
+            val browseId = item.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optString("browseId")
+                ?.takeIf { it.isNotBlank() } ?: continue
+            if (!seen.add(browseId)) continue
 
-                val renderers = mutableListOf<JSONObject>()
-                collectRenderers(JSONObject(body), "musicResponsiveListItemRenderer", renderers)
+            val cols = item.optJSONArray("flexColumns") ?: continue
+            val title = extractRunsText(
+                cols.optJSONObject(0)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")
+            ).ifBlank { continue }
+            val subtitle = extractRunsText(
+                cols.optJSONObject(1)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")
+            ).ifBlank { if (defaultType == CollectionType.ALBUM) "Album" else "Playlist" }
 
-                val out = mutableListOf<MusicCollection>()
-                val seen = mutableSetOf<String>()
-                for (item in renderers) {
-                    if (out.size >= limit) break
-                    val browseId = item.optJSONObject("navigationEndpoint")
-                        ?.optJSONObject("browseEndpoint")
-                        ?.optString("browseId")
-                        ?.takeIf { it.isNotBlank() } ?: continue
-                    if (!seen.add(browseId)) continue
+            val thumb = extractBestThumbnail(item)
+            val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
+            val style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size]
 
-                    val cols = item.optJSONArray("flexColumns") ?: continue
-                    val title = extractRunsText(
-                        cols.optJSONObject(0)
-                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-                            ?.optJSONObject("text")
-                    ).ifBlank { continue }
-                    val subtitle = extractRunsText(
-                        cols.optJSONObject(1)
-                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-                            ?.optJSONObject("text")
-                    ).ifBlank { if (defaultType == CollectionType.ALBUM) "Album" else "Playlist" }
-
-                    val thumb = extractBestThumbnail(item)
-                    val seed = paletteSeeds[abs(browseId.hashCode()) % paletteSeeds.size]
-                    val style = ArtworkStyle.entries[abs(title.hashCode()) % ArtworkStyle.entries.size]
-
-                    out.add(
-                        MusicCollection(
-                            id = "$idPrefix$browseId",
-                            title = title,
-                            subtitle = subtitle,
-                            type = if (browseId.startsWith("MPREb")) CollectionType.ALBUM else defaultType,
-                            source = AudioSource.YOUTUBE_MUSIC,
-                            artwork = ArtworkSpec(
-                                primaryColor = seed.first,
-                                secondaryColor = seed.second,
-                                accentColor = seed.third,
-                                style = style,
-                                monogram = title.take(2).uppercase(),
-                                imageUri = thumb
-                            ),
-                            trackIds = emptyList(),
-                            description = subtitle,
-                            ytBrowseId = browseId
-                        )
-                    )
-                }
-                out
-            }
-        }.getOrElse { emptyList() }
+            out.add(
+                MusicCollection(
+                    id = "$idPrefix$browseId",
+                    title = title,
+                    subtitle = subtitle,
+                    type = if (browseId.startsWith("MPREb")) CollectionType.ALBUM else defaultType,
+                    source = AudioSource.YOUTUBE_MUSIC,
+                    artwork = ArtworkSpec(
+                        primaryColor = seed.first,
+                        secondaryColor = seed.second,
+                        accentColor = seed.third,
+                        style = style,
+                        monogram = title.take(2).uppercase(),
+                        imageUri = thumb
+                    ),
+                    trackIds = emptyList(),
+                    description = subtitle,
+                    ytBrowseId = browseId
+                )
+            )
+        }
+        return out
     }
 
     /**
@@ -2325,7 +2931,7 @@ class YouTubeMusicClient(
         if (subtitleRuns != null) {
             for (i in 0 until subtitleRuns.length()) {
                 val text = subtitleRuns.optJSONObject(i)?.optString("text")?.trim().orEmpty()
-                if (text.isNotBlank() && text != "•" && text != " & " && !text.equals("Song", ignoreCase = true)) {
+                if (text.isNotBlank() && !isNoiseSubtitleToken(text)) {
                     parts.add(text)
                 }
             }
@@ -2409,6 +3015,11 @@ class YouTubeMusicClient(
     private fun extractVideoId(item: JSONObject): String? {
         item.optJSONObject("playlistItemData")?.optString("videoId")?.takeIf { it.isNotBlank() }?.let { return it }
 
+        val navVid = item.optJSONObject("navigationEndpoint")
+            ?.optJSONObject("watchEndpoint")
+            ?.optString("videoId")
+        if (!navVid.isNullOrBlank()) return navVid
+
         val overlayVid = item.optJSONObject("overlay")
             ?.optJSONObject("musicItemThumbnailOverlayRenderer")
             ?.optJSONObject("content")
@@ -2427,7 +3038,29 @@ class YouTubeMusicClient(
             ?.optJSONObject("navigationEndpoint")
             ?.optJSONObject("watchEndpoint")
             ?.optString("videoId")
-        return flex0?.takeIf { it.isNotBlank() }
+        if (!flex0.isNullOrBlank()) return flex0
+
+        val menuItems = item.optJSONObject("menu")
+            ?.optJSONObject("menuRenderer")
+            ?.optJSONArray("items")
+        if (menuItems != null) {
+            for (i in 0 until menuItems.length()) {
+                val m = menuItems.optJSONObject(i) ?: continue
+                val vid = m.optJSONObject("menuNavigationItemRenderer")
+                    ?.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("watchEndpoint")
+                    ?.optString("videoId")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: m.optJSONObject("menuServiceItemRenderer")
+                        ?.optJSONObject("serviceEndpoint")
+                        ?.optJSONObject("queueAddEndpoint")
+                        ?.optJSONObject("queueTarget")
+                        ?.optString("videoId")
+                        ?.takeIf { it.isNotBlank() }
+                if (!vid.isNullOrBlank()) return vid
+            }
+        }
+        return null
     }
 
     private fun extractBestThumbnail(item: JSONObject): String? {
@@ -2496,13 +3129,16 @@ class YouTubeMusicClient(
         }
     }
 
-    private fun webRemixContext(): JSONObject = JSONObject().put(
+    private fun webRemixContext(glOverride: String? = null): JSONObject = JSONObject().put(
         "client",
         JSONObject().apply {
             put("clientName", "WEB_REMIX")
-            put("clientVersion", "1.20250101.01.00")
+            put("clientVersion", WEB_REMIX_CLIENT_VERSION)
             put("hl", "en")
-            put("gl", countryCode.uppercase().ifBlank { "US" })
+            put("gl", (glOverride ?: countryCode).uppercase().ifBlank { "US" })
+            cachedWebRemixVisitorData?.takeIf { it.isNotBlank() }?.let {
+                put("visitorData", it)
+            }
         }
     )
 }

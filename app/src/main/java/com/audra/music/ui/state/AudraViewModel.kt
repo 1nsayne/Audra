@@ -718,6 +718,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         downloadedTracks = downloads,
                         exploreTracks = state.exploreTracks.map { reconcileTrack(it) },
                         ytSearchResults = state.ytSearchResults.map { reconcileTrack(it) },
+                        searchResults = state.searchResults.copy(
+                            topResultTrack = state.searchResults.topResultTrack?.let { reconcileTrack(it) },
+                            songs = state.searchResults.songs.map { reconcileTrack(it) },
+                            videos = state.searchResults.videos.map { reconcileTrack(it) }
+                        ),
                         userQueue = state.userQueue.map { reconcileTrack(it) },
                         contextQueue = state.contextQueue.map { reconcileTrack(it) },
                         currentTrack = if (state.hasActiveTrack) reconcileTrack(state.currentTrack) else state.currentTrack
@@ -5063,12 +5068,19 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(libraryCategoryTab = tab) }
     }
 
-    fun setSearchQuery(query: String, immediate: Boolean = false) {
+    fun setSearchQuery(query: String, immediate: Boolean = false, forceRefresh: Boolean = false) {
+        val previousTrimmed = _uiState.value.searchQuery.trim()
+        val trimmed = query.trim()
         _uiState.update { it.copy(searchQuery = query) }
+
+        // Don't cancel an in-flight search if keyboard only added/removed trailing whitespace
+        if (!immediate && !forceRefresh && trimmed.isNotEmpty() && trimmed == previousTrimmed) {
+            return
+        }
+
         ytSearchJob?.cancel()
         ytSuggestJob?.cancel()
 
-        val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             _uiState.update {
                 it.copy(
@@ -5105,56 +5117,126 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val cacheKey = "${tab.name}:${trimmed.lowercase()}"
-        val cached = searchResultsCache[cacheKey]
-        if (cached != null) {
-            _uiState.update {
-                it.copy(
-                    searchResults = cached,
-                    ytSearchResults = cached.songs.ifEmpty { cached.videos },
-                    isSearchingYt = false
-                )
+        if (forceRefresh) {
+            searchResultsCache.remove(cacheKey)
+        } else {
+            val cached = searchResultsCache[cacheKey]
+            if (cached != null) {
+                _uiState.update {
+                    it.copy(
+                        searchResults = cached,
+                        ytSearchResults = cached.songs.ifEmpty { cached.videos },
+                        isSearchingYt = false
+                    )
+                }
+                if (immediate) recordRecentSearch(trimmed)
+                return
             }
-            if (immediate) recordRecentSearch(trimmed)
-            return
         }
 
         ytSearchJob = viewModelScope.launch {
-            if (!immediate) delay(260L)
+            if (!immediate) delay(240L)
             _uiState.update {
                 it.copy(
                     isSearchingYt = true,
-                    searchResults = if (immediate) SearchResultsBundle() else it.searchResults
+                    searchResults = if (immediate || forceRefresh) SearchResultsBundle() else it.searchResults
                 )
             }
 
             val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
-            fun List<Track>.enrich(): List<Track> = map { t ->
-                downloadedById[t.id] ?: t.copy(isFavorite = t.id in currentFavoriteIds)
-            }
+            fun Track.enrichSingle(): Track =
+                downloadedById[id] ?: copy(isFavorite = id in currentFavoriteIds)
+            fun List<Track>.enrich(): List<Track> = map { it.enrichSingle() }
 
             val bundle = coroutineScope {
                 when (tab) {
                     SearchCategoryTab.ALL -> {
+                        val generalDef = async { ytMusicClient.searchGeneral(trimmed, limit = 16) }
                         val songsDef = async { ytMusicClient.searchSongs(trimmed, limit = 15) }
+                        val videosDef = async { ytMusicClient.searchVideos(trimmed, limit = 12) }
                         val artistsDef = async { ytMusicClient.searchArtists(trimmed, limit = 6) }
-                        val albumsDef = async { ytMusicClient.searchAlbums(trimmed, limit = 10) }
-                        val playlistsDef = async { ytMusicClient.searchCommunityPlaylists(trimmed, limit = 10) }
-                        val songs = songsDef.await().enrich()
-                        val videos = if (songs.size < 4) ytMusicClient.searchVideos(trimmed, limit = 12).enrich() else emptyList()
+                        val albumsDef = async { ytMusicClient.searchAlbums(trimmed, limit = 8) }
+                        val playlistsDef = async { ytMusicClient.searchCommunityPlaylists(trimmed, limit = 8) }
+
+                        val general = generalDef.await()
+                        val songs = (general.songs + songsDef.await())
+                            .distinctBy { it.youtubeVideoId ?: it.id }
+                            .enrich()
+                        val songVidIds = songs.mapNotNull { it.youtubeVideoId }.toSet()
+                        var videos = (general.videos + videosDef.await())
+                            .distinctBy { it.youtubeVideoId ?: it.id }
+                            .filterNot { it.youtubeVideoId in songVidIds }
+                            .enrich()
+                        var usedFallback = false
+
+                        // If YT Music returned no songs or videos (unofficial upload, remix, or regional block),
+                        // fall back seamlessly to standard YouTube video search!
+                        if (songs.isEmpty() && videos.isEmpty()) {
+                            videos = ytMusicClient.searchYouTubeFallback(trimmed, limit = 18).enrich()
+                            usedFallback = videos.isNotEmpty()
+                        } else if (songs.isEmpty() && videos.isNotEmpty()) {
+                            usedFallback = true
+                        }
+
+                        val mergedArtists = (general.artists + artistsDef.await())
+                            .distinctBy { it.browseId }
+                            .take(10)
+                        val mergedAlbums = (general.albums + albumsDef.await())
+                            .distinctBy { it.ytBrowseId ?: it.id }
+                            .take(12)
+                        val mergedPlaylists = (general.playlists + playlistsDef.await())
+                            .distinctBy { it.ytBrowseId ?: it.id }
+                            .take(12)
+
                         SearchResultsBundle(
+                            topResultTrack = general.topResultTrack?.enrichSingle(),
+                            topResultIsVideo = general.topResultIsVideo,
                             songs = songs,
                             videos = videos,
-                            albums = albumsDef.await(),
-                            playlists = playlistsDef.await(),
-                            artists = artistsDef.await()
+                            albums = mergedAlbums,
+                            playlists = mergedPlaylists,
+                            artists = mergedArtists,
+                            usedVideoFallback = usedFallback
                         )
                     }
                     SearchCategoryTab.SONGS -> {
-                        val songs = ytMusicClient.searchSongs(trimmed, limit = 25).enrich()
-                        SearchResultsBundle(songs = songs)
+                        val generalDef = async { ytMusicClient.searchGeneral(trimmed, limit = 12) }
+                        val songsDef = async { ytMusicClient.searchSongs(trimmed, limit = 25) }
+                        val general = generalDef.await()
+                        val songs = (general.songs + songsDef.await())
+                            .distinctBy { it.youtubeVideoId ?: it.id }
+                            .enrich()
+                        val songVidIds = songs.mapNotNull { it.youtubeVideoId }.toSet()
+
+                        // Like YouTube Music: if no official songs (or very few), automatically include Videos!
+                        var fallbackVideos = emptyList<Track>()
+                        var usedFallback = false
+                        if (songs.size < 3) {
+                            val ytmVids = (general.videos + ytMusicClient.searchVideos(trimmed, limit = 16))
+                                .distinctBy { it.youtubeVideoId ?: it.id }
+                                .filterNot { it.youtubeVideoId in songVidIds }
+                                .enrich()
+                            fallbackVideos = if (ytmVids.isNotEmpty()) {
+                                ytmVids
+                            } else {
+                                ytMusicClient.searchYouTubeFallback(trimmed, limit = 18)
+                                    .filterNot { it.youtubeVideoId in songVidIds }
+                                    .enrich()
+                            }
+                            usedFallback = fallbackVideos.isNotEmpty()
+                        }
+                        SearchResultsBundle(
+                            songs = songs,
+                            videos = fallbackVideos,
+                            usedVideoFallback = usedFallback
+                        )
                     }
                     SearchCategoryTab.VIDEOS -> {
-                        val videos = ytMusicClient.searchVideos(trimmed, limit = 25).enrich()
+                        val ytmVids = ytMusicClient.searchVideos(trimmed, limit = 25).enrich()
+                        val videos = if (ytmVids.size < 5) {
+                            (ytmVids + ytMusicClient.searchYouTubeFallback(trimmed, limit = 25).enrich())
+                                .distinctBy { it.youtubeVideoId ?: it.id }
+                        } else ytmVids
                         SearchResultsBundle(videos = videos)
                     }
                     SearchCategoryTab.ALBUMS -> {
@@ -5192,6 +5274,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val clean = query.trim()
         if (clean.isEmpty()) return
         setSearchQuery(clean, immediate = true)
+    }
+
+    fun retrySearch() {
+        val clean = _uiState.value.searchQuery.trim()
+        if (clean.isEmpty()) return
+        setSearchQuery(clean, immediate = true, forceRefresh = true)
     }
 
     fun setSearchCategoryTab(tab: SearchCategoryTab) {
