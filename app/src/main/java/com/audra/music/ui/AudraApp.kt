@@ -414,7 +414,6 @@ fun AudraApp(
                 showSearch -> "search"
                 uiState.activeMoodCategory != null -> "moodCat:${uiState.activeMoodCategory!!.params}"
                 showMoodsAndGenres -> "moods"
-                showRecap -> "recap"
                 activeTab == AudraTab.LIBRARY && showHistory -> "library:history"
                 activeTab == AudraTab.HOME && uiState.isOfflineExperience -> "tab:HOME_OFFLINE"
                 else -> "tab:${activeTab.name}"
@@ -753,23 +752,6 @@ fun AudraApp(
                     )
                 }
 
-                targetRoute == "recap" -> {
-                    RecapScreen(
-                        uiState = uiState,
-                        initialPeriod = recapInitialPeriod,
-                        bottomContentPadding = bottomListInset,
-                        onBack = { showRecap = false },
-                        onPlayTrack = { track, queue, label ->
-                            viewModel.playTrack(track, queue, sourceLabel = label)
-                        },
-                        onOpenArtist = { name, artUrl ->
-                            showRecap = false
-                            openSingleArtist(name, null, artUrl)
-                        },
-                        onShowMessage = viewModel::showToast
-                    )
-                }
-
                 targetRoute == "tab:HOME_OFFLINE" -> {
                     LocalOfflineHomeScreen(
                         uiState = uiState,
@@ -1018,6 +1000,33 @@ fun AudraApp(
                     onOpenArtist = { rawArtist ->
                         openArtistCredits(rawArtist, uiState.currentTrack.artwork.imageUri)
                     }
+                )
+            }
+
+            // Full-Screen Edge-to-Edge Spotify Wrapped–Style Audra Recap Overlay
+            AnimatedVisibility(
+                visible = showRecap,
+                enter = slideInVertically(
+                    initialOffsetY = { it / 3 },
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                ) + fadeIn(tween(220)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it / 3 },
+                    animationSpec = tween(220)
+                ) + fadeOut(tween(180))
+            ) {
+                RecapScreen(
+                    uiState = uiState,
+                    initialPeriod = recapInitialPeriod,
+                    onBack = { showRecap = false },
+                    onPlayTrack = { track, queue, label ->
+                        viewModel.playTrack(track, queue, sourceLabel = label)
+                    },
+                    onOpenArtist = { name, artUrl ->
+                        showRecap = false
+                        openSingleArtist(name, null, artUrl)
+                    },
+                    onShowMessage = viewModel::showToast
                 )
             }
 

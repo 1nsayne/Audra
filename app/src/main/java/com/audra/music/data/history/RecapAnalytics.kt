@@ -42,10 +42,20 @@ enum class RecapPeriod(val label: String, val badgeText: String, val windowDays:
 }
 
 enum class RecapCardTheme(val label: String) {
+    ARTWORK_GLOW("Glow"),
     OBSIDIAN("Obsidian"),
-    ARTWORK_GLOW("Art Glow"),
-    MINIMAL_LIGHT("Light"),
-    VINYL_GOLD("Vinyl Gold")
+    VINYL_GOLD("Gold"),
+    MINIMAL_LIGHT("Light")
+}
+
+enum class RecapCardKind(val label: String) {
+    TIME_LISTENED("Minutes"),
+    TOP_SONG("#1 Song"),
+    TOP_SONGS("Top 5 Songs"),
+    TOP_ARTIST("#1 Artist"),
+    TOP_ARTISTS("Top 5 Artists"),
+    VIBE("Your Vibe"),
+    SUMMARY("Recap Poster")
 }
 
 @Immutable
@@ -121,18 +131,18 @@ data class RecapAvailability(
 object RecapAnalytics {
 
     /**
-     * Returns the scheduled Home Recap prompt when inside an active Recap window:
-     * - 1 month before New Year (all of December): "Get your Audra Recap" (Year-End / All-Time)
-     * - Monthly drop (1st–2nd or last day of the month): "Your Audra Recap" (Monthly)
-     * - Weekly drop (every Sunday & Monday): "Your Audra Recap" (Weekly)
-     * Returns null outside those windows so Home stays uncluttered.
+     * Returns the scheduled Home Recap prompt only inside an active Recap window:
+     * - 1 week before New Year (Dec 25 – Dec 31): Yearly / Overall Recap ("Get your Audra Recap")
+     * - Last 2 days of the month (e.g., 29–30 or 30–31): Monthly Recap ("Your Audra Recap")
+     * - Every Friday: Weekly Recap ("Your Audra Recap")
+     * Returns null on all other days so Home stays clean.
      */
     fun activeRecapPrompt(today: LocalDate = LocalDate.now()): RecapAvailability? = when {
-        today.month == Month.DECEMBER ->
+        today.month == Month.DECEMBER && today.dayOfMonth >= 25 ->
             RecapAvailability("Get your Audra Recap", RecapPeriod.ALL_TIME)
-        today.dayOfMonth <= 2 || today.dayOfMonth == today.lengthOfMonth() ->
+        today.dayOfMonth >= today.lengthOfMonth() - 1 ->
             RecapAvailability("Your Audra Recap", RecapPeriod.THIS_MONTH)
-        today.dayOfWeek == DayOfWeek.SUNDAY || today.dayOfWeek == DayOfWeek.MONDAY ->
+        today.dayOfWeek == DayOfWeek.FRIDAY ->
             RecapAvailability("Your Audra Recap", RecapPeriod.THIS_WEEK)
         else -> null
     }
@@ -361,210 +371,422 @@ object RecapAnalytics {
     }
 
     /**
-     * Renders a crisp 1080×1620 PNG share card ready for Instagram Stories, Facebook, Messenger, or X.
+     * Renders a crisp, colorful 1080×1920 (9:16 Story) Spotify-Wrapped-style PNG
+     * matching the exact artistic slide the user is viewing.
      */
-    suspend fun renderShareCardBitmap(
+    suspend fun renderStoryCardBitmap(
         context: Context,
         summary: RecapSummary,
+        cardKind: RecapCardKind,
         theme: RecapCardTheme,
         userName: String?
     ): Bitmap = withContext(Dispatchers.IO) {
         val w = 1080
-        val h = 1620
+        val h = 1920
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
-        val leadArtSpec = summary.topSongs.firstOrNull()?.track?.artwork
-        val accentInt = leadArtSpec?.primaryColor?.toArgb() ?: 0xFFFF3B6B.toInt()
-        val isLightCard = theme == RecapCardTheme.MINIMAL_LIGHT
+        val leadTrack = summary.topSongs.firstOrNull()?.track
+        val topArtist = summary.topArtists.firstOrNull()
+        val pad = 76f
 
-        // 1. Background gradient
-        val bgColors = when (theme) {
-            RecapCardTheme.OBSIDIAN -> intArrayOf(0xFF14151B.toInt(), 0xFF0A0B0E.toInt(), 0xFF060608.toInt())
-            RecapCardTheme.ARTWORK_GLOW -> intArrayOf(
-                blendColors(0xFF121218.toInt(), accentInt, 0.42f),
-                blendColors(0xFF0B0B10.toInt(), accentInt, 0.16f),
-                0xFF07070A.toInt()
+        fun paintBold(colorInt: Int, size: Float, spacing: Float = 0f, align: Paint.Align = Paint.Align.LEFT) =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorInt
+                textSize = size
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                letterSpacing = spacing
+                textAlign = align
+            }
+
+        fun paintRegular(colorInt: Int, size: Float, align: Paint.Align = Paint.Align.LEFT) =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorInt
+                textSize = size
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                textAlign = align
+            }
+
+        // Helper: stepped pixelated corner diamond mosaic (Spotify Wrapped 2024 signature!)
+        fun drawSteppedPixelDiamondBg(centerFill: Int, palette: IntArray) {
+            canvas.drawColor(centerFill)
+            val cols = 15
+            val cell = w / cols.toFloat()
+            val rows = (h / cell).toInt() + 1
+            val cx = cols / 2f
+            val cy = rows / 2f
+            val maxDist = cols * 0.64f
+            val sqPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (r in 0 until rows) {
+                for (c in 0 until cols) {
+                    val dx = kotlin.math.abs((c + 0.5f) - cx)
+                    val dy = kotlin.math.abs((r + 0.5f) - cy) * 0.56f
+                    val d = dx + dy
+                    if (d > maxDist) {
+                        val band = ((d - maxDist) / 0.85f).toInt().coerceIn(0, palette.lastIndex)
+                        sqPaint.color = palette[band]
+                        canvas.drawRect(c * cell, r * cell, (c + 1) * cell + 1f, (r + 1) * cell + 1f, sqPaint)
+                    }
+                }
+            }
+        }
+
+        // Helper: 3D stepped kinetic diagonal ribbons (Slide 1 & Summary)
+        fun drawSteppedKineticRibbons(topColors: IntArray, bottomColors: IntArray) {
+            canvas.drawColor(0xFF050507.toInt())
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (i in 0 until 12) {
+                val frac = i / 11f
+                p.color = topColors[(frac * (topColors.size - 1)).roundToInt().coerceIn(0, topColors.lastIndex)]
+                val path = android.graphics.Path().apply {
+                    val yBase = 48f + i * 36f
+                    moveTo(-40f, yBase)
+                    lineTo(w * 0.54f - i * 16f, yBase + 260f)
+                    lineTo(w + 40f, yBase - 30f)
+                    lineTo(w + 40f, yBase + 38f)
+                    lineTo(w * 0.54f - i * 16f, yBase + 328f)
+                    lineTo(-40f, yBase + 68f)
+                    close()
+                }
+                canvas.drawPath(path, p)
+            }
+            for (i in 0 until 12) {
+                val frac = i / 11f
+                p.color = bottomColors[(frac * (bottomColors.size - 1)).roundToInt().coerceIn(0, bottomColors.lastIndex)]
+                val path = android.graphics.Path().apply {
+                    val yBase = h - 420f + i * 36f
+                    moveTo(-40f, yBase + 170f)
+                    lineTo(w * 0.44f + i * 14f, yBase - 110f)
+                    lineTo(w + 40f, yBase + 200f)
+                    lineTo(w + 40f, yBase + 266f)
+                    lineTo(w * 0.44f + i * 14f, yBase - 42f)
+                    lineTo(-40f, yBase + 238f)
+                    close()
+                }
+                canvas.drawPath(path, p)
+            }
+        }
+
+        // Helper: sweeping iridescent curved rainbow ribbons (Slide 6 Vibe)
+        fun drawSweepingRainbowRibbons() {
+            canvas.drawColor(0xFF060608.toInt())
+            val ribbonColors = intArrayOf(
+                0xFFFF006E.toInt(),
+                0xFFFF4D00.toInt(),
+                0xFFFFD60A.toInt(),
+                0xFF00F5D4.toInt(),
+                0xFF3A86FF.toInt(),
+                0xFF8338EC.toInt()
             )
-            RecapCardTheme.MINIMAL_LIGHT -> intArrayOf(0xFFFAFAFC.toInt(), 0xFFF2F3F7.toInt(), 0xFFECEEF3.toInt())
-            RecapCardTheme.VINYL_GOLD -> intArrayOf(0xFF1E1912.toInt(), 0xFF12100C.toInt(), 0xFF090806.toInt())
-        }
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), bgColors, floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        }
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
-
-        val primaryText = if (isLightCard) 0xFF111114.toInt() else 0xFFFFFFFF.toInt()
-        val secondaryText = if (isLightCard) 0xFF5A5B66.toInt() else 0xFFB0B2BE.toInt()
-        val cardFill = when (theme) {
-            RecapCardTheme.MINIMAL_LIGHT -> 0xFFFFFFFF.toInt()
-            RecapCardTheme.VINYL_GOLD -> 0x1AFFF5DC
-            else -> 0x16FFFFFF
-        }
-        val cardBorder = when (theme) {
-            RecapCardTheme.MINIMAL_LIGHT -> 0x1A000000
-            RecapCardTheme.VINYL_GOLD -> 0x33FBBF24
-            else -> 0x24FFFFFF
-        }
-        val highlightColor = when (theme) {
-            RecapCardTheme.VINYL_GOLD -> 0xFFFBBF24.toInt()
-            RecapCardTheme.MINIMAL_LIGHT -> 0xFF111114.toInt()
-            RecapCardTheme.ARTWORK_GLOW -> blendColors(0xFFFFFFFF.toInt(), accentInt, 0.45f)
-            RecapCardTheme.OBSIDIAN -> 0xFF34D399.toInt()
-        }
-
-        val pad = 72f
-
-        // 2. Top Brand Row
-        val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = highlightColor
-            textSize = 26f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.14f
-        }
-        canvas.drawText("AUDRA · ${summary.period.badgeText}", pad, 108f, eyebrowPaint)
-
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = primaryText
-            textSize = 62f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        val heading = if (!userName.isNullOrBlank()) "${userName}'s Recap" else "My Listening Recap"
-        canvas.drawText(ellipsize(heading, titlePaint, w - pad * 2), pad, 182f, titlePaint)
-
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = secondaryText
-            textSize = 30f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        }
-        canvas.drawText("${summary.listenerPersona}  ·  ${summary.peakTimeLabel}", pad, 232f, subPaint)
-
-        // 3. Hero Cover + Big Metric Strip
-        val heroRect = RectF(pad, 276f, w - pad, 560f)
-        drawRoundedBox(canvas, heroRect, 36f, cardFill, cardBorder)
-
-        val artSize = 216f
-        val artRect = RectF(heroRect.left + 34f, heroRect.top + 34f, heroRect.left + 34f + artSize, heroRect.top + 34f + artSize)
-        val artBitmap = loadBitmapForUri(context, leadArtSpec?.imageUri)
-        if (artBitmap != null) {
-            drawRoundedBitmap(canvas, artBitmap, artRect, 26f)
-        } else {
-            val phPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentInt }
-            canvas.drawRoundRect(artRect, 26f, 26f, phPaint)
+            val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+            }
+            for (i in 0 until 18) {
+                val t = i / 17f
+                stroke.color = ribbonColors[(t * (ribbonColors.size - 1)).roundToInt().coerceIn(0, ribbonColors.lastIndex)]
+                stroke.alpha = (235 - i * 6).coerceIn(110, 240)
+                stroke.strokeWidth = 68f - i * 1.8f
+                val path = android.graphics.Path().apply {
+                    moveTo(w * 0.92f - i * 24f, 160f + i * 14f)
+                    cubicTo(
+                        w * 0.05f + i * 12f, h * 0.28f + i * 22f,
+                        w * 0.08f + i * 26f, h * 0.66f - i * 16f,
+                        w * 0.88f - i * 18f, h * 0.90f - i * 10f
+                    )
+                }
+                canvas.drawPath(path, stroke)
+            }
+            // Subtle dark vignette across center for razor-sharp text contrast
+            val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, h * 0.25f, 0f, h * 0.78f,
+                    intArrayOf(0x00060608, 0xCC060608.toInt(), 0xCC060608.toInt(), 0x00060608),
+                    floatArrayOf(0f, 0.28f, 0.72f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, h * 0.25f, w.toFloat(), h * 0.78f, scrim)
         }
 
-        val statsX = artRect.right + 42f
-        val bigNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = primaryText
-            textSize = 64f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        val statLblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = secondaryText
-            textSize = 25f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        }
-        canvas.drawText(summary.formattedTime, statsX, heroRect.top + 96f, bigNumPaint)
-        canvas.drawText("Listened", statsX, heroRect.top + 132f, statLblPaint)
-
-        val miniNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = primaryText
-            textSize = 36f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        canvas.drawText("${summary.totalPlays} plays", statsX, heroRect.top + 206f, miniNumPaint)
-        canvas.drawText("${summary.uniqueSongs} songs · ${summary.uniqueArtists} artists", statsX, heroRect.top + 246f, statLblPaint)
-
-        // 4. Two-Column Top 5 Songs & Top 5 Artists
-        val sectionTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = highlightColor
-            textSize = 24f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.12f
-        }
-        val rankPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = secondaryText
-            textSize = 30f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        val rowPrimaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = primaryText
-            textSize = 32f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        val rowSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = secondaryText
-            textSize = 25f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val darkFooter: Boolean = when (cardKind) {
+            RecapCardKind.TOP_SONG, RecapCardKind.TOP_SONGS, RecapCardKind.TOP_ARTISTS -> true
+            else -> false
         }
 
-        // Top Songs Box
-        val songsBox = RectF(pad, 598f, w - pad, 1084f)
-        drawRoundedBox(canvas, songsBox, 32f, cardFill, cardBorder)
-        canvas.drawText("TOP SONGS", songsBox.left + 36f, songsBox.top + 56f, sectionTitlePaint)
-        var y = songsBox.top + 116f
-        summary.topSongs.take(5).forEachIndexed { idx, stat ->
-            canvas.drawText("${idx + 1}", songsBox.left + 36f, y, rankPaint)
-            val textX = songsBox.left + 92f
-            val maxW = songsBox.width() - 250f
-            canvas.drawText(ellipsize(stat.track.title, rowPrimaryPaint, maxW), textX, y - 4f, rowPrimaryPaint)
-            canvas.drawText(ellipsize(stat.track.artist, rowSubPaint, maxW), textX, y + 29f, rowSubPaint)
-            val countStr = "${stat.playCount}×"
-            val cw = rankPaint.measureText(countStr)
-            canvas.drawText(countStr, songsBox.right - 36f - cw, y + 8f, rankPaint)
-            y += 78f
+        when (cardKind) {
+            RecapCardKind.TIME_LISTENED -> {
+                drawSteppedKineticRibbons(
+                    topColors = intArrayOf(0xFF4A004E.toInt(), 0xFFB5179E.toInt(), 0xFFFF006E.toInt(), 0xFFFF4D6D.toInt(), 0xFFFF8500.toInt()),
+                    bottomColors = intArrayOf(0xFFFF8500.toInt(), 0xFFFF006E.toInt(), 0xFFB5179E.toInt(), 0xFF7209B7.toInt(), 0xFF240046.toInt())
+                )
+                val greeting = if (!userName.isNullOrBlank()) "Hi $userName" else "Your Audra Recap"
+                canvas.drawText(greeting, w / 2f, 770f, paintBold(0xFFFF4D6D.toInt(), 42f, 0.04f, Paint.Align.CENTER))
+                canvas.drawText("You listened for", w / 2f, 864f, paintBold(0xFFFFFFFF.toInt(), 64f, 0f, Paint.Align.CENTER))
+                canvas.drawText(summary.formattedTime, w / 2f, 1004f, paintBold(0xFFFFD60A.toInt(), 118f, -0.02f, Paint.Align.CENTER))
+                canvas.drawText(
+                    "${summary.totalPlays} plays  ·  ${summary.uniqueSongs} songs  ·  ${summary.uniqueArtists} artists",
+                    w / 2f, 1094f, paintRegular(0xFFD9DBE8.toInt(), 36f, Paint.Align.CENTER)
+                )
+                canvas.drawText(
+                    "${summary.streakDays}-day streak  ·  ${summary.peakTimeLabel}",
+                    w / 2f, 1152f, paintBold(0xFF00F5D4.toInt(), 34f, 0.02f, Paint.Align.CENTER)
+                )
+            }
+
+            RecapCardKind.TOP_SONG -> {
+                drawSteppedPixelDiamondBg(
+                    centerFill = 0xFFFFE600.toInt(),
+                    palette = intArrayOf(0xFF80ED99.toInt(), 0xFF00E5FF.toInt(), 0xFF2563EB.toInt(), 0xFF1D1B84.toInt(), 0xFF05050A.toInt())
+                )
+                val topSong = summary.topSongs.firstOrNull()
+                val artBitmap = loadBitmapForUri(context, topSong?.track?.artwork?.imageUri)
+                val artSize = 520f
+                val left = (w - artSize) / 2f
+                val artRect = RectF(left, 440f, left + artSize, 440f + artSize)
+                if (artBitmap != null) {
+                    drawRoundedBitmap(canvas, artBitmap, artRect, 24f)
+                } else {
+                    canvas.drawRoundRect(artRect, 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111114.toInt() })
+                }
+                canvas.drawText("YOUR #1 SONG WAS", w / 2f, 1070f, paintBold(0xFF111114.toInt(), 32f, 0.12f, Paint.Align.CENTER))
+                val titleP = paintBold(0xFF0B0B0E.toInt(), 72f, -0.02f, Paint.Align.CENTER)
+                canvas.drawText(ellipsize(topSong?.track?.title ?: "No plays yet", titleP, w - pad * 2.2f), w / 2f, 1164f, titleP)
+                val artistP = paintBold(0xFF23232A.toInt(), 42f, 0f, Paint.Align.CENTER)
+                canvas.drawText(ellipsize(topSong?.track?.artist ?: "", artistP, w - pad * 2.2f), w / 2f, 1232f, artistP)
+                canvas.drawText(
+                    "Played ${topSong?.playCount ?: 0} times  ·  ${topSong?.minutesListened ?: 0} min",
+                    w / 2f, 1320f, paintBold(0xFF1D4ED8.toInt(), 36f, 0f, Paint.Align.CENTER)
+                )
+            }
+
+            RecapCardKind.TOP_SONGS -> {
+                drawSteppedPixelDiamondBg(
+                    centerFill = 0xFF0B132B.toInt(),
+                    palette = intArrayOf(0xFF00E5FF.toInt(), 0xFF2563EB.toInt(), 0xFF80ED99.toInt(), 0xFF06070B.toInt())
+                )
+                // Slanted Canary Yellow Poster Sheet
+                val sheetPath = android.graphics.Path().apply {
+                    moveTo(0f, 270f)
+                    lineTo(w.toFloat(), 190f)
+                    lineTo(w.toFloat(), 1680f)
+                    lineTo(0f, 1590f)
+                    close()
+                }
+                canvas.drawPath(sheetPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF9E600.toInt() })
+
+                canvas.drawText("My Top Songs", pad, 444f, paintBold(0xFF0B0B0E.toInt(), 76f, -0.02f))
+
+                var y = 556f
+                summary.topSongs.take(5).forEachIndexed { idx, stat ->
+                    canvas.drawText("${idx + 1}", pad, y + 64f, paintBold(0xFF0B0B0E.toInt(), 56f))
+                    val artR = RectF(pad + 68f, y - 16f, pad + 188f, y + 104f)
+                    val ab = loadBitmapForUri(context, stat.track.artwork.imageUri)
+                    if (ab != null) drawRoundedBitmap(canvas, ab, artR, 14f)
+                    else canvas.drawRoundRect(artR, 14f, 14f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111114.toInt() })
+
+                    val tx = pad + 216f
+                    val mw = w - tx - pad - 96f
+                    val tp = paintBold(0xFF0B0B0E.toInt(), 40f)
+                    val ap = paintRegular(0xFF2E2E36.toInt(), 30f)
+                    canvas.drawText(ellipsize(stat.track.title, tp, mw), tx, y + 36f, tp)
+                    canvas.drawText(ellipsize(stat.track.artist, ap, mw), tx, y + 78f, ap)
+                    val cnt = "${stat.playCount}×"
+                    val cp = paintBold(0xFF0B0B0E.toInt(), 34f)
+                    canvas.drawText(cnt, w - pad - cp.measureText(cnt), y + 54f, cp)
+                    y += 186f
+                }
+            }
+
+            RecapCardKind.TOP_ARTIST -> {
+                drawSteppedPixelDiamondBg(
+                    centerFill = 0xFFFF3300.toInt(),
+                    palette = intArrayOf(0xFF80FF00.toInt(), 0xFF00D66C.toInt(), 0xFF007F5F.toInt(), 0xFF081C15.toInt(), 0xFF050507.toInt())
+                )
+                val artBitmap = loadBitmapForUri(context, topArtist?.artwork?.imageUri)
+                val artSize = 520f
+                val left = (w - artSize) / 2f
+                val artRect = RectF(left, 440f, left + artSize, 440f + artSize)
+                if (artBitmap != null) {
+                    drawRoundedBitmap(canvas, artBitmap, artRect, 260f)
+                } else {
+                    canvas.drawOval(artRect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111114.toInt() })
+                }
+                canvas.drawText("YOUR #1 ARTIST WAS", w / 2f, 1072f, paintBold(0xFF0B0B0E.toInt(), 32f, 0.12f, Paint.Align.CENTER))
+                val nameP = paintBold(0xFFFFFFFF.toInt(), 82f, -0.02f, Paint.Align.CENTER)
+                canvas.drawText(ellipsize(topArtist?.name ?: "No plays yet", nameP, w - pad * 2.2f), w / 2f, 1172f, nameP)
+                canvas.drawText(
+                    "${topArtist?.playCount ?: 0} plays  ·  ${topArtist?.minutesListened ?: 0} minutes",
+                    w / 2f, 1252f, paintBold(0xFF0B0B0E.toInt(), 38f, 0f, Paint.Align.CENTER)
+                )
+                val subP = paintBold(0xFFFFF3B0.toInt(), 34f, 0f, Paint.Align.CENTER)
+                canvas.drawText(ellipsize("Top track: ${topArtist?.topSongTitle ?: "—"}", subP, w - pad * 2.2f), w / 2f, 1326f, subP)
+            }
+
+            RecapCardKind.TOP_ARTISTS -> {
+                drawSteppedKineticRibbons(
+                    topColors = intArrayOf(0xFFFF006E.toInt(), 0xFFFF2E63.toInt(), 0xFFFF6B00.toInt()),
+                    bottomColors = intArrayOf(0xFFFF006E.toInt(), 0xFF7209B7.toInt(), 0xFF3A0CA3.toInt())
+                )
+                // Slanted Electric Cyan Poster Sheet
+                val sheetPath = android.graphics.Path().apply {
+                    moveTo(0f, 240f)
+                    lineTo(w.toFloat(), 320f)
+                    lineTo(w.toFloat(), 1610f)
+                    lineTo(0f, 1700f)
+                    close()
+                }
+                canvas.drawPath(sheetPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2CC3FF.toInt() })
+
+                canvas.drawText("My Top Artists", pad, 464f, paintBold(0xFF0B0B0E.toInt(), 76f, -0.02f))
+
+                var y = 582f
+                summary.topArtists.take(5).forEachIndexed { idx, artist ->
+                    canvas.drawText("${idx + 1}", pad, y + 62f, paintBold(0xFF0B0B0E.toInt(), 56f))
+                    val artR = RectF(pad + 68f, y - 16f, pad + 188f, y + 104f)
+                    val ab = loadBitmapForUri(context, artist.artwork.imageUri)
+                    if (ab != null) drawRoundedBitmap(canvas, ab, artR, 60f)
+                    else canvas.drawOval(artR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0B0B0E.toInt() })
+
+                    val tx = pad + 216f
+                    val mw = w - tx - pad - 150f
+                    val np = paintBold(0xFF0B0B0E.toInt(), 42f)
+                    val sp = paintRegular(0xFF0A2E4D.toInt(), 28f)
+                    canvas.drawText(ellipsize(artist.name, np, mw), tx, y + 36f, np)
+                    canvas.drawText(ellipsize("Top: ${artist.topSongTitle}", sp, mw), tx, y + 78f, sp)
+                    val cnt = "${artist.playCount} plays"
+                    val cp = paintBold(0xFF0B0B0E.toInt(), 30f)
+                    canvas.drawText(cnt, w - pad - cp.measureText(cnt), y + 54f, cp)
+                    y += 186f
+                }
+            }
+
+            RecapCardKind.VIBE -> {
+                drawSweepingRainbowRibbons()
+                canvas.drawText("YOUR LISTENING VIBE", w / 2f, 750f, paintBold(0xFFFFD60A.toInt(), 30f, 0.16f, Paint.Align.CENTER))
+                val vp = paintBold(0xFFFFFFFF.toInt(), 84f, -0.02f, Paint.Align.CENTER)
+                canvas.drawText(ellipsize(summary.listenerPersona, vp, w - pad * 1.6f), w / 2f, 862f, vp)
+                val tp = paintRegular(0xFFE5E7F0.toInt(), 36f, Paint.Align.CENTER)
+                canvas.drawText(ellipsize(summary.personaTagline, tp, w - pad * 1.8f), w / 2f, 938f, tp)
+
+                val mix = summary.sourceMix
+                canvas.drawText(
+                    "Peak: ${summary.peakTimeLabel}  ·  ${mix.hiResPct}% Hi-Res",
+                    w / 2f, 1054f, paintBold(0xFF00F5D4.toInt(), 36f, 0.02f, Paint.Align.CENTER)
+                )
+                canvas.drawText(
+                    "Streaming ${mix.streamingPct}%   ·   Local ${mix.localPct}%   ·   Offline ${mix.downloadedPct}%",
+                    w / 2f, 1120f, paintRegular(0xFFD0D4E4.toInt(), 32f, Paint.Align.CENTER)
+                )
+            }
+
+            RecapCardKind.SUMMARY -> {
+                canvas.drawColor(0xFF060608.toInt())
+                // Iconic Spotify Wrapped final summary card: neon magenta + cyan diagonal folded ribbon behind #1 cover
+                val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                val magentaBands = intArrayOf(0xFF560BAD.toInt(), 0xFFB5179E.toInt(), 0xFFFF006E.toInt(), 0xFFFF5E5B.toInt())
+                for (i in 0 until 8) {
+                    p.color = magentaBands[(i * magentaBands.size / 8).coerceIn(0, magentaBands.lastIndex)]
+                    val ribbon = android.graphics.Path().apply {
+                        val yOff = 200f + i * 28f
+                        moveTo(-20f, yOff + 220f)
+                        lineTo(w + 20f, yOff - 120f)
+                        lineTo(w + 20f, yOff - 70f)
+                        lineTo(-20f, yOff + 270f)
+                        close()
+                    }
+                    canvas.drawPath(ribbon, p)
+                }
+                val cyanBands = intArrayOf(0xFF3A0CA3.toInt(), 0xFF4361EE.toInt(), 0xFF00BBF9.toInt(), 0xFF00F5D4.toInt())
+                for (i in 0 until 6) {
+                    p.color = cyanBands[(i * cyanBands.size / 6).coerceIn(0, cyanBands.lastIndex)]
+                    val ribbon = android.graphics.Path().apply {
+                        val yOff = h - 420f + i * 26f
+                        moveTo(-20f, yOff - 40f)
+                        lineTo(w + 20f, yOff + 190f)
+                        lineTo(w + 20f, yOff + 236f)
+                        lineTo(-20f, yOff + 6f)
+                        close()
+                    }
+                    canvas.drawPath(ribbon, p)
+                }
+
+                // Centered #1 Artwork Cover
+                val artSize = 420f
+                val artLeft = (w - artSize) / 2f
+                val artRect = RectF(artLeft, 210f, artLeft + artSize, 210f + artSize)
+                val artBmp = loadBitmapForUri(context, leadTrack?.artwork?.imageUri)
+                if (artBmp != null) drawRoundedBitmap(canvas, artBmp, artRect, 28f)
+                else canvas.drawRoundRect(artRect, 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF006E.toInt() })
+
+                // 2-Column Top Artists & Top Songs (Exact Spotify Wrapped Final Card!)
+                val colGap = 48f
+                val colW = (w - pad * 2 - colGap) / 2f
+                val leftX = pad
+                val rightX = pad + colW + colGap
+                val listTop = 740f
+                canvas.drawText("Top Artists", leftX, listTop, paintBold(0xFFFFD60A.toInt(), 32f, 0.04f))
+                canvas.drawText("Top Songs", rightX, listTop, paintBold(0xFF00F5D4.toInt(), 32f, 0.04f))
+
+                val rowP = paintBold(0xFFFFFFFF.toInt(), 34f)
+                for (i in 0 until 5) {
+                    val ry = listTop + 68f + i * 66f
+                    summary.topArtists.getOrNull(i)?.let { a ->
+                        canvas.drawText(ellipsize("${i + 1}  ${a.name}", rowP, colW), leftX, ry, rowP)
+                    }
+                    summary.topSongs.getOrNull(i)?.let { s ->
+                        canvas.drawText(ellipsize("${i + 1}  ${s.track.title}", rowP, colW), rightX, ry, rowP)
+                    }
+                }
+
+                // Bottom 2-Column Big Stat Summary
+                val statTop = 1230f
+                canvas.drawText("Time Listened", leftX, statTop, paintBold(0xFFFF4D6D.toInt(), 30f))
+                canvas.drawText(summary.formattedTime, leftX, statTop + 88f, paintBold(0xFFFFFFFF.toInt(), 76f, -0.02f))
+                canvas.drawText("${summary.totalPlays} plays · ${summary.uniqueSongs} songs", leftX, statTop + 144f, paintRegular(0xFFB5B8C6.toInt(), 28f))
+
+                canvas.drawText("Top Vibe", rightX, statTop, paintBold(0xFF00F5D4.toInt(), 30f))
+                val personaP = paintBold(0xFFFFFFFF.toInt(), 52f, -0.01f)
+                canvas.drawText(ellipsize(summary.listenerPersona, personaP, colW), rightX, statTop + 84f, personaP)
+                canvas.drawText(summary.peakTimeLabel, rightX, statTop + 144f, paintRegular(0xFFB5B8C6.toInt(), 28f))
+            }
         }
 
-        // Top Artists Box
-        val artistsBox = RectF(pad, 1118f, w - pad, 1480f)
-        drawRoundedBox(canvas, artistsBox, 32f, cardFill, cardBorder)
-        canvas.drawText("TOP ARTISTS", artistsBox.left + 36f, artistsBox.top + 54f, sectionTitlePaint)
-        var ay = artistsBox.top + 110f
-        summary.topArtists.take(5).forEachIndexed { idx, artist ->
-            canvas.drawText("${idx + 1}", artistsBox.left + 36f, ay, rankPaint)
-            val textX = artistsBox.left + 92f
-            val maxW = artistsBox.width() - 290f
-            canvas.drawText(ellipsize(artist.name, rowPrimaryPaint, maxW), textX, ay, rowPrimaryPaint)
-            val meta = "${artist.playCount} plays"
-            val mw = rowSubPaint.measureText(meta)
-            canvas.drawText(meta, artistsBox.right - 36f - mw, ay, rowSubPaint)
-            ay += 54f
-        }
-
-        // 5. Clean Footer Brand Signature
-        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = secondaryText
-            textSize = 26f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        canvas.drawText("Audra Music Player", pad, 1554f, footerPaint)
-        val siteText = "audra-player.vercel.app"
-        val sw = rowSubPaint.measureText(siteText)
-        canvas.drawText(siteText, w - pad - sw, 1554f, rowSubPaint)
+        // Shared Top & Bottom Editorial Brand Stamp
+        val stampPrimary = if (darkFooter) 0xFF0B0B0E.toInt() else 0xFFFFFFFF.toInt()
+        val stampSub = if (darkFooter) 0x990B0B0E.toInt() else 0xAAFFFFFF.toInt()
+        canvas.drawText("AUDRA RECAP", pad, 120f, paintBold(stampPrimary, 26f, 0.16f))
+        canvas.drawText("AUDRA RECAP", pad, h - 92f, paintBold(stampPrimary, 30f, 0.14f))
+        val site = "audra-player.vercel.app"
+        val siteP = paintRegular(stampSub, 26f)
+        canvas.drawText(site, w - pad - siteP.measureText(site), h - 92f, siteP)
 
         bmp
     }
 
-    suspend fun shareRecapCard(
+    suspend fun shareStoryCard(
         context: Context,
         summary: RecapSummary,
+        cardKind: RecapCardKind,
         theme: RecapCardTheme,
         userName: String?
     ): Boolean {
-        val bmp = renderShareCardBitmap(context, summary, theme, userName)
+        val bmp = renderStoryCardBitmap(context, summary, cardKind, theme, userName)
         return withContext(Dispatchers.IO) {
             runCatching {
                 val dir = File(context.cacheDir, "recap").apply { mkdirs() }
-                val outFile = File(dir, "audra_recap_${summary.period.name.lowercase(Locale.US)}.png")
+                val outFile = File(dir, "audra_recap_${cardKind.name.lowercase(Locale.US)}.png")
                 FileOutputStream(outFile).use { fos ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
                 }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
                 val shareText = buildString {
-                    append("My Audra ${summary.period.label} Recap: ")
-                    append("${summary.formattedTime} listened · ${summary.totalPlays} plays")
-                    summary.topArtists.firstOrNull()?.let { append(" · #1 Artist: ${it.name}") }
-                    summary.topSongs.firstOrNull()?.let { append(" · #1 Song: ${it.track.title}") }
+                    append("My Audra Recap")
+                    when (cardKind) {
+                        RecapCardKind.TOP_ARTIST -> summary.topArtists.firstOrNull()?.let { append(" · #1 Artist: ${it.name} (${it.playCount} plays)") }
+                        RecapCardKind.TOP_SONG -> summary.topSongs.firstOrNull()?.let { append(" · #1 Song: ${it.track.title} by ${it.track.artist}") }
+                        else -> append(" · ${summary.formattedTime} listened · ${summary.totalPlays} plays")
+                    }
                 }
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "image/png"
@@ -581,16 +803,17 @@ object RecapAnalytics {
         }
     }
 
-    suspend fun saveRecapCardToGallery(
+    suspend fun saveStoryCardToGallery(
         context: Context,
         summary: RecapSummary,
+        cardKind: RecapCardKind,
         theme: RecapCardTheme,
         userName: String?
     ): Boolean {
-        val bmp = renderShareCardBitmap(context, summary, theme, userName)
+        val bmp = renderStoryCardBitmap(context, summary, cardKind, theme, userName)
         return withContext(Dispatchers.IO) {
             runCatching {
-                val filename = "Audra_Recap_${summary.period.name}_${System.currentTimeMillis()}.png"
+                val filename = "Audra_Recap_${cardKind.name}_${System.currentTimeMillis()}.png"
                 val resolver = context.contentResolver
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, filename)
