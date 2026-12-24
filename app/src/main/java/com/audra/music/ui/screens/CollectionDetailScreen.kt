@@ -160,6 +160,9 @@ fun CollectionDetailScreen(
         ?: uiState.activeArtistProfile?.singles?.find { it.id == collection.id }
         ?: uiState.searchResults.albums.find { it.id == collection.id }
         ?: uiState.searchResults.playlists.find { it.id == collection.id }
+        ?: uiState.relatedContent.recommendedPlaylists.find {
+            it.id == collection.id || (collection.ytBrowseId != null && it.ytBrowseId == collection.ytBrowseId)
+        }
         ?: collection
     val rawBaseTracks = liveCollection.trackIds.mapNotNull { id -> uiState.tracks.find { it.id == id } }
     val baseTracks = if (uiState.isOfflineExperience) {

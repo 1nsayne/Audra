@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -297,22 +296,6 @@ fun HomeScreen(
                             color = AudraTextPrimary
                         )
                     }
-                }
-
-                // 1-tap switch into Local & Offline Studio Mode
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onToggleLocalOnlyMode)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SdStorage,
-                        contentDescription = "Switch to Local & Offline Mode",
-                        tint = AudraTextPrimary.copy(alpha = 0.84f),
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
 
                 Box(

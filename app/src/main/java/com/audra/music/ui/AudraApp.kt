@@ -604,6 +604,10 @@ fun AudraApp(
                         ?: uiState.activeArtistProfile?.singles?.find { it.id == safeCollection.id }
                         ?: uiState.searchResults.albums.find { it.id == safeCollection.id }
                         ?: uiState.searchResults.playlists.find { it.id == safeCollection.id }
+                        ?: uiState.relatedContent.recommendedPlaylists.find {
+                            it.id == safeCollection.id ||
+                                (safeCollection.ytBrowseId != null && it.ytBrowseId == safeCollection.ytBrowseId)
+                        }
                         ?: viewModel.resolveCachedArtistCollection(safeCollection.id)
                         ?: safeCollection
                     CollectionDetailScreen(

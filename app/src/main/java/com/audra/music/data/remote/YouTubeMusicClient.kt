@@ -920,7 +920,14 @@ class YouTubeMusicClient(
                             if (heading.contains("playlist") || heading.contains("featured on")) {
                                 val cols = parseTwoRowCollectionsFromArray(contentsArr, "yt_rel_pl_", 12)
                                 cols.forEach { c ->
-                                    if (playlists.none { it.ytBrowseId == c.ytBrowseId }) playlists.add(c)
+                                    val normId = c.ytBrowseId?.removePrefix("VL").orEmpty()
+                                    val isPlayableCollection = normId.isNotBlank() &&
+                                        !normId.startsWith("UC") &&
+                                        !normId.startsWith("FEmusic_") &&
+                                        !normId.startsWith("MPAD")
+                                    if (isPlayableCollection && playlists.none { it.ytBrowseId?.removePrefix("VL") == normId }) {
+                                        playlists.add(c)
+                                    }
                                 }
                                 return
                             }
@@ -1022,7 +1029,10 @@ class YouTubeMusicClient(
             if (plQuery.isNotBlank()) {
                 val foundPl = searchCommunityPlaylists(plQuery, limit = 10)
                 foundPl.forEach { col ->
-                    if (playlists.none { it.ytBrowseId == col.ytBrowseId }) playlists.add(col)
+                    val normId = col.ytBrowseId?.removePrefix("VL").orEmpty()
+                    if (normId.isNotBlank() && playlists.none { it.ytBrowseId?.removePrefix("VL") == normId }) {
+                        playlists.add(col)
+                    }
                 }
             }
         }
@@ -1455,11 +1465,25 @@ class YouTubeMusicClient(
         for (i in 0 until arr.length()) {
             if (out.size >= limit) break
             val item = arr.optJSONObject(i)?.optJSONObject("musicTwoRowItemRenderer") ?: continue
-            val colBrowseId = item.optJSONObject("navigationEndpoint")
-                ?.optJSONObject("browseEndpoint")
-                ?.optString("browseId")
-                ?.takeIf { it.isNotBlank() } ?: continue
-            if (!seen.add(colBrowseId)) continue
+            val nav = item.optJSONObject("navigationEndpoint")
+            val browseIdFromNav = nav?.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf { it.isNotBlank() }
+            val watchPlFromNav = nav?.optJSONObject("watchPlaylistEndpoint")?.optString("playlistId")?.takeIf { it.isNotBlank() }
+                ?: nav?.optJSONObject("watchEndpoint")?.optString("playlistId")?.takeIf { it.isNotBlank() }
+            val overlayPlId = item.optJSONObject("thumbnailOverlay")
+                ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+                ?.optJSONObject("content")
+                ?.optJSONObject("musicPlayButtonRenderer")
+                ?.optJSONObject("playNavigationEndpoint")
+                ?.let { ep ->
+                    ep.optJSONObject("watchPlaylistEndpoint")?.optString("playlistId")?.takeIf { it.isNotBlank() }
+                        ?: ep.optJSONObject("watchEndpoint")?.optString("playlistId")?.takeIf { it.isNotBlank() }
+                }
+            val colBrowseId = browseIdFromNav
+                ?: watchPlFromNav?.let { if (it.startsWith("VL")) it else "VL$it" }
+                ?: overlayPlId?.let { if (it.startsWith("VL")) it else "VL$it" }
+                ?: continue
+            val normKey = colBrowseId.removePrefix("VL")
+            if (!seen.add(normKey)) continue
 
             val title = extractRunsText(item.optJSONObject("title")).ifBlank { continue }
             val subtitle = extractRunsText(item.optJSONObject("subtitle")).ifBlank { "YouTube Music" }
@@ -1760,16 +1784,89 @@ class YouTubeMusicClient(
     }
 
     suspend fun fetchPlaylistTracks(browseId: String, cookie: String?, limit: Int = 60): List<Track> = withContext(Dispatchers.IO) {
+        val rawPlaylistId = browseId.removePrefix("VL")
         val resolvedId = if (browseId.startsWith("PL") || browseId.startsWith("RD") || browseId.startsWith("OL")) {
             "VL$browseId"
         } else browseId
-        val root = browseAuthenticated(resolvedId, cookie) ?: return@withContext emptyList()
-        // Only Albums omit per-track thumbnails and share the header cover; Playlists must NEVER inherit a single playlist cover onto songs!
-        val isAlbumBrowse = browseId.startsWith("MPREb_") || browseId.startsWith("OLAK5uy_") || resolvedId.startsWith("VLOLAK5uy_")
-        val fallbackCover = if (isAlbumBrowse) extractHeaderThumbnail(root) else null
-        val parsed = parseSearchSongsResponse(root, limit, fallbackCoverUri = fallbackCover)
-        // For Artist channels (UC...), supplement their top 5 shelf with additional top tracks if needed
-        parsed
+
+        val collected = mutableListOf<Track>()
+        val seenVideoIds = mutableSetOf<String>()
+
+        fun absorbTracks(list: List<Track>) {
+            for (t in list) {
+                if (collected.size >= limit) break
+                val key = t.youtubeVideoId?.takeIf { it.isNotBlank() } ?: t.id
+                if (seenVideoIds.add(key)) collected.add(t)
+            }
+        }
+
+        val root = browseAuthenticated(resolvedId, cookie)
+        if (root != null) {
+            // Only Albums omit per-track thumbnails and share the header cover; Playlists must NEVER inherit a single playlist cover onto songs!
+            val isAlbumBrowse = browseId.startsWith("MPREb_") || browseId.startsWith("OLAK5uy_") || resolvedId.startsWith("VLOLAK5uy_")
+            val fallbackCover = if (isAlbumBrowse) extractHeaderThumbnail(root) else null
+            absorbTracks(parseSearchSongsResponse(root, limit, fallbackCoverUri = fallbackCover))
+            if (collected.size < 2) {
+                val panelRenderers = mutableListOf<JSONObject>()
+                collectRenderers(root, "playlistPanelVideoRenderer", panelRenderers)
+                absorbTracks(panelRenderers.mapNotNull { parsePlaylistPanelItem(it) })
+            }
+            if (collected.size < 2) {
+                absorbTracks(parseTwoRowSongs(root, limit))
+            }
+        }
+
+        // Fallback for YouTube Music Mixes / Radios / Recommended playlists (RDCLAK..., RD..., PL..., OLAK...)
+        // whose tracks are served via youtubei/v1/next playlist panel rather than browse shelves
+        val looksLikePlaylist = rawPlaylistId.startsWith("RD") ||
+            rawPlaylistId.startsWith("PL") ||
+            rawPlaylistId.startsWith("OLAK") ||
+            rawPlaylistId.startsWith("LM") ||
+            rawPlaylistId.startsWith("LL")
+        if (collected.size < 2 && looksLikePlaylist) {
+            absorbTracks(fetchPlaylistViaNextEndpoint(rawPlaylistId, cookie, limit))
+        }
+
+        collected
+    }
+
+    private fun fetchPlaylistViaNextEndpoint(playlistId: String, cookie: String?, limit: Int): List<Track> {
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("playlistId", playlistId)
+                put("isAudioOnly", true)
+                put("enablePersistentPlaylistPanel", true)
+            }
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/next?prettyPrint=false")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", "1.20250101.01.00")
+                .applyYouTubeMusicAuth(cookie)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+                val root = JSONObject(body)
+                val panelRenderers = mutableListOf<JSONObject>()
+                collectRenderers(root, "playlistPanelVideoRenderer", panelRenderers)
+                val out = mutableListOf<Track>()
+                val seen = mutableSetOf<String>()
+                for (r in panelRenderers) {
+                    if (out.size >= limit) break
+                    val t = parsePlaylistPanelItem(r) ?: continue
+                    val vid = t.youtubeVideoId ?: t.id
+                    if (seen.add(vid)) out.add(t)
+                }
+                out
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun extractHeaderThumbnail(root: JSONObject): String? {

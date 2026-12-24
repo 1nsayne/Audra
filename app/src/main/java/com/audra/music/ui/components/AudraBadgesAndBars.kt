@@ -52,10 +52,15 @@ import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.LocalAudraPalette
 
 fun formatDuration(totalSeconds: Int): String {
-    val safe = totalSeconds.coerceAtLeast(0)
-    val mins = safe / 60
+    val safe = totalSeconds.coerceIn(0, 86_400)
+    val hours = safe / 3600
+    val mins = (safe % 3600) / 60
     val secs = safe % 60
-    return "%d:%02d".format(mins, secs)
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, mins, secs)
+    } else {
+        "%d:%02d".format(mins, secs)
+    }
 }
 
 @Composable
