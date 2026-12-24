@@ -37,6 +37,7 @@ import kotlinx.coroutines.CancellationException
 import java.io.File
 import com.audra.music.data.history.HistoryEntry
 import com.audra.music.data.history.ListeningHistoryStore
+import com.audra.music.data.history.PlayEvent
 import com.audra.music.data.integrations.DiscordRemoteAuthClient
 import com.audra.music.data.integrations.DiscordRpcClient
 import com.audra.music.data.integrations.IncomingSyncEvent
@@ -58,6 +59,8 @@ import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.DownloadNetworkPolicy
+import com.audra.music.data.model.HomeLayoutPreset
+import com.audra.music.data.model.HomeSectionId
 import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
@@ -170,6 +173,7 @@ data class AudraUiState(
     val relatedContent: TrackRelatedContent = TrackRelatedContent(),
     val history: List<Track> = emptyList(),
     val historyEntries: List<HistoryEntry> = emptyList(),
+    val playEvents: List<PlayEvent> = emptyList(),
     val isPlaying: Boolean = false,
     val positionSec: Int = 0,
     val shuffleEnabled: Boolean = false,
@@ -557,6 +561,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         artworkCornerStyle = runCatching { ArtworkCornerStyle.valueOf(saved.artworkCornerStyle) }.getOrDefault(ArtworkCornerStyle.ROUNDED),
                         nowPlayingAmbientGlow = saved.nowPlayingAmbientGlow,
                         vinylTonearmMotion = saved.vinylTonearmMotion,
+                        homeSectionOrder = HomeSectionId.parseOrder(saved.homeSectionOrderCsv),
+                        homeHiddenSections = HomeSectionId.parseHidden(saved.homeHiddenSectionsCsv),
+                        showHomeMoodPills = saved.showHomeMoodPills,
                         ytMusicSignedIn = restoredAccount != null,
                         ytAccount = restoredAccount,
                         spotifyConnected = restoredSpotify != null,
@@ -731,6 +738,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun observeListeningHistory() {
+        viewModelScope.launch {
+            historyStore.playEvents.collectLatest { events ->
+                _uiState.update { it.copy(playEvents = events) }
+            }
+        }
         viewModelScope.launch {
             historyStore.entries.collectLatest { entries ->
                 val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
@@ -5588,6 +5600,82 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleLocalOnlyMode() {
         updateSettings { it.copy(localOnlyMode = !it.localOnlyMode) }
+    }
+
+    private fun persistCurrentHomeLayout(s: SettingsState) {
+        viewModelScope.launch {
+            preferences.saveHomeLayout(
+                sectionOrderCsv = HomeSectionId.serializeOrder(s.homeSectionOrder),
+                hiddenSectionsCsv = HomeSectionId.serializeHidden(s.homeHiddenSections),
+                showMoodPills = s.showHomeMoodPills
+            )
+        }
+    }
+
+    fun toggleHomeSection(section: HomeSectionId) {
+        var updatedSettings: SettingsState? = null
+        _uiState.update { state ->
+            val currentHidden = state.settings.homeHiddenSections
+            val nextHidden = if (section in currentHidden) currentHidden - section else currentHidden + section
+            // Always keep at least 1 section visible so Home is never blank
+            val safeHidden = if (nextHidden.size >= HomeSectionId.entries.size) currentHidden else nextHidden
+            val s = state.settings.copy(homeHiddenSections = safeHidden)
+            updatedSettings = s
+            state.copy(
+                settings = s,
+                snackbarMessage = if (safeHidden == currentHidden && section !in currentHidden) {
+                    "Keep at least one section visible on Home"
+                } else state.snackbarMessage
+            )
+        }
+        updatedSettings?.let { persistCurrentHomeLayout(it) }
+    }
+
+    fun moveHomeSection(section: HomeSectionId, delta: Int) {
+        var updatedSettings: SettingsState? = null
+        _uiState.update { state ->
+            val list = state.settings.homeSectionOrder.toMutableList()
+            val idx = list.indexOf(section)
+            val target = idx + delta
+            if (idx !in list.indices || target !in list.indices) return@update state
+            val item = list.removeAt(idx)
+            list.add(target, item)
+            val s = state.settings.copy(homeSectionOrder = list)
+            updatedSettings = s
+            state.copy(settings = s)
+        }
+        updatedSettings?.let { persistCurrentHomeLayout(it) }
+    }
+
+    fun setShowHomeMoodPills(show: Boolean) {
+        var updatedSettings: SettingsState? = null
+        _uiState.update { state ->
+            val s = state.settings.copy(showHomeMoodPills = show)
+            updatedSettings = s
+            state.copy(settings = s)
+        }
+        updatedSettings?.let { persistCurrentHomeLayout(it) }
+    }
+
+    fun applyHomeLayoutPreset(preset: HomeLayoutPreset) {
+        var updatedSettings: SettingsState? = null
+        _uiState.update { state ->
+            val s = state.settings.copy(
+                homeSectionOrder = preset.order,
+                homeHiddenSections = preset.hidden,
+                showHomeMoodPills = preset.showMoodPills
+            )
+            updatedSettings = s
+            state.copy(
+                settings = s,
+                snackbarMessage = "Home layout: ${preset.label}"
+            )
+        }
+        updatedSettings?.let { persistCurrentHomeLayout(it) }
+    }
+
+    fun resetHomeLayout() {
+        applyHomeLayoutPreset(HomeLayoutPreset.BALANCED)
     }
 
     fun updateSettings(transform: (SettingsState) -> SettingsState) {

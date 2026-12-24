@@ -3,4 +3,7 @@
     <cache-path
         name="audra_updates"
         path="updates/" />
+    <cache-path
+        name="audra_recap"
+        path="recap/" />
 </paths>

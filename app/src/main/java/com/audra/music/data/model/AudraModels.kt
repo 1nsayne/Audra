@@ -510,6 +510,107 @@ enum class ArtworkCornerStyle(val label: String, val radiusDp: Int) {
     SOFT("Soft", 36)
 }
 
+enum class HomeSectionId(
+    val title: String,
+    val subtitle: String,
+    val defaultEnabled: Boolean = true
+) {
+    RECAP_CARD("Your Recap", "Top songs, artists, minutes & shareable card", true),
+    SHORTCUT_GRID("Quick Shortcuts", "2-column grid of your playlists & albums", true),
+    LISTEN_AGAIN("Listen Again", "Recently played horizontal carousel", true),
+    QUICK_PICKS("Quick Picks", "Swipeable 4-song radio & local picks", true),
+    YOUR_LIBRARY("Playlists & Albums", "Editorial shelf of your playlists & albums", true),
+    TOP_CHARTS("Top Charts", "Country top hits & featured mixes", true),
+    NEW_RELEASES("New Releases", "Fresh album & single releases", true);
+
+    companion object {
+        val DEFAULT_ORDER: List<HomeSectionId> = entries.toList()
+
+        fun parseOrder(raw: String?): List<HomeSectionId> {
+            if (raw.isNullOrBlank()) return DEFAULT_ORDER
+            val parsed = raw.split(",")
+                .mapNotNull { token -> runCatching { valueOf(token.trim()) }.getOrNull() }
+                .distinct()
+            val missing = DEFAULT_ORDER.filterNot { it in parsed }
+            return parsed + missing
+        }
+
+        fun parseHidden(raw: String?): Set<HomeSectionId> {
+            if (raw.isNullOrBlank()) return emptySet()
+            return raw.split(",")
+                .mapNotNull { token -> runCatching { valueOf(token.trim()) }.getOrNull() }
+                .toSet()
+        }
+
+        fun serializeOrder(order: List<HomeSectionId>): String =
+            order.distinct().joinToString(",") { it.name }
+
+        fun serializeHidden(hidden: Set<HomeSectionId>): String =
+            hidden.joinToString(",") { it.name }
+    }
+}
+
+enum class HomeLayoutPreset(
+    val label: String,
+    val order: List<HomeSectionId>,
+    val hidden: Set<HomeSectionId>,
+    val showMoodPills: Boolean
+) {
+    BALANCED(
+        label = "Balanced",
+        order = HomeSectionId.DEFAULT_ORDER,
+        hidden = emptySet(),
+        showMoodPills = true
+    ),
+    MINIMAL(
+        label = "Minimal",
+        order = listOf(
+            HomeSectionId.RECAP_CARD,
+            HomeSectionId.LISTEN_AGAIN,
+            HomeSectionId.QUICK_PICKS,
+            HomeSectionId.SHORTCUT_GRID,
+            HomeSectionId.YOUR_LIBRARY,
+            HomeSectionId.TOP_CHARTS,
+            HomeSectionId.NEW_RELEASES
+        ),
+        hidden = setOf(
+            HomeSectionId.SHORTCUT_GRID,
+            HomeSectionId.YOUR_LIBRARY,
+            HomeSectionId.TOP_CHARTS,
+            HomeSectionId.NEW_RELEASES
+        ),
+        showMoodPills = false
+    ),
+    DISCOVERY(
+        label = "Discovery",
+        order = listOf(
+            HomeSectionId.QUICK_PICKS,
+            HomeSectionId.TOP_CHARTS,
+            HomeSectionId.NEW_RELEASES,
+            HomeSectionId.RECAP_CARD,
+            HomeSectionId.LISTEN_AGAIN,
+            HomeSectionId.SHORTCUT_GRID,
+            HomeSectionId.YOUR_LIBRARY
+        ),
+        hidden = emptySet(),
+        showMoodPills = true
+    ),
+    LIBRARY_FIRST(
+        label = "Library First",
+        order = listOf(
+            HomeSectionId.SHORTCUT_GRID,
+            HomeSectionId.YOUR_LIBRARY,
+            HomeSectionId.LISTEN_AGAIN,
+            HomeSectionId.RECAP_CARD,
+            HomeSectionId.QUICK_PICKS,
+            HomeSectionId.TOP_CHARTS,
+            HomeSectionId.NEW_RELEASES
+        ),
+        hidden = setOf(HomeSectionId.TOP_CHARTS, HomeSectionId.NEW_RELEASES),
+        showMoodPills = true
+    )
+}
+
 @Immutable
 data class SettingsState(
     val localOnlyMode: Boolean = false,
@@ -532,6 +633,9 @@ data class SettingsState(
     val artworkCornerStyle: ArtworkCornerStyle = ArtworkCornerStyle.ROUNDED,
     val nowPlayingAmbientGlow: Boolean = true,
     val vinylTonearmMotion: Boolean = true,
+    val homeSectionOrder: List<HomeSectionId> = HomeSectionId.DEFAULT_ORDER,
+    val homeHiddenSections: Set<HomeSectionId> = emptySet(),
+    val showHomeMoodPills: Boolean = true,
     val ytMusicSignedIn: Boolean = false,
     val ytAccount: YouTubeAccountInfo? = null,
     val spotifyConnected: Boolean = false,

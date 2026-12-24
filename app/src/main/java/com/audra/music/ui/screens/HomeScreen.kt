@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -68,6 +69,7 @@ import coil3.compose.AsyncImage
 import com.audra.music.R
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
+import com.audra.music.data.model.HomeSectionId
 import com.audra.music.data.model.MoodGenreItem
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
@@ -122,6 +124,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    onOpenRecap: () -> Unit = {},
+    onOpenCustomizeHome: () -> Unit = {},
     onToggleLocalOnlyMode: () -> Unit = {},
     onSelectMood: (String) -> Unit = {},
     onSelectHomeMood: (MoodGenreItem?) -> Unit = {},
@@ -303,6 +307,21 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
+                        .clickable(onClick = onOpenCustomizeHome)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Customize Home",
+                        tint = AudraTextPrimary.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
                         .clickable(onClick = onOpenSearch)
                 ) {
                     Icon(
@@ -357,47 +376,17 @@ fun HomeScreen(
             }
         }
 
-        // 2. Spotify + YouTube Music Filter & Live Mood Pill Strip
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(HomeFilterChip.entries) { chip ->
-                    val selected = activeMood == null && chip == selectedChip
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) HomeSelectedPillBg else HomeChipSurface)
-                            .border(
-                                width = if (selected) 0.dp else 0.6.dp,
-                                color = if (selected) Color.Transparent else AudraGlassBorder,
-                                shape = CircleShape
-                            )
-                            .clickable {
-                                selectedChip = chip
-                                if (activeMood != null) onSelectHomeMood(null)
-                            }
-                            .padding(horizontal = 15.dp)
-                    ) {
-                        Text(
-                            text = chip.label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 13.sp
-                            ),
-                            color = if (selected) HomeSelectedPillText else AudraTextPrimary
-                        )
-                    }
-                }
-                if (liveHomeMoods.isNotEmpty()) {
-                    items(liveHomeMoods, key = { it.id }) { moodItem ->
-                        val selected = activeMood?.params == moodItem.params
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        // 2. Spotify + YouTube Music Filter & Live Mood Pill Strip (toggleable via Customize Home)
+        if (uiState.settings.showHomeMoodPills) {
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(HomeFilterChip.entries) { chip ->
+                        val selected = activeMood == null && chip == selectedChip
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .height(34.dp)
                                 .clip(CircleShape)
@@ -407,17 +396,14 @@ fun HomeScreen(
                                     color = if (selected) Color.Transparent else AudraGlassBorder,
                                     shape = CircleShape
                                 )
-                                .clickable { onSelectHomeMood(moodItem) }
-                                .padding(horizontal = 14.dp)
+                                .clickable {
+                                    selectedChip = chip
+                                    if (activeMood != null) onSelectHomeMood(null)
+                                }
+                                .padding(horizontal = 15.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(moodItem.stripeColor)
-                            )
                             Text(
-                                text = moodItem.title,
+                                text = chip.label,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp
@@ -426,26 +412,61 @@ fun HomeScreen(
                             )
                         }
                     }
-                } else {
-                    items(HomeFallbackMoodChips) { mood ->
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .height(34.dp)
-                                .clip(CircleShape)
-                                .background(HomeChipSurface)
-                                .border(0.6.dp, AudraGlassBorder, CircleShape)
-                                .clickable { onSelectMood(mood) }
-                                .padding(horizontal = 15.dp)
-                        ) {
-                            Text(
-                                text = mood,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp
-                                ),
-                                color = AudraTextPrimary
-                            )
+                    if (liveHomeMoods.isNotEmpty()) {
+                        items(liveHomeMoods, key = { it.id }) { moodItem ->
+                            val selected = activeMood?.params == moodItem.params
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) HomeSelectedPillBg else HomeChipSurface)
+                                    .border(
+                                        width = if (selected) 0.dp else 0.6.dp,
+                                        color = if (selected) Color.Transparent else AudraGlassBorder,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { onSelectHomeMood(moodItem) }
+                                    .padding(horizontal = 14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(moodItem.stripeColor)
+                                )
+                                Text(
+                                    text = moodItem.title,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = if (selected) HomeSelectedPillText else AudraTextPrimary
+                                )
+                            }
+                        }
+                    } else {
+                        items(HomeFallbackMoodChips) { mood ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(CircleShape)
+                                    .background(HomeChipSurface)
+                                    .border(0.6.dp, AudraGlassBorder, CircleShape)
+                                    .clickable { onSelectMood(mood) }
+                                    .padding(horizontal = 15.dp)
+                            ) {
+                                Text(
+                                    text = mood,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = AudraTextPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -756,169 +777,357 @@ fun HomeScreen(
                 }
             }
 
-            // 4. Spotify-Style Compact 2-Column Shortcut Grid (All / Playlists / Local)
-            if (spotifyGridItems.isNotEmpty() && selectedChip != HomeFilterChip.MUSIC) {
-                item {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    ) {
-                        val cols = layout.gridColumns
-                        spotifyGridItems.chunked(cols).forEach { rowItems ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                rowItems.forEach { col ->
-                                    SpotifyShortcutTile(
-                                        collection = col,
-                                        isActive = col.trackIds.contains(uiState.currentTrack.id) && uiState.hasActiveTrack,
-                                        isPlaying = uiState.isPlaying,
-                                        onClick = { onOpenCollection(col) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                repeat(cols - rowItems.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
+            // 4..9. User-Customizable Ordered Home Sections (toggled & reordered live via Customize Home!)
+            val activeSections = uiState.settings.homeSectionOrder.filterNot {
+                it in uiState.settings.homeHiddenSections
+            }
+
+            activeSections.forEach { section ->
+                when (section) {
+                    HomeSectionId.RECAP_CARD -> {
+                        item(key = "home_recap_card") {
+                            HomeRecapBannerCard(
+                                uiState = uiState,
+                                onOpenRecap = onOpenRecap,
+                                modifier = Modifier.padding(horizontal = 18.dp)
+                            )
+                        }
+                    }
+
+                    HomeSectionId.SHORTCUT_GRID -> {
+                        if (spotifyGridItems.isNotEmpty() && selectedChip != HomeFilterChip.MUSIC) {
+                            item(key = "home_shortcut_grid") {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 18.dp)
+                                ) {
+                                    val cols = layout.gridColumns
+                                    spotifyGridItems.chunked(cols).forEach { rowItems ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            rowItems.forEach { col ->
+                                                SpotifyShortcutTile(
+                                                    collection = col,
+                                                    isActive = col.trackIds.contains(uiState.currentTrack.id) && uiState.hasActiveTrack,
+                                                    isPlaying = uiState.isPlaying,
+                                                    onClick = { onOpenCollection(col) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            repeat(cols - rowItems.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // 5. YouTube Music-Style "Listen again" Carousel (All / Music / Local)
-            if (listenAgainTracks.isNotEmpty() && selectedChip != HomeFilterChip.PLAYLISTS) {
-                item {
-                    Column {
-                        YtMusicSectionHeader(
-                            eyebrow = if (selectedChip == HomeFilterChip.LOCAL) "ON THIS DEVICE" else (accountNameUpper ?: "RECENTLY PLAYED"),
-                            title = "Listen again",
-                            actionLabel = "Play all",
-                            onActionClick = {
-                                onPlayTrackWithQueue(listenAgainTracks.first(), listenAgainTracks, "Listen again")
-                            },
-                            modifier = Modifier.padding(horizontal = 18.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(listenAgainTracks, key = { "la_${it.id}" }) { track ->
-                                val isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack
-                                Column(
-                                    modifier = Modifier
-                                        .width(116.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            onPlayTrackWithQueue(track, listenAgainTracks, "Listen again")
-                                        }
-                                ) {
-                                    Box(modifier = Modifier.size(116.dp)) {
-                                        AudraArtwork(
-                                            spec = track.artwork,
-                                            modifier = Modifier.size(116.dp),
-                                            cornerRadius = 10.dp,
-                                            showGlassRim = false
-                                        )
-                                        if (isActive) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
+                    HomeSectionId.LISTEN_AGAIN -> {
+                        if (listenAgainTracks.isNotEmpty() && selectedChip != HomeFilterChip.PLAYLISTS) {
+                            item(key = "home_listen_again") {
+                                Column {
+                                    YtMusicSectionHeader(
+                                        eyebrow = if (selectedChip == HomeFilterChip.LOCAL) "ON THIS DEVICE" else (accountNameUpper ?: "RECENTLY PLAYED"),
+                                        title = "Listen again",
+                                        actionLabel = "Play all",
+                                        onActionClick = {
+                                            onPlayTrackWithQueue(listenAgainTracks.first(), listenAgainTracks, "Listen again")
+                                        },
+                                        modifier = Modifier.padding(horizontal = 18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(listenAgainTracks, key = { "la_${it.id}" }) { track ->
+                                            val isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack
+                                            Column(
                                                 modifier = Modifier
-                                                    .matchParentSize()
+                                                    .width(116.dp)
                                                     .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color.Black.copy(alpha = 0.45f))
+                                                    .clickable {
+                                                        onPlayTrackWithQueue(track, listenAgainTracks, "Listen again")
+                                                    }
                                             ) {
-                                                AnimatedEqualizerBars(
-                                                    isPlaying = uiState.isPlaying,
-                                                    color = Color.White,
-                                                    maxHeight = 20.dp
+                                                Box(modifier = Modifier.size(116.dp)) {
+                                                    AudraArtwork(
+                                                        spec = track.artwork,
+                                                        modifier = Modifier.size(116.dp),
+                                                        cornerRadius = 10.dp,
+                                                        showGlassRim = false
+                                                    )
+                                                    if (isActive) {
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = Modifier
+                                                                .matchParentSize()
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(Color.Black.copy(alpha = 0.45f))
+                                                        ) {
+                                                            AnimatedEqualizerBars(
+                                                                isPlaying = uiState.isPlaying,
+                                                                color = Color.White,
+                                                                maxHeight = 20.dp
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(7.dp))
+                                                Text(
+                                                    text = track.title,
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 13.sp
+                                                    ),
+                                                    color = if (isActive) track.artwork.accentColor else AudraTextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = track.artist,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                                    color = HomeSubtleGray,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(7.dp))
-                                    Text(
-                                        text = track.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp
-                                        ),
-                                        color = if (isActive) track.artwork.accentColor else AudraTextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = track.artist,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                        color = HomeSubtleGray,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // 6. Quick Picks / Local Songs — Horizontally Swipeable 4-Song Columns!
-            if (uiState.isLoadingExplore && quickPicks.isEmpty() && selectedChip != HomeFilterChip.PLAYLISTS && selectedChip != HomeFilterChip.LOCAL) {
-                item {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    ) {
-                        AudraShimmerBox(
-                            modifier = Modifier
-                                .width(136.dp)
-                                .height(19.dp),
-                            shape = RoundedCornerShape(6.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        repeat(4) { AudraTrackRowSkeleton() }
-                    }
-                }
-            } else if (quickPicks.isNotEmpty() && selectedChip != HomeFilterChip.PLAYLISTS) {
-                item {
-                    val pages = remember(quickPicks) { quickPicks.chunked(4) }
-                    val isLocalTab = selectedChip == HomeFilterChip.LOCAL
-                    Column {
-                        YtMusicSectionHeader(
-                            eyebrow = if (isLocalTab) "ON THIS DEVICE" else "START RADIO FROM A SONG",
-                            title = if (isLocalTab) "Local songs" else "Quick picks",
-                            actionLabel = "Play all",
-                            onActionClick = {
-                                onPlayTrackWithQueue(
-                                    quickPicks.first(),
-                                    quickPicks,
-                                    if (isLocalTab) "Local songs" else "Quick picks"
-                                )
-                            },
-                            modifier = Modifier.padding(horizontal = 18.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(pages, key = { page -> "qp_${page.joinToString("_") { it.id }}" }) { pageTracks ->
+                    HomeSectionId.QUICK_PICKS -> {
+                        if (uiState.isLoadingExplore && quickPicks.isEmpty() && selectedChip != HomeFilterChip.PLAYLISTS && selectedChip != HomeFilterChip.LOCAL) {
+                            item(key = "home_qp_loading") {
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.width(layout.wideColumnCardWidth)
+                                    modifier = Modifier.padding(horizontal = 18.dp)
                                 ) {
-                                    pageTracks.forEach { track ->
-                                        QuickPickCompactRow(
-                                            track = track,
-                                            isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
-                                            isPlaying = uiState.isPlaying,
-                                            onPlay = {
-                                                if (isLocalTab) onPlayTrackWithQueue(track, quickPicks, "Local songs")
-                                                else onPlayTrack(track)
-                                            },
-                                            onMore = { onAddToQueueNext(track) }
+                                    AudraShimmerBox(
+                                        modifier = Modifier
+                                            .width(136.dp)
+                                            .height(19.dp),
+                                        shape = RoundedCornerShape(6.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    repeat(4) { AudraTrackRowSkeleton() }
+                                }
+                            }
+                        } else if (quickPicks.isNotEmpty() && selectedChip != HomeFilterChip.PLAYLISTS) {
+                            item(key = "home_quick_picks") {
+                                val pages = remember(quickPicks) { quickPicks.chunked(4) }
+                                val isLocalTab = selectedChip == HomeFilterChip.LOCAL
+                                Column {
+                                    YtMusicSectionHeader(
+                                        eyebrow = if (isLocalTab) "ON THIS DEVICE" else "START RADIO FROM A SONG",
+                                        title = if (isLocalTab) "Local songs" else "Quick picks",
+                                        actionLabel = "Play all",
+                                        onActionClick = {
+                                            onPlayTrackWithQueue(
+                                                quickPicks.first(),
+                                                quickPicks,
+                                                if (isLocalTab) "Local songs" else "Quick picks"
+                                            )
+                                        },
+                                        modifier = Modifier.padding(horizontal = 18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(pages, key = { page -> "qp_${page.joinToString("_") { it.id }}" }) { pageTracks ->
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.width(layout.wideColumnCardWidth)
+                                            ) {
+                                                pageTracks.forEach { track ->
+                                                    QuickPickCompactRow(
+                                                        track = track,
+                                                        isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
+                                                        isPlaying = uiState.isPlaying,
+                                                        onPlay = {
+                                                            if (isLocalTab) onPlayTrackWithQueue(track, quickPicks, "Local songs")
+                                                            else onPlayTrack(track)
+                                                        },
+                                                        onMore = { onAddToQueueNext(track) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (selectedChip == HomeFilterChip.LOCAL && downloadedTracks.isNotEmpty()) {
+                            item(key = "home_local_downloads") {
+                                val dlPages = remember(downloadedTracks) { downloadedTracks.take(16).chunked(4) }
+                                Column {
+                                    YtMusicSectionHeader(
+                                        eyebrow = "CACHED FOR OFFLINE",
+                                        title = "Downloaded songs",
+                                        actionLabel = "Play all",
+                                        onActionClick = {
+                                            onPlayTrackWithQueue(downloadedTracks.first(), downloadedTracks, "Offline Downloads")
+                                        },
+                                        modifier = Modifier.padding(horizontal = 18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(dlPages) { pageTracks ->
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.width(layout.wideColumnCardWidth)
+                                            ) {
+                                                pageTracks.forEach { track ->
+                                                    QuickPickCompactRow(
+                                                        track = track,
+                                                        isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
+                                                        isPlaying = uiState.isPlaying,
+                                                        onPlay = { onPlayTrackWithQueue(track, downloadedTracks, "Offline Downloads") },
+                                                        onMore = { onAddToQueueNext(track) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HomeSectionId.YOUR_LIBRARY -> {
+                        val editorialItems = when (selectedChip) {
+                            HomeFilterChip.PLAYLISTS -> playlistCollections
+                            HomeFilterChip.LOCAL -> localCollections
+                            HomeFilterChip.ALL -> allCollections
+                            HomeFilterChip.MUSIC -> emptyList()
+                        }
+                        if (editorialItems.isNotEmpty()) {
+                            item(key = "home_your_library") {
+                                Column {
+                                    YtMusicSectionHeader(
+                                        eyebrow = when (selectedChip) {
+                                            HomeFilterChip.PLAYLISTS -> "YOUR LIBRARY"
+                                            HomeFilterChip.LOCAL -> "STORED ON DEVICE"
+                                            else -> "JUMP BACK INTO"
+                                        },
+                                        title = when (selectedChip) {
+                                            HomeFilterChip.PLAYLISTS -> "Your playlists"
+                                            HomeFilterChip.LOCAL -> "Local albums & mixes"
+                                            else -> "Your playlists & albums"
+                                        },
+                                        modifier = Modifier.padding(horizontal = 18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(editorialItems, key = { "ed_${it.id}" }) { collection ->
+                                            SpotifyEditorialCard(
+                                                collection = collection,
+                                                onOpen = { onOpenCollection(collection) },
+                                                onQuickPlay = { onPlayCollection(collection, false) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (selectedChip == HomeFilterChip.PLAYLISTS) {
+                            item(key = "home_empty_playlists") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .padding(horizontal = 18.dp)
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(HomeTileSurface)
+                                        .padding(14.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LibraryMusic,
+                                        contentDescription = null,
+                                        tint = Color(0xFF1DB954),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "No personal playlists yet",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = AudraTextPrimary
                                         )
+                                        Text(
+                                            text = "Create one in Library, sync YouTube Music, or paste a Spotify link",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HomeSubtleGray
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HomeSectionId.TOP_CHARTS -> {
+                        if (uiState.exploreCharts.isNotEmpty() && selectedChip != HomeFilterChip.LOCAL) {
+                            item(key = "home_top_charts") {
+                                Column {
+                                    YtMusicSectionHeader(
+                                        eyebrow = "TOP HITS · ${countryLabel.uppercase()}",
+                                        title = if (selectedChip == HomeFilterChip.PLAYLISTS) "Featured charts & mixes" else "Top charts",
+                                        modifier = Modifier.padding(horizontal = 18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(uiState.exploreCharts, key = { "hc_${it.id}" }) { chart ->
+                                            SpotifyEditorialCard(
+                                                collection = chart,
+                                                onOpen = { onOpenCollection(chart) },
+                                                onQuickPlay = { onPlayCollection(chart, false) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HomeSectionId.NEW_RELEASES -> {
+                        if (uiState.exploreNewReleases.isNotEmpty() && (selectedChip == HomeFilterChip.MUSIC || selectedChip == HomeFilterChip.ALL)) {
+                            item(key = "home_new_releases") {
+                                Column {
+                                    YtMusicSectionHeader(
+                                        eyebrow = "NEW IN ${countryLabel.uppercase()}",
+                                        title = "New releases",
+                                        modifier = Modifier.padding(horizontal = 18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(uiState.exploreNewReleases.take(10), key = { "hnr_${it.id}" }) { release ->
+                                            SpotifyEditorialCard(
+                                                collection = release,
+                                                onOpen = { onOpenCollection(release) },
+                                                onQuickPlay = { onPlayCollection(release, false) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -927,166 +1136,35 @@ fun HomeScreen(
                 }
             }
 
-            // 6b. Offline Downloaded Songs (shown in Local tab if any exist!)
-            if (selectedChip == HomeFilterChip.LOCAL && downloadedTracks.isNotEmpty()) {
-                item {
-                    val dlPages = remember(downloadedTracks) { downloadedTracks.take(16).chunked(4) }
-                    Column {
-                        YtMusicSectionHeader(
-                            eyebrow = "CACHED FOR OFFLINE",
-                            title = "Downloaded songs",
-                            actionLabel = "Play all",
-                            onActionClick = {
-                                onPlayTrackWithQueue(downloadedTracks.first(), downloadedTracks, "Offline Downloads")
-                            },
-                            modifier = Modifier.padding(horizontal = 18.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(dlPages) { pageTracks ->
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.width(layout.wideColumnCardWidth)
-                                ) {
-                                    pageTracks.forEach { track ->
-                                        QuickPickCompactRow(
-                                            track = track,
-                                            isActive = uiState.currentTrack.id == track.id && uiState.hasActiveTrack,
-                                            isPlaying = uiState.isPlaying,
-                                            onPlay = { onPlayTrackWithQueue(track, downloadedTracks, "Offline Downloads") },
-                                            onMore = { onAddToQueueNext(track) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 7. Your Playlists / Local Albums Editorial Carousel
-            val editorialItems = when (selectedChip) {
-                HomeFilterChip.PLAYLISTS -> playlistCollections
-                HomeFilterChip.LOCAL -> localCollections
-                HomeFilterChip.ALL -> allCollections
-                HomeFilterChip.MUSIC -> emptyList()
-            }
-            if (editorialItems.isNotEmpty()) {
-                item {
-                    Column {
-                        YtMusicSectionHeader(
-                            eyebrow = when (selectedChip) {
-                                HomeFilterChip.PLAYLISTS -> "YOUR LIBRARY"
-                                HomeFilterChip.LOCAL -> "STORED ON DEVICE"
-                                else -> "JUMP BACK INTO"
-                            },
-                            title = when (selectedChip) {
-                                HomeFilterChip.PLAYLISTS -> "Your playlists"
-                                HomeFilterChip.LOCAL -> "Local albums & mixes"
-                                else -> "Your playlists & albums"
-                            },
-                            modifier = Modifier.padding(horizontal = 18.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(editorialItems, key = { "ed_${it.id}" }) { collection ->
-                                SpotifyEditorialCard(
-                                    collection = collection,
-                                    onOpen = { onOpenCollection(collection) },
-                                    onQuickPlay = { onPlayCollection(collection, false) }
-                                )
-                            }
-                        }
-                    }
-                }
-            } else if (selectedChip == HomeFilterChip.PLAYLISTS) {
-                item {
+            // Friendly bottom Customize Home button so users can rearrange anytime
+            item(key = "home_customize_footer") {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 8.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier
-                            .padding(horizontal = 18.dp)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(HomeTileSurface)
-                            .padding(14.dp)
+                            .clip(CircleShape)
+                            .background(HomeChipSurface)
+                            .border(0.75.dp, AudraGlassBorder, CircleShape)
+                            .clickable(onClick = onOpenCustomizeHome)
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.LibraryMusic,
+                            imageVector = Icons.Rounded.Tune,
                             contentDescription = null,
-                            tint = Color(0xFF1DB954),
-                            modifier = Modifier.size(22.dp)
+                            tint = AudraTextPrimary,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "No personal playlists yet",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = AudraTextPrimary
-                            )
-                            Text(
-                                text = "Create one in Library, sync YouTube Music, or paste a Spotify link",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = HomeSubtleGray
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 8. Charts & Mixes Carousel (shown on All, Music, and Playlists!)
-            if (uiState.exploreCharts.isNotEmpty() && selectedChip != HomeFilterChip.LOCAL) {
-                item {
-                    Column {
-                        YtMusicSectionHeader(
-                            eyebrow = "TOP HITS · ${countryLabel.uppercase()}",
-                            title = if (selectedChip == HomeFilterChip.PLAYLISTS) "Featured charts & mixes" else "Top charts",
-                            modifier = Modifier.padding(horizontal = 18.dp)
+                        Text(
+                            text = "Customize Home",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = AudraTextPrimary
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(uiState.exploreCharts, key = { "hc_${it.id}" }) { chart ->
-                                SpotifyEditorialCard(
-                                    collection = chart,
-                                    onOpen = { onOpenCollection(chart) },
-                                    onQuickPlay = { onPlayCollection(chart, false) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 9. New Releases Carousel (shown on Music and All!)
-            if (uiState.exploreNewReleases.isNotEmpty() && (selectedChip == HomeFilterChip.MUSIC || selectedChip == HomeFilterChip.ALL)) {
-                item {
-                    Column {
-                        YtMusicSectionHeader(
-                            eyebrow = "NEW IN ${countryLabel.uppercase()}",
-                            title = "New releases",
-                            modifier = Modifier.padding(horizontal = 18.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(uiState.exploreNewReleases.take(10), key = { "hnr_${it.id}" }) { release ->
-                                SpotifyEditorialCard(
-                                    collection = release,
-                                    onOpen = { onOpenCollection(release) },
-                                    onQuickPlay = { onPlayCollection(release, false) }
-                                )
-                            }
-                        }
                     }
                 }
             }

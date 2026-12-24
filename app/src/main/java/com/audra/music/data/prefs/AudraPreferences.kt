@@ -38,6 +38,9 @@ data class PersistedAudraState(
     val artworkCornerStyle: String = "ROUNDED",
     val nowPlayingAmbientGlow: Boolean = true,
     val vinylTonearmMotion: Boolean = true,
+    val homeSectionOrderCsv: String = "",
+    val homeHiddenSectionsCsv: String = "",
+    val showHomeMoodPills: Boolean = true,
     val bitPerfectEnabled: Boolean = false,
     val eqEnabled: Boolean = true,
     val peakLimiterEnabled: Boolean = true,
@@ -100,6 +103,9 @@ class AudraPreferences(private val context: Context) {
         val ARTWORK_CORNER_STYLE = stringPreferencesKey("artwork_corner_style")
         val NOW_PLAYING_AMBIENT_GLOW = booleanPreferencesKey("now_playing_ambient_glow")
         val VINYL_TONEARM_MOTION = booleanPreferencesKey("vinyl_tonearm_motion")
+        val HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
+        val HOME_HIDDEN_SECTIONS = stringPreferencesKey("home_hidden_sections")
+        val HOME_SHOW_MOOD_PILLS = booleanPreferencesKey("home_show_mood_pills")
         val BIT_PERFECT = booleanPreferencesKey("bit_perfect")
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val PEAK_LIMITER = booleanPreferencesKey("peak_limiter")
@@ -169,6 +175,9 @@ class AudraPreferences(private val context: Context) {
             artworkCornerStyle = prefs[Keys.ARTWORK_CORNER_STYLE] ?: "ROUNDED",
             nowPlayingAmbientGlow = prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] ?: true,
             vinylTonearmMotion = prefs[Keys.VINYL_TONEARM_MOTION] ?: true,
+            homeSectionOrderCsv = prefs[Keys.HOME_SECTION_ORDER] ?: "",
+            homeHiddenSectionsCsv = prefs[Keys.HOME_HIDDEN_SECTIONS] ?: "",
+            showHomeMoodPills = prefs[Keys.HOME_SHOW_MOOD_PILLS] ?: true,
             bitPerfectEnabled = prefs[Keys.BIT_PERFECT] ?: false,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
             peakLimiterEnabled = prefs[Keys.PEAK_LIMITER] ?: true,
@@ -276,6 +285,18 @@ class AudraPreferences(private val context: Context) {
             it[Keys.ARTWORK_CORNER_STYLE] = artworkCornerStyle
             it[Keys.NOW_PLAYING_AMBIENT_GLOW] = nowPlayingAmbientGlow
             it[Keys.VINYL_TONEARM_MOTION] = vinylTonearmMotion
+        }
+    }
+
+    suspend fun saveHomeLayout(
+        sectionOrderCsv: String,
+        hiddenSectionsCsv: String,
+        showMoodPills: Boolean
+    ) {
+        context.audraDataStore.edit {
+            it[Keys.HOME_SECTION_ORDER] = sectionOrderCsv
+            it[Keys.HOME_HIDDEN_SECTIONS] = hiddenSectionsCsv
+            it[Keys.HOME_SHOW_MOOD_PILLS] = showMoodPills
         }
     }
 

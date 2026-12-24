@@ -99,6 +99,7 @@ import com.audra.music.ui.screens.AudioOutputSheet
 import com.audra.music.ui.screens.splitArtistCredits
 import com.audra.music.ui.screens.CollectionDetailScreen
 import com.audra.music.ui.screens.CreateOrRenamePlaylistDialog
+import com.audra.music.ui.screens.CustomizeHomeSheet
 import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
 import com.audra.music.ui.screens.DiscordRpcConnectDialog
 import com.audra.music.ui.screens.DiscordSettingsScreen
@@ -117,6 +118,7 @@ import com.audra.music.ui.screens.MoodsAndGenresScreen
 import com.audra.music.ui.screens.NowPlayingScreen
 import com.audra.music.ui.screens.PatchNotesScreen
 import com.audra.music.ui.screens.QueueBottomSheet
+import com.audra.music.ui.screens.RecapScreen
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
 import com.audra.music.ui.screens.SleepTimerSheet
@@ -180,6 +182,8 @@ fun AudraApp(
     }
     var showSearch by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showRecap by remember { mutableStateOf(false) }
+    var showCustomizeHome by remember { mutableStateOf(false) }
     var showMoodsAndGenres by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
@@ -263,7 +267,7 @@ fun AudraApp(
         enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
             showListenTogether || showAccountIntegrations || showDownloads || showAppearance || showPatchNotes ||
-            showAbout || showSettings || showSearch || showHistory || activeCollection != null ||
+            showAbout || showSettings || showSearch || showHistory || showRecap || activeCollection != null ||
             uiState.activeArtistProfile != null ||
             uiState.activeMoodCategory != null || showMoodsAndGenres ||
             (activeTab == AudraTab.HOME && uiState.selectedHomeMood != null)
@@ -285,6 +289,7 @@ fun AudraApp(
             uiState.activeArtistProfile != null -> viewModel.closeArtist()
             showSearch -> showSearch = false
             showHistory -> showHistory = false
+            showRecap -> showRecap = false
             uiState.activeMoodCategory != null -> viewModel.closeMoodGenreCategory()
             showMoodsAndGenres -> showMoodsAndGenres = false
             activeTab == AudraTab.HOME && uiState.selectedHomeMood != null -> viewModel.selectHomeMood(null)
@@ -407,6 +412,7 @@ fun AudraApp(
                 showSearch -> "search"
                 uiState.activeMoodCategory != null -> "moodCat:${uiState.activeMoodCategory!!.params}"
                 showMoodsAndGenres -> "moods"
+                showRecap -> "recap"
                 activeTab == AudraTab.LIBRARY && showHistory -> "library:history"
                 activeTab == AudraTab.HOME && uiState.isOfflineExperience -> "tab:HOME_OFFLINE"
                 else -> "tab:${activeTab.name}"
@@ -744,6 +750,22 @@ fun AudraApp(
                     )
                 }
 
+                targetRoute == "recap" -> {
+                    RecapScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showRecap = false },
+                        onPlayTrack = { track, queue, label ->
+                            viewModel.playTrack(track, queue, sourceLabel = label)
+                        },
+                        onOpenArtist = { name, artUrl ->
+                            showRecap = false
+                            openSingleArtist(name, null, artUrl)
+                        },
+                        onShowMessage = viewModel::showToast
+                    )
+                }
+
                 targetRoute == "tab:HOME_OFFLINE" -> {
                     LocalOfflineHomeScreen(
                         uiState = uiState,
@@ -768,6 +790,7 @@ fun AudraApp(
                         },
                         onOpenSearch = { showSearch = true },
                         onOpenSettings = { showSettings = true },
+                        onOpenRecap = { showRecap = true },
                         onToggleLocalOnlyMode = viewModel::toggleLocalOnlyMode,
                         onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
                         onRescanLocal = viewModel::rescanLocalLibrary
@@ -798,6 +821,8 @@ fun AudraApp(
                             onOpenSettings = { showSettings = true },
                             onOpenSearch = { showSearch = true },
                             onOpenDownloads = { showDownloads = true },
+                            onOpenRecap = { showRecap = true },
+                            onOpenCustomizeHome = { showCustomizeHome = true },
                             onToggleLocalOnlyMode = viewModel::toggleLocalOnlyMode,
                             onSelectMood = { mood ->
                                 viewModel.submitSearch(mood)
@@ -924,6 +949,7 @@ fun AudraApp(
                         activeTab = tab
                         showSearch = false
                         showHistory = false
+                        showRecap = false
                         showMoodsAndGenres = false
                         viewModel.closeMoodGenreCategory()
                         viewModel.closeArtist()
@@ -1124,6 +1150,19 @@ fun AudraApp(
                         bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                     }
                 }
+            )
+        }
+
+        // Customize Home Bottom Sheet
+        if (showCustomizeHome) {
+            CustomizeHomeSheet(
+                settings = uiState.settings,
+                onDismiss = { showCustomizeHome = false },
+                onToggleSection = viewModel::toggleHomeSection,
+                onMoveSection = viewModel::moveHomeSection,
+                onSetShowMoodPills = viewModel::setShowHomeMoodPills,
+                onApplyPreset = viewModel::applyHomeLayoutPreset,
+                onReset = viewModel::resetHomeLayout
             )
         }
 

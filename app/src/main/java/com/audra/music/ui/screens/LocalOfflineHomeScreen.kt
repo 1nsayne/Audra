@@ -77,6 +77,7 @@ import com.audra.music.R
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
+import com.audra.music.data.model.HomeSectionId
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
 import com.audra.music.ui.components.AnimatedEqualizerBars
@@ -125,6 +126,7 @@ fun LocalOfflineHomeScreen(
     onOpenLibraryPlaylists: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenRecap: () -> Unit = {},
     onToggleLocalOnlyMode: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onRescanLocal: () -> Unit
@@ -766,6 +768,17 @@ fun LocalOfflineHomeScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // ── 4b. Clickable Audra Recap Card (works 100% offline too!) ──
+            if (HomeSectionId.RECAP_CARD !in uiState.settings.homeHiddenSections) {
+                item(key = "offline_recap_card") {
+                    HomeRecapBannerCard(
+                        uiState = uiState,
+                        onOpenRecap = onOpenRecap,
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
                 }
             }
 
