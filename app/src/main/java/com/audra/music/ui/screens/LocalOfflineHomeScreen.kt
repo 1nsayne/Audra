@@ -74,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.audra.music.R
+import com.audra.music.data.history.RecapAnalytics
+import com.audra.music.data.history.RecapPeriod
 import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
@@ -126,7 +128,7 @@ fun LocalOfflineHomeScreen(
     onOpenLibraryPlaylists: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenRecap: () -> Unit = {},
+    onOpenRecap: (RecapPeriod) -> Unit = {},
     onToggleLocalOnlyMode: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onRescanLocal: () -> Unit
@@ -771,14 +773,17 @@ fun LocalOfflineHomeScreen(
                 }
             }
 
-            // ── 4b. Clickable Audra Recap Card (works 100% offline too!) ──
+            // ── 4b. Scheduled Slim Audra Recap Banner (weekly, monthly & December year-end) ──
             if (HomeSectionId.RECAP_CARD !in uiState.settings.homeHiddenSections) {
-                item(key = "offline_recap_card") {
-                    HomeRecapBannerCard(
-                        uiState = uiState,
-                        onOpenRecap = onOpenRecap,
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    )
+                val recapPrompt = RecapAnalytics.activeRecapPrompt()
+                if (recapPrompt != null) {
+                    item(key = "offline_recap_card") {
+                        HomeRecapBannerCard(
+                            label = recapPrompt.label,
+                            onOpenRecap = { onOpenRecap(recapPrompt.initialPeriod) },
+                            modifier = Modifier.padding(horizontal = 18.dp)
+                        )
+                    }
                 }
             }
 

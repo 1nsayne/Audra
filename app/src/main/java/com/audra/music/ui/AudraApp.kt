@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.audra.music.data.history.RecapPeriod
 import com.audra.music.data.model.AppThemeSurface
 import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.LibraryCategoryTab
@@ -183,6 +184,7 @@ fun AudraApp(
     var showSearch by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showRecap by remember { mutableStateOf(false) }
+    var recapInitialPeriod by remember { mutableStateOf(RecapPeriod.ALL_TIME) }
     var showCustomizeHome by remember { mutableStateOf(false) }
     var showMoodsAndGenres by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
@@ -554,6 +556,7 @@ fun AudraApp(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
                         onBack = { showAppearance = false },
+                        onOpenCustomizeHome = { showCustomizeHome = true },
                         onUpdateSettings = viewModel::updateSettings
                     )
                 }
@@ -753,6 +756,7 @@ fun AudraApp(
                 targetRoute == "recap" -> {
                     RecapScreen(
                         uiState = uiState,
+                        initialPeriod = recapInitialPeriod,
                         bottomContentPadding = bottomListInset,
                         onBack = { showRecap = false },
                         onPlayTrack = { track, queue, label ->
@@ -790,7 +794,10 @@ fun AudraApp(
                         },
                         onOpenSearch = { showSearch = true },
                         onOpenSettings = { showSettings = true },
-                        onOpenRecap = { showRecap = true },
+                        onOpenRecap = { period ->
+                            recapInitialPeriod = period
+                            showRecap = true
+                        },
                         onToggleLocalOnlyMode = viewModel::toggleLocalOnlyMode,
                         onRequestAudioPermission = { permissionLauncher.launch(requiredPermissions) },
                         onRescanLocal = viewModel::rescanLocalLibrary
@@ -821,7 +828,10 @@ fun AudraApp(
                             onOpenSettings = { showSettings = true },
                             onOpenSearch = { showSearch = true },
                             onOpenDownloads = { showDownloads = true },
-                            onOpenRecap = { showRecap = true },
+                            onOpenRecap = { period ->
+                                recapInitialPeriod = period
+                                showRecap = true
+                            },
                             onOpenCustomizeHome = { showCustomizeHome = true },
                             onToggleLocalOnlyMode = viewModel::toggleLocalOnlyMode,
                             onSelectMood = { mood ->

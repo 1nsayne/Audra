@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.GridView
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -406,6 +406,6 @@ private fun sectionIcon(section: HomeSectionId): ImageVector = when (section) {
     HomeSectionId.LISTEN_AGAIN -> Icons.Rounded.History
     HomeSectionId.QUICK_PICKS -> Icons.Rounded.Bolt
     HomeSectionId.YOUR_LIBRARY -> Icons.Rounded.LibraryMusic
-    HomeSectionId.TOP_CHARTS -> Icons.Rounded.TrendingUp
+    HomeSectionId.TOP_CHARTS -> Icons.AutoMirrored.Rounded.TrendingUp
     HomeSectionId.NEW_RELEASES -> Icons.Rounded.NewReleases
 }

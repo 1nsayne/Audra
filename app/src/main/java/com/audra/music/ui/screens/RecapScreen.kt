@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -70,170 +69,58 @@ import com.audra.music.ui.theme.LocalAudraPalette
 import kotlinx.coroutines.launch
 
 /**
- * Compact, artwork-tinted YT Music Recap card placed directly on Home (and Offline Home).
- * Tapping opens the full interactive Audra Recap + shareable social card studio.
+ * Ultra-slim single-row Recap banner placed on Home only during Weekly, Monthly,
+ * and 1-month-before-New-Year (December) windows.
  */
 @Composable
 fun HomeRecapBannerCard(
-    uiState: AudraUiState,
+    label: String,
     onOpenRecap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAudraPalette.current
-    val isLight = palette.isLight
-    val summary = remember(uiState.historyEntries, uiState.playEvents, uiState.tracks) {
-        val favIds = uiState.tracks.filter { it.isFavorite }.map { it.id }.toSet()
-        RecapAnalytics.compute(
-            period = RecapPeriod.ALL_TIME,
-            historyEntries = uiState.historyEntries,
-            playEvents = uiState.playEvents,
-            favoriteTrackIds = favIds,
-            allTracks = uiState.tracks
-        )
-    }
-
-    val topTrack = summary.topSongs.firstOrNull()?.track
-    val artAccent = topTrack?.artwork?.primaryColor ?: Color(0xFF34D399)
-    val cardGradient = if (isLight) {
-        Brush.horizontalGradient(
-            colors = listOf(
-                lerp(Color(0xFFFFFFFF), artAccent, 0.10f),
-                Color(0xFFF6F7FA)
-            )
-        )
-    } else {
-        Brush.horizontalGradient(
-            colors = listOf(
-                lerp(palette.surfaceBg, artAccent, 0.24f),
-                palette.surfaceBg
-            )
-        )
-    }
-    val topThumbs = remember(summary.topSongs) { summary.topSongs.take(3).map { it.track } }
-    val accentTint = if (isLight) lerp(artAccent, Color(0xFF111114), 0.35f) else lerp(artAccent, Color.White, 0.42f)
-
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(cardGradient)
-            .border(0.8.dp, palette.borderColor, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceBg)
+            .border(0.75.dp, palette.borderColor, RoundedCornerShape(14.dp))
             .clickable(onClick = onOpenRecap)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        // Overlapping mini album stack (or Recap emblem when brand-new)
-        if (topThumbs.isNotEmpty()) {
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier
-                    .width(if (topThumbs.size >= 3) 72.dp else if (topThumbs.size == 2) 60.dp else 48.dp)
-                    .height(50.dp)
-            ) {
-                topThumbs.asReversed().forEachIndexed { revIdx, track ->
-                    val actualIdx = topThumbs.lastIndex - revIdx
-                    AudraArtwork(
-                        spec = track.artwork,
-                        modifier = Modifier
-                            .offset(x = (actualIdx * 12).dp)
-                            .size(46.dp)
-                            .border(1.5.dp, palette.baseBg, RoundedCornerShape(10.dp)),
-                        cornerRadius = 10.dp,
-                        showGlassRim = false
-                    )
-                }
-            }
-        } else {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(accentTint.copy(alpha = 0.16f))
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = accentTint,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(13.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = accentTint,
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    text = "YOUR AUDRA RECAP",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.9.sp
-                    ),
-                    color = accentTint
-                )
-            }
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = if (!summary.isEmpty) {
-                    "${summary.formattedTime} · ${summary.totalPlays} plays"
-                } else {
-                    "Your listening stats & top music"
-                },
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.5.sp,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = AudraTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = if (summary.topArtists.isNotEmpty() && topTrack != null) {
-                    "#1 ${summary.topArtists.first().name} · ${topTrack.title}"
-                } else {
-                    "Top songs, artists & shareable card"
-                },
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = AudraTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
+        Icon(
+            imageVector = Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = AudraTextPrimary,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            ),
+            color = AudraTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         Spacer(modifier = Modifier.width(8.dp))
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(palette.chipBg)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "Open Audra Recap",
-                tint = AudraTextPrimary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = "Open Recap",
+            tint = AudraTextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
 @Composable
 fun RecapScreen(
     uiState: AudraUiState,
+    initialPeriod: RecapPeriod = RecapPeriod.ALL_TIME,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onPlayTrack: (Track, List<Track>, String) -> Unit,
@@ -249,7 +136,7 @@ fun RecapScreen(
     val primaryBtnBg = if (isLight) Color(0xFF111114) else Color.White
     val primaryBtnFg = if (isLight) Color.White else Color(0xFF0B0B0E)
 
-    var selectedPeriod by remember { mutableStateOf(RecapPeriod.ALL_TIME) }
+    var selectedPeriod by remember(initialPeriod) { mutableStateOf(initialPeriod) }
     var selectedCardTheme by remember { mutableStateOf(RecapCardTheme.ARTWORK_GLOW) }
     var isExporting by remember { mutableStateOf(false) }
 

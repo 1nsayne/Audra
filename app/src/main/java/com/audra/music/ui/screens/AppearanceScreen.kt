@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CropSquare
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SettingsInputComponent
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -103,6 +105,7 @@ fun AppearanceScreen(
     uiState: AudraUiState,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
+    onOpenCustomizeHome: () -> Unit = {},
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit
 ) {
     val settings = uiState.settings
@@ -245,6 +248,61 @@ fun AppearanceScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 1b. HOME SCREEN LAYOUT (Customize Home sections, order & presets)
+        item {
+            val shownCount = settings.homeSectionOrder.count { it !in settings.homeHiddenSections }
+            val totalCount = settings.homeSectionOrder.size
+            AppearanceSection(label = "HOME SCREEN") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenCustomizeHome)
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(innerTileBg)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Customize Home",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            ),
+                            color = textPrimary
+                        )
+                        Text(
+                            text = "$shownCount of $totalCount sections · Reorder, toggle & presets",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Open Customize Home",
+                        tint = textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }

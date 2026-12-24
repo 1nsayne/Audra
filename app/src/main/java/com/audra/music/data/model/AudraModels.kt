@@ -515,7 +515,7 @@ enum class HomeSectionId(
     val subtitle: String,
     val defaultEnabled: Boolean = true
 ) {
-    RECAP_CARD("Your Recap", "Top songs, artists, minutes & shareable card", true),
+    RECAP_CARD("Your Recap", "Shows weekly, monthly & before New Year", true),
     SHORTCUT_GRID("Quick Shortcuts", "2-column grid of your playlists & albums", true),
     LISTEN_AGAIN("Listen Again", "Recently played horizontal carousel", true),
     QUICK_PICKS("Quick Picks", "Swipeable 4-song radio & local picks", true),

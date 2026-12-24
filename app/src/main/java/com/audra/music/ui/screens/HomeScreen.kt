@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.audra.music.R
+import com.audra.music.data.history.RecapAnalytics
+import com.audra.music.data.history.RecapPeriod
 import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.HomeSectionId
@@ -124,7 +126,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
-    onOpenRecap: () -> Unit = {},
+    onOpenRecap: (RecapPeriod) -> Unit = {},
     onOpenCustomizeHome: () -> Unit = {},
     onToggleLocalOnlyMode: () -> Unit = {},
     onSelectMood: (String) -> Unit = {},
@@ -300,21 +302,6 @@ fun HomeScreen(
                             color = AudraTextPrimary
                         )
                     }
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenCustomizeHome)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Customize Home",
-                        tint = AudraTextPrimary.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
 
                 Box(
@@ -785,12 +772,15 @@ fun HomeScreen(
             activeSections.forEach { section ->
                 when (section) {
                     HomeSectionId.RECAP_CARD -> {
-                        item(key = "home_recap_card") {
-                            HomeRecapBannerCard(
-                                uiState = uiState,
-                                onOpenRecap = onOpenRecap,
-                                modifier = Modifier.padding(horizontal = 18.dp)
-                            )
+                        val recapPrompt = RecapAnalytics.activeRecapPrompt()
+                        if (recapPrompt != null) {
+                            item(key = "home_recap_card") {
+                                HomeRecapBannerCard(
+                                    label = recapPrompt.label,
+                                    onOpenRecap = { onOpenRecap(recapPrompt.initialPeriod) },
+                                    modifier = Modifier.padding(horizontal = 18.dp)
+                                )
+                            }
                         }
                     }
 

@@ -26,8 +26,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.Month
 import java.time.ZoneId
 import java.util.Calendar
 import java.util.Locale
@@ -110,7 +112,30 @@ data class RecapSummary(
         }
 }
 
+@Immutable
+data class RecapAvailability(
+    val label: String,
+    val initialPeriod: RecapPeriod
+)
+
 object RecapAnalytics {
+
+    /**
+     * Returns the scheduled Home Recap prompt when inside an active Recap window:
+     * - 1 month before New Year (all of December): "Get your Audra Recap" (Year-End / All-Time)
+     * - Monthly drop (1st–2nd or last day of the month): "Your Audra Recap" (Monthly)
+     * - Weekly drop (every Sunday & Monday): "Your Audra Recap" (Weekly)
+     * Returns null outside those windows so Home stays uncluttered.
+     */
+    fun activeRecapPrompt(today: LocalDate = LocalDate.now()): RecapAvailability? = when {
+        today.month == Month.DECEMBER ->
+            RecapAvailability("Get your Audra Recap", RecapPeriod.ALL_TIME)
+        today.dayOfMonth <= 2 || today.dayOfMonth == today.lengthOfMonth() ->
+            RecapAvailability("Your Audra Recap", RecapPeriod.THIS_MONTH)
+        today.dayOfWeek == DayOfWeek.SUNDAY || today.dayOfWeek == DayOfWeek.MONDAY ->
+            RecapAvailability("Your Audra Recap", RecapPeriod.THIS_WEEK)
+        else -> null
+    }
 
     fun compute(
         period: RecapPeriod,
