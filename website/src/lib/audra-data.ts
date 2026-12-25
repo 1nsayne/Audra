@@ -54,19 +54,19 @@ export const AUDRA_LINKS = {
 export const AUDRA_META = {
   name: "Audra",
   tagline: "Native Android audiophile music player",
-  fallbackVersion: "1.2.08",
-  fallbackTag: "v1.2.08",
-  fallbackBuild: 10208,
-  fallbackDate: "December 22, 2026",
-  fallbackPublishedAt: "2026-12-22T05:46:22Z",
+  fallbackVersion: "1.2.09",
+  fallbackTag: "v1.2.09",
+  fallbackBuild: 10209,
+  fallbackDate: "December 25, 2026",
+  fallbackPublishedAt: "2026-12-25T01:20:00Z",
   fallbackApkUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.2.08/Audra-v1.2.08.apk",
-  fallbackApkSizeBytes: 19596189,
-  fallbackApkSizeLabel: "18.7 MB",
+    "https://github.com/1nsayne/Audra/releases/download/v1.2.09/Audra-v1.2.09.apk",
+  fallbackApkSizeBytes: 19891127,
+  fallbackApkSizeLabel: "19.0 MB",
   fallbackSha256Url:
-    "https://github.com/1nsayne/Audra/releases/download/v1.2.08/Audra-v1.2.08.apk.sha256",
+    "https://github.com/1nsayne/Audra/releases/download/v1.2.09/Audra-v1.2.09.apk.sha256",
   fallbackSha256Hash:
-    "f305afe03553b2afd10460abdc54f178d439e68e5690e58409704cd0eb3abc37",
+    "6b77d595e5a779cdb6d597015105c074507c9d9b1836cf2f020dcd345b660a32",
   minAndroid: "Android 8.0+ (API 26)",
   developer: "Eljan F. Ajento",
   handle: "1nsayne",
@@ -247,12 +247,58 @@ export const EQ_PRESETS: EqPreset[] = [
 
 export const PATCH_NOTES: PatchEntry[] = [
   {
+    version: "1.2.09",
+    title: "Offline Studio, Personalization Hub, Search Overhaul & Audra Recap",
+    date: "December 25, 2026",
+    highlight:
+      "Dedicated Local & Offline Studio Home, a full 9-category Personalization Hub (tonearm styles & finishes, 5 seek bars, 5 playback time formats, blurred & music-reactive backgrounds, ambient particles, inline Home Screen editor, presets & theme export/import), Spotify Wrapped–style Audra Recap story cards, a multi-layer Search overhaul, and queue/duration/Related playlist fixes.",
+    badge: "Latest",
+    items: [
+      {
+        tag: "NEW",
+        label: "Dedicated Local & Offline Studio Home",
+        detail:
+          "Automatically switches to a focused Offline Studio layout when offline or in Local-Only Mode, highlighting local audio, offline downloads, and folders while hiding online-only sections and Explore cleanly.",
+      },
+      {
+        tag: "NEW",
+        label: "9-Category Personalization Hub & Inline Home Screen Editor",
+        detail:
+          "Customize Realistic/Classic/Minimal/Hidden tonearms with 5 finishes, 5 playback time layouts, 5 seek bars (including 52-bar Waveform & Ring-Dot), Minimal/Classic/Modern player layouts, Blurred Art & Music-Reactive backgrounds, Ambient Particles, Custom Accent Picker, UI Density, Serif/Mono fonts, Lyrics styling, inline Home Screen presets/reordering, 5 Studio Presets, and JSON theme import/export.",
+      },
+      {
+        tag: "NEW",
+        label: "Full-Screen Spotify Wrapped–Style Audra Recap",
+        detail:
+          "7 colorful full-screen listening story cards with one-tap 1080×1920 PNG Save & Share export, surfacing automatically on Fridays (weekly), the last 2 days of each month (monthly), and Dec 25–31 (yearly).",
+      },
+      {
+        tag: "IMPROVED",
+        label: "Multi-Layer Search Overhaul (Songs + Videos Across All Devices)",
+        detail:
+          "Queries unfiltered YouTube Music Top Results, Songs, and Videos together with automatic Videos fallback on All & Songs plus consent, region, stale-cookie anonymous retry, and standard YouTube fallbacks.",
+      },
+      {
+        tag: "IMPROVED",
+        label: "Settings & Personalization UI/UX Polish",
+        detail:
+          "Added deep-linking Settings Search, Local Music Library rescan inside Settings, split Playback & Streaming cards, improved Light-theme switch contrast, and subtle haptics.",
+      },
+      {
+        tag: "FIX",
+        label: "Queue Duplicates, Negative Duration & Empty Related Playlists Fixed",
+        detail:
+          "Blocked duplicate tracks in Up Next, fixed corrupted negative durations (-35225252) on unstable internet, fixed empty or 1-song Recommended Playlists in Related, and fixed video artist labels in Search.",
+      },
+    ],
+  },
+  {
     version: "1.2.08",
     title: "Fix Next & Previous Queue Loop",
     date: "December 22, 2026",
     highlight:
       "Fixed a playback queue bug where tapping Previous and Next repeatedly could ping-pong between the same two songs and fill Up Next with duplicates.",
-    badge: "Latest",
+    badge: "Fix",
     items: [
       {
         tag: "FIX",

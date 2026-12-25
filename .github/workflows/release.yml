@@ -133,7 +133,6 @@ jobs:
           python3 scripts/compile_release_notes.py \
             --current-tag "${TAG}" \
             --patch-notes PATCH_NOTES.md \
-            --screenshots-dir docs/screenshots \
             --repo "${GITHUB_REPOSITORY}" \
             --ref "${TAG}" \
             --sha256-file "dist/Audra-${TAG}.apk.sha256" \

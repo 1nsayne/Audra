@@ -38,9 +38,53 @@ object AudraPatchNotes {
         get() = listOf(
             PatchNoteRelease(
                 version = BuildConfig.VERSION_NAME,
+                title = "Offline Studio, Personalization Hub, Search Overhaul & Audra Recap",
+                date = "December 25, 2026",
+                isLatest = true,
+                summary = "Dedicated Offline Studio Home, 9-category Personalization Hub (tonearms, seek bars, backgrounds, particles, inline Home Screen editor & presets), Spotify Wrapped–style Audra Recap story cards, multi-layer Search overhaul, and queue/duration/Related playlist fixes.",
+                changes = listOf(
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Dedicated Local & Offline Studio Home",
+                        details = "Automatically switches to a clean Offline Studio Home layout when offline or in Local-Only Mode, focusing on device audio, offline downloads, and local folders while hiding online-only sections cleanly."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "9-Category Personalization Hub & Player Studio",
+                        details = "Customize tonearm styles & finishes, 5 playback time styles, 5 seek bars (including Waveform & Ring-Dot), Minimal/Classic/Modern player layouts, Blurred & Music-Reactive backgrounds, Ambient Particles, Custom Accent Colors, UI Density, Serif/Mono fonts, Lyrics styling, 5 Studio Presets, and JSON theme import/export."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Inline Home Screen customization",
+                        details = "Pick Home presets, toggle sections, and reorder them directly inside Settings → Personalize → Home Screen without extra buttons or popups."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Spotify Wrapped–style Audra Recap cards",
+                        details = "7 full-screen colorful listening story cards with one-tap 1080×1920 PNG Save & Share export, automatically surfacing on Fridays, the last 2 days of each month, and the week before New Year."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.IMPROVED,
+                        title = "Multi-layer Search overhaul (Songs + Videos)",
+                        details = "Rebuilt search with unfiltered Top Results, automatic Videos fallback on All & Songs, consent/cookie/region fallbacks, and standard YouTube fallback so searches work reliably across all phones."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.IMPROVED,
+                        title = "Settings & Personalization UI/UX polish",
+                        details = "Added deep-linking Settings Search, Local Music Library rescan, split Playback & Streaming cards, improved Light-theme contrast, and refined haptics."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
+                        title = "Queue duplicates, negative duration & Related playlists fixed",
+                        details = "Blocked duplicate tracks when adding to queue, fixed negative timestamps (-35225252) on unstable internet, fixed empty or 1-song Recommended Playlists in Related, and fixed video artist labels in Search."
+                    )
+                )
+            ),
+            PatchNoteRelease(
+                version = "1.2.08",
                 title = "Fix Next & Previous Queue Loop",
                 date = "December 22, 2026",
-                isLatest = true,
+                isLatest = false,
                 summary = "Fixed a bug where tapping Previous and Next repeatedly looped between the same two songs and duplicated them in Up Next.",
                 changes = listOf(
                     PatchChangeItem(

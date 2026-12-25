@@ -2,7 +2,31 @@
 
 All notable updates, new features, performance buffs, UI/UX refinements, bugfixes, and security patches for **Audra**.
 
-> **How to add a new patch:** Prepend a new `## Patch X.Y.Z` section below, drop any release snapshots into [`docs/screenshots/`](docs/screenshots/) (or `docs/screenshots/whats_new/`), and mirror the entry at the top of [AudraPatchNotes.kt](app/src/main/java/com/audra/music/data/AudraPatchNotes.kt) so it also appears in-app under **Settings → About Audra → Patch Notes**. When a GitHub Release is built, [`scripts/compile_release_notes.py`](scripts/compile_release_notes.py) automatically compiles every patch since the previous release tag along with its What's New snapshots.
+> **How to add a new patch:** Prepend a new `## Patch X.Y.Z` section below and mirror the entry at the top of [AudraPatchNotes.kt](app/src/main/java/com/audra/music/data/AudraPatchNotes.kt) so it also appears in-app under **Settings → About Audra → Patch Notes**. When a GitHub Release is built, [`scripts/compile_release_notes.py`](scripts/compile_release_notes.py) automatically compiles every patch since the previous release tag into clean, text-only patch notes.
+
+---
+
+## Patch 1.2.09 — *Offline Studio, Personalization Hub, Search Overhaul & Audra Recap*
+**Date:** December 25, 2026
+
+> **Patch Highlights:** Major personalization, offline, and search upgrade — a dedicated **Local & Offline Studio** Home layout, a full **9-category Personalization Hub** (tonearm styles & finishes, 5 seek bars, 5 playback time formats, blurred & music-reactive backgrounds, ambient particles, custom accent picker, inline Home Screen editor, presets & theme import/export), full-screen **Spotify Wrapped–style Audra Recap** story cards with 1080×1920 PNG sharing, a **multi-layer Search overhaul** with automatic Videos & multi-region fallbacks, and key queue, duration, and Related playlist fixes.
+
+### New Features (`NEW`)
+- **Dedicated Local & Offline Studio Home:** Automatically switches to a focused **Offline Studio** layout when you go offline or enable **Local-Only Mode**, spotlighting device audio, offline downloads, and local folders while hiding online-only sections and Explore cleanly.
+- **9-Category Personalization Hub & Player Customization Studio:** Reorganized customization under **Settings → Personalize** (**Appearance**, **Now Playing**, **Visualizer**, **Audio**, **Lyrics**, **Home Screen**, **Animations & Gestures**, **Mini-Player & Notifications**, **Advanced**) with **Realistic / Classic / Minimal / Hidden Tonearm** styles and 5 finishes, **5 Playback Time** layouts, **5 Seek Bars** (including 52-bar Waveform and Ring-Dot), **Minimal / Classic / Modern** player layouts, **Blurred Art** & **Music-Reactive** backgrounds, **4 Ambient Particle** effects, **Custom Accent Color Picker**, **UI Density** (*Compact / Comfortable / Spacious*), **Editorial Serif** & **Studio Mono** fonts, **Circular Rotating Vinyl**, **Lyrics styling**, **5 Studio Presets**, and **JSON Theme Export / Import**.
+- **Inline Home Screen Customization:** Configure Home screen presets, toggle individual sections on or off, and reorder sections with Up/Down controls directly inside **Settings → Personalize → Home Screen** with no extra modal or top-bar icon clutter.
+- **Full-Screen Spotify Wrapped–Style Audra Recap:** Added a 7-card colorful full-screen listening story (**Audra Recap**) highlighting plays, listening time, top songs, top artists, and streaks with one-tap **1080×1920 PNG Save & Share** export. The slim **Your Audra Recap ›** banner surfaces automatically on **Fridays** (weekly), the **last 2 days of each month** (monthly), and **Dec 25–31** (yearly).
+- **Upgraded `version.properties` Release System:** Unified semantic version, monotonic `versionCode`, release channel (`stable` / `beta` / `dev`), release codename, release date, and Git commit metadata across Gradle, `BuildConfig`, and About Audra.
+
+### Improvements (`BUFFED`)
+- **Multi-Layer Search Overhaul (Songs + Videos Across All Devices):** Rebuilt search to query unfiltered YouTube Music **Top Results**, **Songs**, and **Videos**, automatically include **Videos** fallback results on All & Songs when official song entries are missing, and add consent-bypass (`SOCS`), stale-cookie anonymous retry, region (`gl=US`), standard YouTube (`WEB` / `ANDROID`), and public autocomplete fallbacks for reliable search across every phone and region.
+- **Settings & Personalization UI/UX Polish:** Added deep-linking **Settings Search** (jumping directly into personalization sub-screens), added one-tap **Local Music Library** rescan inside Settings, split **Playback & Audio** and **Streaming & Library** into clean cards, improved Light-theme switch contrast, and refined button haptics.
+
+### Bugfixes (`BUGFIX`)
+- **Prevented Duplicate Songs in Queue:** Adding a song that is already queued in **Up Next** now deduplicates cleanly instead of inserting repeated copies.
+- **Fixed Negative Track Duration on Unstable Internet:** Guarded Media3 `C.TIME_UNSET` duration reads so slow or unstable connections never render corrupted negative times like `-35225252`.
+- **Fixed Empty / 1-Song Recommended Playlists in Related:** Added `watchPlaylistEndpoint` and `youtubei/v1/next` playlist fallbacks so Recommended Playlists in **Related** reliably load full tracklists instead of showing empty collections.
+- **Fixed Video Artist Labels & Settings Search Empty States:** Video search results now display the real artist/channel name instead of `"Video"`, and Settings Search cleanly removes dangling dividers and blank states.
 
 ---
 

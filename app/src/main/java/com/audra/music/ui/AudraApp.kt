@@ -567,7 +567,11 @@ fun AudraApp(
                             showAppearance = false
                             appearanceInitialCategory = null
                         },
-                        onOpenCustomizeHome = { showCustomizeHome = true },
+                        onToggleHomeSection = viewModel::toggleHomeSection,
+                        onMoveHomeSection = viewModel::moveHomeSection,
+                        onSetShowHomeMoodPills = viewModel::setShowHomeMoodPills,
+                        onApplyHomePreset = viewModel::applyHomeLayoutPreset,
+                        onResetHomeLayout = viewModel::resetHomeLayout,
                         onOpenAudioEngine = { showAudioEngineSheet = true },
                         onToggleBitPerfect = viewModel::toggleBitPerfect,
                         onToggleGapless = viewModel::toggleGapless,

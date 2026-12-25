@@ -4,9 +4,9 @@ Compile GitHub Release Notes for Audra from PATCH_NOTES.md.
 
 Rolls up every `## Patch X.Y.Z` entry strictly newer than the previous release
 tag up through the current release tag, merges their highlights and categorized
-changes, embeds visual "What's New" snapshots from docs/screenshots/, and
+changes (New, Improvements, Design & UI, Fixes, Privacy & Security), and
 appends APK download, SHA-256 verification, GitHub Packages, and full changelog
-links.
+links. Screenshots are omitted by default unless `--include-screenshots` is set.
 
 Uses Python standard library only (zero external dependencies for GitHub Actions).
 """
@@ -479,6 +479,7 @@ def compile_markdown(
     repo: str,
     ref: str,
     sha256_hash: Optional[str],
+    include_screenshots: bool = False,
 ) -> str:
     # Select every patch strictly newer than prev_ver and <= current_ver.
     if prev_ver is not None:
@@ -506,11 +507,12 @@ def compile_markdown(
         out.append(f"> **Release Scope:** Audra **`{current_ver.tag}`** release notes.")
         out.append("")
 
-    # 2. What's New — Visual Snapshots
-    snapshots = collect_snapshots(included, screenshots_dir, repo_root)
-    gallery_md = render_snapshot_gallery(snapshots, repo, ref)
-    if gallery_md:
-        out.append(gallery_md)
+    # 2. Optional visual snapshots (disabled by default — GitHub Releases stay text-only patch notes)
+    if include_screenshots:
+        snapshots = collect_snapshots(included, screenshots_dir, repo_root)
+        gallery_md = render_snapshot_gallery(snapshots, repo, ref)
+        if gallery_md:
+            out.append(gallery_md)
 
     # 3. Clean Highlights (lead highlight without exposing internal dev build numbers)
     highlights_entries = [p for p in included if p.highlights]
@@ -622,7 +624,13 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--screenshots-dir",
         default="docs/screenshots",
-        help="Directory containing showcase / What's New screenshots.",
+        help="Directory containing showcase / What's New screenshots (used only with --include-screenshots).",
+    )
+    parser.add_argument(
+        "--include-screenshots",
+        action="store_true",
+        default=False,
+        help="Embed screenshot gallery in release notes (disabled by default for clean patch-only releases).",
     )
     parser.add_argument(
         "--repo",
@@ -704,6 +712,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         repo=args.repo,
         ref=ref,
         sha256_hash=read_sha256_value(sha_path),
+        include_screenshots=args.include_screenshots,
     )
 
     output_path = Path(args.output)

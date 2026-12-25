@@ -64,8 +64,6 @@
   </tr>
 </table>
 
-> Every screenshot in [`docs/screenshots/`](./docs/screenshots/) is also embedded automatically into each GitHub Release's **What's New** gallery.
-
 ### Why Audra?
 
 | | Highlight | What You Get |

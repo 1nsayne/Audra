@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Equalizer
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -62,9 +64,14 @@ import androidx.compose.material.icons.rounded.DiscFull
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MotionPhotosOn
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -81,6 +88,7 @@ import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -120,6 +128,8 @@ import com.audra.music.data.model.AppFontStyle
 import com.audra.music.data.model.AppThemeSurface
 import com.audra.music.data.model.ArtworkCornerStyle
 import com.audra.music.data.model.AudioFormatInfo
+import com.audra.music.data.model.HomeLayoutPreset
+import com.audra.music.data.model.HomeSectionId
 import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.LyricsAlignment
 import com.audra.music.data.model.LyricsHighlightStyle
@@ -228,7 +238,11 @@ fun AppearanceScreen(
     bottomContentPadding: Dp,
     initialCategory: PersonalizeCategory? = null,
     onBack: () -> Unit,
-    onOpenCustomizeHome: () -> Unit = {},
+    onToggleHomeSection: (HomeSectionId) -> Unit = {},
+    onMoveHomeSection: (HomeSectionId, Int) -> Unit = { _, _ -> },
+    onSetShowHomeMoodPills: (Boolean) -> Unit = {},
+    onApplyHomePreset: (HomeLayoutPreset) -> Unit = {},
+    onResetHomeLayout: () -> Unit = {},
     onOpenAudioEngine: () -> Unit = {},
     onToggleBitPerfect: (Boolean) -> Unit = {},
     onToggleGapless: (Boolean) -> Unit = {},
@@ -1319,42 +1333,187 @@ fun AppearanceScreen(
                         }
                     }
 
-                    // ────────── 6. HOME SCREEN (Sections, grids, navigation) ──────────
+                    // ────────── 6. HOME SCREEN (Inline Presets, Sections, Order & Navigation) ──────────
                     PersonalizeCategory.HOME_SCREEN -> {
                         item {
-                            val shownCount = settings.homeSectionOrder.count { it !in settings.homeHiddenSections }
-                            val totalCount = settings.homeSectionOrder.size
-                            AppearanceSection(label = "HOME SECTIONS & LAYOUT") {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(onClick = onOpenCustomizeHome)
-                                        .padding(horizontal = 14.dp, vertical = 15.dp)
+                            AppearanceSection(label = "QUICK PRESETS") {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(12.dp)
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(11.dp))
-                                            .background(innerTileBg)
-                                    ) {
-                                        Icon(Icons.Rounded.Tune, null, tint = textPrimary, modifier = Modifier.size(20.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(HomeLayoutPreset.entries) { preset ->
+                                            val isMatch = settings.homeSectionOrder == preset.order &&
+                                                settings.homeHiddenSections == preset.hidden &&
+                                                settings.showHomeMoodPills == preset.showMoodPills
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .height(36.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isMatch) selectedTileBg else innerTileBg)
+                                                    .clickable { onApplyHomePreset(preset) }
+                                                    .padding(horizontal = 15.dp)
+                                            ) {
+                                                Text(
+                                                    text = preset.label,
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontWeight = if (isMatch) FontWeight.Bold else FontWeight.Medium,
+                                                        fontSize = 13.sp
+                                                    ),
+                                                    color = if (isMatch) selectedTileContent else textPrimary
+                                                )
+                                            }
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp)
+                                    ) {
+                                        val shownCount = settings.homeSectionOrder.count { it !in settings.homeHiddenSections }
                                         Text(
-                                            text = "Customize Home Sections",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
-                                            color = textPrimary
-                                        )
-                                        Text(
-                                            text = "$shownCount of $totalCount sections · Reorder, toggle & presets",
+                                            text = "$shownCount of ${settings.homeSectionOrder.size} sections shown",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = textSecondary
                                         )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(innerTileBg)
+                                                .clickable(onClick = onResetHomeLayout)
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.RestartAlt,
+                                                contentDescription = "Reset Home layout",
+                                                tint = textPrimary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "Reset",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = textPrimary
+                                            )
+                                        }
                                     }
-                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = textSecondary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+
+                        item {
+                            val orderedSections = settings.homeSectionOrder
+                            val hiddenSections = settings.homeHiddenSections
+                            AppearanceSection(label = "HOME SECTIONS & ORDER") {
+                                AppearanceSwitchRow(
+                                    icon = Icons.Rounded.Tune,
+                                    title = "Top Filter & Mood Pills",
+                                    subtitle = "All, Music, Playlists, Local & live mood chips",
+                                    checked = settings.showHomeMoodPills,
+                                    onCheckedChange = onSetShowHomeMoodPills
+                                )
+                                HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
+
+                                orderedSections.forEachIndexed { idx, section ->
+                                    val isEnabled = section !in hiddenSections
+                                    val iconVec: ImageVector = when (section) {
+                                        HomeSectionId.RECAP_CARD -> Icons.Rounded.AutoAwesome
+                                        HomeSectionId.SHORTCUT_GRID -> Icons.Rounded.GridView
+                                        HomeSectionId.LISTEN_AGAIN -> Icons.Rounded.History
+                                        HomeSectionId.QUICK_PICKS -> Icons.Rounded.Bolt
+                                        HomeSectionId.YOUR_LIBRARY -> Icons.Rounded.LibraryMusic
+                                        HomeSectionId.TOP_CHARTS -> Icons.AutoMirrored.Rounded.TrendingUp
+                                        HomeSectionId.NEW_RELEASES -> Icons.Rounded.NewReleases
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onToggleHomeSection(section) }
+                                            .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(innerTileBg)
+                                                .alpha(if (isEnabled) 1f else 0.45f)
+                                        ) {
+                                            Icon(
+                                                imageVector = iconVec,
+                                                contentDescription = null,
+                                                tint = textPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(11.dp))
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .alpha(if (isEnabled) 1f else 0.48f)
+                                        ) {
+                                            Text(
+                                                text = section.title,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 14.5.sp
+                                                ),
+                                                color = textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = section.subtitle,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                                color = textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onMoveHomeSection(section, -1) },
+                                                enabled = idx > 0,
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                    contentDescription = "Move up",
+                                                    tint = if (idx > 0) textPrimary else textSecondary.copy(alpha = 0.25f),
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onMoveHomeSection(section, 1) },
+                                                enabled = idx < orderedSections.lastIndex,
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                    contentDescription = "Move down",
+                                                    tint = if (idx < orderedSections.lastIndex) textPrimary else textSecondary.copy(alpha = 0.25f),
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        AudraIosSwitch(
+                                            checked = isEnabled,
+                                            onCheckedChange = { onToggleHomeSection(section) }
+                                        )
+                                    }
+                                    if (idx < orderedSections.lastIndex) {
+                                        HorizontalDivider(
+                                            color = dividerColor,
+                                            thickness = 0.6.dp,
+                                            modifier = Modifier.padding(start = 58.dp, end = 14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
