@@ -14,6 +14,10 @@ export interface DesktopTrack {
   bitrateKbps?: number;
   sampleRateHz?: number;
   isHiRes?: boolean;
+  isVideo?: boolean;
+  replayGainTrackDb?: number | null;
+  replayGainAlbumDb?: number | null;
+  downloadedPath?: string | null;
 }
 
 export interface DesktopLyricLine {
@@ -71,6 +75,14 @@ export const VISIONOS_UA =
 const streamCache = new Map<string, ResolvedStreamInfo>();
 let cachedVisitorData: string | null = null;
 let cachedVisitorDataAt = 0;
+
+export function clearStreamCache(): number {
+  const count = streamCache.size;
+  streamCache.clear();
+  cachedVisitorData = null;
+  cachedVisitorDataAt = 0;
+  return count;
+}
 
 function collectRenderers(node: any, targetKey: string, out: any[]): void {
   if (!node || typeof node !== "object") return;
@@ -310,7 +322,12 @@ async function ytmPost(
   }
 }
 
-export async function searchYouTubeMusic(query: string, gl = "PH", limit = 20): Promise<DesktopTrack[]> {
+export async function searchYouTubeMusic(
+  query: string,
+  gl = "PH",
+  limit = 20,
+  preferMusicOnly = true
+): Promise<DesktopTrack[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
@@ -339,15 +356,21 @@ export async function searchYouTubeMusic(query: string, gl = "PH", limit = 20): 
     }),
   ]);
 
-  for (const root of [songsRoot, generalRoot]) {
-    if (!root) continue;
+  if (songsRoot) {
     const items: any[] = [];
-    collectRenderers(root, "musicResponsiveListItemRenderer", items);
+    collectRenderers(songsRoot, "musicResponsiveListItemRenderer", items);
     absorb(items.map(parseMusicListItem).filter(Boolean) as DesktopTrack[]);
   }
+  if (!preferMusicOnly || out.length < 8) {
+    if (generalRoot) {
+      const items: any[] = [];
+      collectRenderers(generalRoot, "musicResponsiveListItemRenderer", items);
+      absorb(items.map(parseMusicListItem).filter(Boolean) as DesktopTrack[]);
+    }
+  }
 
-  // 2) Fallback to standard YouTube if sparse
-  if (out.length < 4) {
+  // 2) YouTube Videos fallback (always included when preferMusicOnly=false, or sparse fallback)
+  if (!preferMusicOnly || out.length < 4) {
     try {
       const res = await fetch("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", {
         method: "POST",
@@ -388,6 +411,7 @@ export async function searchYouTubeMusic(query: string, gl = "PH", limit = 20): 
             codecLabel: "OPUS · 160k",
             bitrateKbps: 160,
             sampleRateHz: 48000,
+            isVideo: true,
           });
         }
         absorb(mapped);
@@ -530,14 +554,23 @@ async function getVisionOsVisitorData(gl = "PH"): Promise<string | null> {
   return null;
 }
 
-export async function resolveAudioStream(videoId: string, forceRefresh = false, gl = "PH"): Promise<ResolvedStreamInfo | null> {
+export async function resolveAudioStream(
+  videoId: string,
+  forceRefresh = false,
+  gl = "PH",
+  maxBitrateKbps = 99999
+): Promise<ResolvedStreamInfo | null> {
+  const capKbps = Number.isFinite(maxBitrateKbps) && maxBitrateKbps > 0 ? Math.round(maxBitrateKbps) : 99999;
+  const cacheKey = `${videoId}_${capKbps}`;
   if (!forceRefresh) {
-    const cached = streamCache.get(videoId);
+    const cached = streamCache.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt < 40 * 60 * 1000) {
       return cached;
     }
   } else {
-    streamCache.delete(videoId);
+    for (const k of Array.from(streamCache.keys())) {
+      if (k.startsWith(`${videoId}_`)) streamCache.delete(k);
+    }
     cachedVisitorData = null;
   }
 
@@ -581,16 +614,27 @@ export async function resolveAudioStream(videoId: string, forceRefresh = false, 
     if (root?.playabilityStatus?.status !== "OK") return null;
 
     const adaptive: any[] = root?.streamingData?.adaptiveFormats || [];
+    const audioFormats = adaptive.filter(
+      (fmt) => String(fmt?.mimeType || "").startsWith("audio/") && Boolean(fmt?.url)
+    );
+    if (audioFormats.length === 0) return null;
+
+    const capBps = capKbps >= 1000 ? Infinity : capKbps * 1000 * 1.15;
+    const eligible = audioFormats.filter((fmt) => Number(fmt.averageBitrate || fmt.bitrate || 128000) <= capBps);
+    const pool = eligible.length > 0 ? eligible : audioFormats;
+
     let best: any = null;
     let bestScore = -1;
-    for (const fmt of adaptive) {
+    for (const fmt of pool) {
       const mime = String(fmt?.mimeType || "");
-      if (!mime.startsWith("audio/") || !fmt?.url) continue;
       const bitrate = Number(fmt.averageBitrate || fmt.bitrate || 128000);
       const isOpus = /opus|webm/i.test(mime);
       const isMp4 = /mp4|m4a/i.test(mime);
-      const score = bitrate + (isOpus ? 25000 : isMp4 ? 15000 : 0);
-      if (score > bestScore) {
+      const score =
+        eligible.length === 0 && Number.isFinite(capBps)
+          ? -bitrate
+          : bitrate + (isOpus ? 25000 : isMp4 ? 15000 : 0);
+      if (best === null || score > bestScore) {
         bestScore = score;
         best = fmt;
       }
@@ -603,7 +647,7 @@ export async function resolveAudioStream(videoId: string, forceRefresh = false, 
       streamUrl: String(best.url),
       mimeType: mime,
       codec: isOpus ? "OPUS" : "AAC",
-      bitrateKbps: Math.max(64, Math.round(Number(best.averageBitrate || best.bitrate || 128000) / 1000)),
+      bitrateKbps: Math.max(48, Math.round(Number(best.averageBitrate || best.bitrate || 128000) / 1000)),
       sampleRateHz: Number(best.audioSampleRate) || (isOpus ? 48000 : 44100),
       durationSec: Number(root?.videoDetails?.lengthSeconds) || 0,
       loudnessDb:
@@ -612,7 +656,7 @@ export async function resolveAudioStream(videoId: string, forceRefresh = false, 
           : null,
       cachedAt: Date.now(),
     };
-    streamCache.set(videoId, info);
+    streamCache.set(cacheKey, info);
     return info;
   } catch {
     return null;

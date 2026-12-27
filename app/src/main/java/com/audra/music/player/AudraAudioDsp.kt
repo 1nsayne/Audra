@@ -2,6 +2,7 @@ package com.audra.music.player
 
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.media.audiofx.Virtualizer
 import android.os.Build
 
 /**
@@ -20,6 +21,7 @@ class AudraAudioDsp {
     private var currentSessionId: Int = -1
     private var dynamicsProcessing: DynamicsProcessing? = null
     private var legacyEqualizer: Equalizer? = null
+    private var spatialVirtualizer: Virtualizer? = null
 
     val isAttached: Boolean
         get() = dynamicsProcessing != null || legacyEqualizer != null
@@ -62,10 +64,28 @@ class AudraAudioDsp {
             }
         }
 
+        @Suppress("DEPRECATION")
+        runCatching {
+            spatialVirtualizer = Virtualizer(0, sessionId)
+        }
+
         applyConfig(config)
     }
 
+    @Suppress("DEPRECATION")
+    private fun applySpatialVirtualizer(config: DspConfig) {
+        val virt = spatialVirtualizer ?: return
+        runCatching {
+            val active = !config.bitPerfectEnabled && config.spatialAudio
+            virt.enabled = active
+            if (active && virt.strengthSupported) {
+                virt.setStrength(650.toShort())
+            }
+        }
+    }
+
     fun applyConfig(config: DspConfig) {
+        applySpatialVirtualizer(config)
         val shouldProcess = !config.bitPerfectEnabled && (config.eqEnabled || config.peakLimiterEnabled || config.preampDb != 0f)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -130,8 +150,10 @@ class AudraAudioDsp {
     fun release() {
         runCatching { dynamicsProcessing?.release() }
         runCatching { legacyEqualizer?.release() }
+        runCatching { spatialVirtualizer?.release() }
         dynamicsProcessing = null
         legacyEqualizer = null
+        spatialVirtualizer = null
         currentSessionId = -1
     }
 }
@@ -141,6 +163,11 @@ data class DspConfig(
     val eqEnabled: Boolean = true,
     val peakLimiterEnabled: Boolean = true,
     val loudnessNormalization: Boolean = true,
+    val replayGainMode: String = "OFF",
+    val skipSilence: Boolean = false,
+    val spatialAudio: Boolean = false,
+    val stopMusicOnCloseFromRecents: Boolean = true,
+    val fadeOnPlayPauseMs: Int = 0,
     val preampDb: Float = 0f,
     val eqBandsDb: List<Float> = listOf(1.5f, 1.0f, 0.4f, 0.0f, -0.3f, 0.2f, 1.0f, 1.8f, 2.2f, 1.6f)
 )

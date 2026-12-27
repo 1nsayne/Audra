@@ -56,6 +56,7 @@ import com.audra.music.data.integrations.LocalConnectSnapshot
 import com.audra.music.data.integrations.ScrobbleCredentials
 import com.audra.music.data.integrations.ScrobbleManager
 import com.audra.music.data.local.LocalMusicRepository
+import coil3.SingletonImageLoader
 import com.audra.music.data.model.AppAccentStyle
 import com.audra.music.data.model.AppFontStyle
 import com.audra.music.data.model.AppThemeSurface
@@ -68,15 +69,19 @@ import com.audra.music.data.model.AudraConnectState
 import com.audra.music.data.model.AudioEngineState
 import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
+import com.audra.music.data.model.AutomixPerformanceMode
 import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.DownloadNetworkPolicy
+import com.audra.music.data.model.ExtendedSettings
 import com.audra.music.data.model.HomeLayoutPreset
 import com.audra.music.data.model.HomeSectionId
 import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.LibraryCategoryTab
+import com.audra.music.data.model.LibraryFastScrollMode
 import com.audra.music.data.model.LibrarySourceFilter
 import com.audra.music.data.model.ListenTogetherState
+import com.audra.music.data.model.LocalMusicLayoutMode
 import com.audra.music.data.model.LyricsAlignment
 import com.audra.music.data.model.LyricsHighlightStyle
 import com.audra.music.data.model.LyricsTextSize
@@ -94,6 +99,7 @@ import com.audra.music.data.model.PlayerVisualStyle
 import com.audra.music.data.model.ProgressBarStyle
 import com.audra.music.data.model.QualityTier
 import com.audra.music.data.model.RepeatMode
+import com.audra.music.data.model.ReplayGainMode
 import com.audra.music.data.model.SearchArtistResult
 import com.audra.music.data.model.SearchCategoryTab
 import com.audra.music.data.model.SearchResultsBundle
@@ -128,10 +134,14 @@ import com.audra.music.player.AudraLoudnessAudioProcessor
 import com.audra.music.player.AudraPlaybackService
 import com.audra.music.player.DspConfig
 import com.audra.music.player.TrackLoudnessAnalyzer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -308,6 +318,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val downloadQueueMap = LinkedHashMap<String, DownloadQueueItem>()
     private val activeDownloadJobs = mutableMapOf<String, Job>()
     private var pendingCollectionDownloadTracks: List<Track> = emptyList()
+    private val sessionPlayedIds = mutableSetOf<String>()
+    private var volumeFadeJob: Job? = null
+    private var crossfadeTriggeredTrackId: String? = null
     private var updateDownloadJob: Job? = null
     private var updateInstallJob: Job? = null
     private var installResumeSafeguardJob: Job? = null
@@ -383,8 +396,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val curConnect = _uiState.value.audraConnect
-            if (curConnect.isControllingRemote) return
+            if (audraConnectClient.state.value.isControllingRemote) return
             _uiState.update { it.copy(isPlaying = isPlaying) }
             val st = _uiState.value
             if (st.hasActiveTrack) {
@@ -625,6 +637,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         lyricsHighlightStyle = LyricsHighlightStyle.fromSaved(saved.lyricsHighlightStyle),
                         lyricsAutoScroll = saved.lyricsAutoScroll,
                         lyricsShowTimestamps = saved.lyricsShowTimestamps,
+                        lrclibSyncedLyrics = saved.lrclibSyncedLyrics,
                         nowPlayingAmbientGlow = saved.nowPlayingAmbientGlow,
                         vinylTonearmMotion = saved.vinylTonearmMotion,
                         homeSectionOrder = HomeSectionId.parseOrder(saved.homeSectionOrderCsv),
@@ -643,7 +656,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         discordTokenConfigured = !saved.discordToken.isNullOrBlank(),
                         discordLeadWithSong = saved.discordLeadWithSong,
                         discordShowAudioQuality = saved.discordShowAudioQuality,
-                        discordShowTimestamps = saved.discordShowTimestamps
+                        discordShowTimestamps = saved.discordShowTimestamps,
+                        extended = parseExtendedSettings(saved.extendedSettingsJson).let { ext ->
+                            queuePrefetchCache.setMaxCacheLimitMb(ext.songCacheLimitMb)
+                            ext.copy(hideSongStatus = !saved.showSourcePillInPlayer)
+                        }
                     ),
                     audioEngine = state.audioEngine.copy(
                         bitPerfectEnabled = saved.bitPerfectEnabled,
@@ -652,6 +669,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         loudnessNormalization = saved.loudnessNormalization,
                         gaplessPlayback = saved.gaplessPlayback,
                         crossfadeSeconds = saved.crossfadeSeconds,
+                        automixEnabled = parseExtendedSettings(saved.extendedSettingsJson).automixEnabled,
                         preampDb = saved.preampDb,
                         activePreset = saved.activePreset,
                         eqBandsDb = saved.eqBandsDb
@@ -675,6 +693,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     email = saved.cloudEmail.orEmpty(),
                     displayName = saved.cloudDisplayName ?: saved.cloudEmail?.substringBefore("@").orEmpty().ifBlank { "Audra Listener" },
                     avatarColor = saved.cloudAvatarColor,
+                    avatarUrl = saved.cloudAvatarUrl,
                     favoriteArtists = saved.cloudFavoriteArtistsCsv.split("\n").map { it.trim() }.filter { it.isNotBlank() }
                 )
                 _uiState.update { st ->
@@ -900,6 +919,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     fun clearListeningHistory() {
         viewModelScope.launch {
             historyStore.clearAll()
+            sessionPlayedIds.clear()
+            if (_uiState.value.audraConnect.isPaired) {
+                audraConnectClient.clearCloudRecents()
+            }
             _uiState.update {
                 it.copy(
                     history = emptyList(),
@@ -1741,6 +1764,40 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun startGoogleCloudSignIn(
+        onLaunchBrowser: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val (url, err) = audraConnectClient.startGoogleSignInUrl()
+            if (!url.isNullOrBlank()) {
+                onLaunchBrowser(url)
+            } else {
+                onError(err ?: "Could not start Google Sign-In.")
+            }
+        }
+    }
+
+    private fun handleAudraCloudOAuthCallback(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Finishing Google sign-in…") }
+            val outcome = audraConnectClient.completeGoogleOAuthCallback(uri)
+            if (outcome.ok && outcome.session != null) {
+                _uiState.update {
+                    it.copy(
+                        settings = it.settings.copy(audraCloudAccount = outcome.session.toAccountInfo()),
+                        snackbarMessage = "Signed in as ${outcome.session.displayName} with Google!"
+                    )
+                }
+                pushLocalLibraryToAudraCloud()
+            } else {
+                _uiState.update {
+                    it.copy(snackbarMessage = outcome.error ?: "Google sign-in failed")
+                }
+            }
+        }
+    }
+
     fun signOutAudraCloud() {
         audraConnectClient.signOut()
         viewModelScope.launch { preferences.clearCloudSession() }
@@ -1749,6 +1806,49 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 settings = it.settings.copy(audraCloudAccount = null),
                 snackbarMessage = "Signed out of Audra Cloud"
             )
+        }
+    }
+
+    fun updateAudraCloudProfile(
+        displayName: String,
+        avatarColor: String,
+        newAvatarJpeg: ByteArray?,
+        removePhoto: Boolean,
+        onDone: (Boolean, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            var nextAvatarUrl: String? = null
+            var shouldUpdateAvatar = false
+            if (newAvatarJpeg != null) {
+                val (uploadedUrl, uploadErr) = audraConnectClient.uploadProfileAvatar(newAvatarJpeg)
+                if (uploadedUrl == null) {
+                    onDone(false, uploadErr ?: "Could not upload profile photo.")
+                    return@launch
+                }
+                nextAvatarUrl = uploadedUrl
+                shouldUpdateAvatar = true
+            } else if (removePhoto) {
+                audraConnectClient.removeProfileAvatar()
+                nextAvatarUrl = null
+                shouldUpdateAvatar = true
+            }
+            val (updatedSession, err) = audraConnectClient.updateProfile(
+                displayName = displayName,
+                avatarColor = avatarColor,
+                avatarUrl = nextAvatarUrl,
+                updateAvatarUrl = shouldUpdateAvatar
+            )
+            if (updatedSession != null) {
+                _uiState.update { st ->
+                    st.copy(
+                        settings = st.settings.copy(audraCloudAccount = updatedSession.toAccountInfo()),
+                        snackbarMessage = "Profile updated & synced to PC!"
+                    )
+                }
+                onDone(true, null)
+            } else {
+                onDone(false, err ?: "Could not save profile.")
+            }
         }
     }
 
@@ -1762,6 +1862,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         audraConnectClient.pushFullCloudLibrary(favs, playlists, recents)
     }
 
+    private var connectPullFallbackJob: Job? = null
+
     fun transferPlaybackToConnectDevice(targetDeviceId: String) {
         val st = _uiState.value
         if (!st.audraConnect.isPaired) return
@@ -1771,15 +1873,24 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (st.audraConnect.activeDeviceId == targetDeviceId) return
 
+        // Local-only device audio files without a YouTube ID can't stream to PC
+        if (st.hasActiveTrack && st.currentTrack.source == AudioSource.LOCAL && st.currentTrack.youtubeVideoId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Local phone files can't stream to PC — play an online track to switch output")
+            }
+            return
+        }
+
+        connectPullFallbackJob?.cancel()
         val snap = buildLocalConnectSnapshot(forceActive = true)
         val targetName = st.audraConnect.devices.find { it.deviceId == targetDeviceId }?.name ?: "Audra PC"
-        // Pause local phone audio immediately so only the PC plays
-        controller?.pause()
+        // Switch activeDeviceId synchronously BEFORE pausing local audio so onIsPlayingChanged(false) never broadcasts back!
         audraConnectClient.transferPlaybackTo(targetDeviceId, snap)
+        controller?.pause()
         _uiState.update {
             it.copy(
                 isPlaying = snap.isPlaying,
-                snackbarMessage = "Switched playback to $targetName"
+                snackbarMessage = if (snap.track != null) "Switched playback to $targetName" else "Output set to $targetName"
             )
         }
     }
@@ -1791,8 +1902,33 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             audraConnectClient.setLocalAsActiveDevice()
             return
         }
+        val peerOnline = st.audraConnect.devices.any { it.deviceId == activeRemoteId }
+        if (!st.hasActiveTrack || !peerOnline) {
+            audraConnectClient.setLocalAsActiveDevice()
+            _uiState.update { it.copy(snackbarMessage = "Output switched to this phone") }
+            return
+        }
         audraConnectClient.requestPullPlayback(activeRemoteId)
-        _uiState.update { it.copy(snackbarMessage = "Switching playback back to this phone...") }
+        _uiState.update { it.copy(snackbarMessage = "Switching playback back to this phone…") }
+        connectPullFallbackJob?.cancel()
+        connectPullFallbackJob = viewModelScope.launch {
+            delay(2_500L)
+            val latest = _uiState.value
+            if (audraConnectClient.state.value.isControllingRemote) {
+                audraConnectClient.setLocalAsActiveDevice()
+                if (latest.hasActiveTrack) {
+                    pendingTransferSeekMs = latest.positionSec.toLong().coerceAtLeast(0L) * 1000L
+                    pendingTransferPlayWhenReady = latest.isPlaying
+                    playTrack(
+                        track = latest.currentTrack,
+                        newQueue = (listOf(latest.currentTrack) + latest.userQueue + latest.contextQueue).distinctBy { it.id },
+                        sourceLabel = latest.queueSourceLabel,
+                        bypassRemoteForward = true
+                    )
+                }
+                _uiState.update { it.copy(snackbarMessage = "Switched playback to this phone") }
+            }
+        }
     }
 
     fun setRemoteConnectVolume(volumePercent: Int) {
@@ -1844,7 +1980,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             latestPlaybackPositionMs.takeIf { it > 0L }
                 ?: (st.positionSec.toLong().coerceAtLeast(0L) * 1000L)
         }
-        val activeLocal = forceActive || !st.audraConnect.isControllingRemote
+        val activeLocal = forceActive || !audraConnectClient.state.value.isControllingRemote
         val localPlaying = if (mc != null) mc.isPlaying else st.isPlaying
         val upcoming = (st.userQueue + st.contextQueue).distinctBy { it.id }.take(35)
         return LocalConnectSnapshot(
@@ -1861,8 +1997,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun broadcastLocalConnectState(forceRelay: Boolean = false) {
+        val cn = audraConnectClient.state.value
+        if (!cn.isPaired || cn.isControllingRemote) return
         val st = _uiState.value
-        if (!st.audraConnect.isPaired || st.audraConnect.isControllingRemote) return
         if (!st.hasActiveTrack) return
         lastConnectBroadcastAtMs = System.currentTimeMillis()
         audraConnectClient.broadcastPlaybackState(buildLocalConnectSnapshot(forceActive = true), forceRelay = forceRelay)
@@ -1939,6 +2076,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun handleIncomingConnectTransfer(event: ConnectTransferEvent) {
+        connectPullFallbackJob?.cancel()
         viewModelScope.launch {
             val myId = audraConnectClient.myDeviceId
             if (event.targetDeviceId != myId) {
@@ -3068,6 +3206,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             AudraDeepLinkBus.events.collect { event ->
                 when (event) {
                     is AudraDeepLinkEvent.SpotifyOAuthCallback -> handleSpotifyOAuthCallback(event.uri)
+                    is AudraDeepLinkEvent.AudraCloudOAuthCallback -> handleAudraCloudOAuthCallback(event.uri)
                     is AudraDeepLinkEvent.SharedSpotifyLink -> importSpotifyPlaylistLink(event.url)
                 }
             }
@@ -3089,6 +3228,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             email = session.email,
                             displayName = session.displayName,
                             avatarColor = session.avatarColor,
+                            avatarUrl = session.avatarUrl,
                             favoriteArtists = session.favoriteArtists
                         )
                         _uiState.update { st ->
@@ -3153,8 +3293,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             override fun onPullRequested(requesterDeviceId: String, requesterName: String) {
                 viewModelScope.launch {
                     val snap = buildLocalConnectSnapshot(forceActive = true)
-                    controller?.pause()
+                    // Switch activeDeviceId synchronously BEFORE pausing so onIsPlayingChanged(false) never bounces back
                     audraConnectClient.transferPlaybackTo(requesterDeviceId, snap)
+                    controller?.pause()
                     _uiState.update {
                         it.copy(
                             isPlaying = snap.isPlaying,
@@ -3514,8 +3655,30 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (playing) {
                         scrobbleManager.onPlaybackProgress(_uiState.value.currentTrack, latestPosForScrobble)
+                        // Crossfade / Automix smooth transition near track end (when Repeat != ONE)
+                        val curState = _uiState.value
+                        val cfSec = if (curState.settings.extended.automixEnabled) 4 else curState.audioEngine.crossfadeSeconds
+                        val durSec = curState.currentTrack.durationSec
+                        if (cfSec > 0 &&
+                            durSec > 15 &&
+                            curState.repeatMode != RepeatMode.ONE &&
+                            (curState.userQueue.isNotEmpty() || curState.contextQueue.isNotEmpty())
+                        ) {
+                            val remainingSec = durSec - latestPosForScrobble
+                            if (remainingSec in 1..cfSec && curState.sleepTimerRemainingSec == null) {
+                                val fadeRatio = (remainingSec.toFloat() / cfSec.toFloat()).coerceIn(0.08f, 1f)
+                                mc.volume = fadeRatio
+                                if (remainingSec <= 1 && crossfadeTriggeredTrackId != curState.currentTrack.id) {
+                                    crossfadeTriggeredTrackId = curState.currentTrack.id
+                                    advanceToNextTrack(fromAutoAdvance = true)
+                                }
+                            } else if (curState.sleepTimerRemainingSec == null && volumeFadeJob?.isActive != true && mc.volume < 0.99f) {
+                                mc.volume = 1f
+                            }
+                        }
                         val now = System.currentTimeMillis()
-                        if (_uiState.value.audraConnect.isPaired && now - lastConnectBroadcastAtMs >= 5_000L) {
+                        val cn = audraConnectClient.state.value
+                        if (cn.isPaired && !cn.isControllingRemote && now - lastConnectBroadcastAtMs >= 5_000L) {
                             broadcastLocalConnectState(forceRelay = false)
                         }
                     }
@@ -3592,7 +3755,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun scanLocalLibraryInternal(silent: Boolean) {
         _uiState.update { it.copy(isScanningLocal = true) }
-        val result = localRepository.scanDeviceLibrary(currentFavoriteIds)
+        val ext = _uiState.value.settings.extended
+        val result = localRepository.scanDeviceLibrary(
+            favoriteIds = currentFavoriteIds,
+            filterNonMusicAudio = ext.filterNonMusicAudio,
+            ignoreShortAudioSec = ext.ignoreShortAudioSec,
+            skipNomediaFolders = ext.skipNomediaFolders
+        )
         cachedLocalTracks = result.tracks
         cachedLocalCollections = result.collections
 
@@ -3719,8 +3888,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             else -> track
         }
 
-        // Spotify Connect remote control: if a Windows PC is currently active, play the selected track on PC!
-        if (!bypassRemoteForward && state.audraConnect.isControllingRemote && !resolvedTrack.youtubeVideoId.isNullOrBlank()) {
+        // Spotify Connect remote control: forward whenever user explicitly selected an online PC output
+        val remoteSelectedAndOnline = state.audraConnect.isControllingRemote &&
+            state.audraConnect.devices.any { it.deviceId == state.audraConnect.activeDeviceId }
+        if (!bypassRemoteForward && remoteSelectedAndOnline && !resolvedTrack.youtubeVideoId.isNullOrBlank()) {
             val remoteId = state.audraConnect.activeDeviceId!!
             val upcoming = if (newQueue != null) {
                 val idx = newQueue.indexOfFirst { it.id == resolvedTrack.id }
@@ -3782,6 +3953,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
         startPlaybackForTrack(resolvedTrack)
         persistPlaybackQueue()
+        if (_uiState.value.audraConnect.isPaired) {
+            broadcastLocalConnectState(forceRelay = true)
+        }
 
         // Populate smart YouTube Music RDAMVM song radio (same band hits + related bands in same genre/era!)
         val shouldSeedRadio = startRadio ||
@@ -4188,10 +4362,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             } else emptyList()
 
             val downloadedById = downloadManager.downloadedTracks.value.associateBy { it.id }
-            val recentIds = (_uiState.value.history.take(8).map { it.id } + seedTrack.id).toSet()
+            val dontRepeat = _uiState.value.settings.extended.dontRepeatInSession
+            val recentIds = (_uiState.value.history.take(8).map { it.id } + seedTrack.id).toSet() +
+                if (dontRepeat) sessionPlayedIds else emptySet()
             val enriched = rawRadio
                 .filterNot {
                     it.id in recentIds ||
+                        (dontRepeat && it.youtubeVideoId != null && it.youtubeVideoId in sessionPlayedIds) ||
                         (seedVideoId != null && it.youtubeVideoId == seedVideoId) ||
                         isExcludedForSeed(seedTrack.id, it)
                 }
@@ -4246,6 +4423,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startPlaybackForTrack(resolvedTrack: Track, forceFreshStream: Boolean = false) {
+        sessionPlayedIds.add(resolvedTrack.id)
+        resolvedTrack.youtubeVideoId?.let { sessionPlayedIds.add(it) }
+        crossfadeTriggeredTrackId = null
         if (!forceFreshStream) {
             lastErrorRetryTrackId = null
             queueLoadMoreJob?.cancel()
@@ -4273,6 +4453,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         discordRpc.updatePlayback(resolvedTrack, true, 0)
 
         val mc = controller ?: return
+        val fadeInMs = _uiState.value.settings.extended.fadeOnPlayPauseMs.coerceIn(0, 1000)
+        val cfFadeInMs = if (_uiState.value.settings.extended.automixEnabled) 900 else (_uiState.value.audioEngine.crossfadeSeconds * 250).coerceAtMost(1200)
+        val effectiveFadeIn = maxOf(fadeInMs, cfFadeInMs)
+        if (effectiveFadeIn > 0) {
+            rampControllerVolume(mc, from = 0.08f, to = 1f, durationMs = effectiveFadeIn.toLong())
+        } else {
+            volumeFadeJob?.cancel()
+            mc.volume = 1f
+        }
         mc.repeatMode = if (_uiState.value.repeatMode == RepeatMode.ONE && !_uiState.value.sleepTimerEndOfTrack) {
             Player.REPEAT_MODE_ONE
         } else {
@@ -4588,9 +4777,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             rawTracks.filter { it.isPlayableOffline }
         } else rawTracks
         if (collectionTracks.isNotEmpty()) {
-            val ordered = if (shuffle) collectionTracks.shuffled() else collectionTracks
-            _uiState.update { it.copy(shuffleEnabled = shuffle) }
-            AudraEngineBridge.updatePlaybackModes(shuffle, _uiState.value.repeatMode)
+            val effectiveShuffle = if (shuffle) true else if (state.settings.extended.playResetsShuffle) false else state.shuffleEnabled
+            val ordered = if (effectiveShuffle) collectionTracks.shuffled() else collectionTracks
+            _uiState.update { it.copy(shuffleEnabled = effectiveShuffle) }
+            AudraEngineBridge.updatePlaybackModes(effectiveShuffle, _uiState.value.repeatMode)
             playTrack(ordered.first(), ordered, sourceLabel = collection.title)
             return
         }
@@ -4622,9 +4812,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             rebuildMergedLibrary()
-            val ordered = if (shuffle) fetched.shuffled() else fetched
-            _uiState.update { it.copy(shuffleEnabled = shuffle) }
-            AudraEngineBridge.updatePlaybackModes(shuffle, _uiState.value.repeatMode)
+            val effectiveShuffle = if (shuffle) true else if (_uiState.value.settings.extended.playResetsShuffle) false else _uiState.value.shuffleEnabled
+            val ordered = if (effectiveShuffle) fetched.shuffled() else fetched
+            _uiState.update { it.copy(shuffleEnabled = effectiveShuffle) }
+            AudraEngineBridge.updatePlaybackModes(effectiveShuffle, _uiState.value.repeatMode)
             playTrack(ordered.first(), ordered, sourceLabel = collection.title)
         }
     }
@@ -4675,6 +4866,32 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         persistPlaybackQueue()
     }
 
+    private fun rampControllerVolume(
+        mc: MediaController,
+        from: Float,
+        to: Float,
+        durationMs: Long,
+        onFinished: (() -> Unit)? = null
+    ) {
+        volumeFadeJob?.cancel()
+        if (durationMs <= 40L) {
+            mc.volume = to.coerceIn(0f, 1f)
+            onFinished?.invoke()
+            return
+        }
+        volumeFadeJob = viewModelScope.launch {
+            val steps = (durationMs / 35L).toInt().coerceIn(3, 30)
+            val stepMs = durationMs / steps
+            mc.volume = from.coerceIn(0f, 1f)
+            for (i in 1..steps) {
+                delay(stepMs)
+                val frac = i.toFloat() / steps.toFloat()
+                mc.volume = (from + (to - from) * frac).coerceIn(0f, 1f)
+            }
+            onFinished?.invoke()
+        }
+    }
+
     fun togglePlayPause(bypassRemoteForward: Boolean = false) {
         val state = _uiState.value
         if (!state.hasActiveTrack) return
@@ -4697,13 +4914,34 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val startingOrResuming = mc.mediaItemCount == 0 || (!mc.isPlaying && !mc.playWhenReady)
+        if (startingOrResuming && audraConnectClient.state.value.isPaired) {
+            audraConnectClient.setLocalAsActiveDevice()
+        }
+        val fadeMs = state.settings.extended.fadeOnPlayPauseMs.coerceIn(0, 1000).toLong()
         if (mc.mediaItemCount == 0) {
             startPlaybackForTrack(state.currentTrack)
         } else if (mc.isPlaying || mc.playWhenReady) {
-            mc.pause()
-            _uiState.update { it.copy(isPlaying = false) }
+            if (fadeMs > 0L) {
+                _uiState.update { it.copy(isPlaying = false) }
+                rampControllerVolume(mc, from = mc.volume.coerceIn(0.1f, 1f), to = 0.02f, durationMs = fadeMs) {
+                    mc.pause()
+                    mc.volume = 1f
+                }
+            } else {
+                volumeFadeJob?.cancel()
+                mc.pause()
+                _uiState.update { it.copy(isPlaying = false) }
+            }
         } else {
-            mc.play()
+            if (fadeMs > 0L) {
+                mc.volume = 0.05f
+                mc.play()
+                rampControllerVolume(mc, from = 0.05f, to = 1f, durationMs = fadeMs)
+            } else {
+                volumeFadeJob?.cancel()
+                mc.volume = 1f
+                mc.play()
+            }
         }
 
         // If user reopened Audra and pressed Play on a song with no queue yet, immediately build a queue!
@@ -4849,6 +5087,19 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             startPlaybackForTrack(next)
             persistPlaybackQueue()
             return
+        }
+
+        // 3b. Honor "Continue to next album" when an album/collection finishes before AutoPlay radio
+        if (state.settings.extended.continueToNextAlbum && state.repeatMode == RepeatMode.OFF && state.collections.size > 1) {
+            val curColIdx = state.collections.indexOfFirst { it.title.equals(state.queueSourceLabel, ignoreCase = true) }
+            if (curColIdx >= 0) {
+                val nextCol = state.collections[(curColIdx + 1) % state.collections.size]
+                if (nextCol.trackIds.isNotEmpty()) {
+                    _uiState.update { it.copy(snackbarMessage = "Continuing to \"${nextCol.title}\"") }
+                    playCollection(nextCol, shuffle = state.shuffleEnabled && !state.settings.extended.playResetsShuffle)
+                    return
+                }
+            }
         }
 
         // 4. Safety net: if both queues are empty (e.g. reopened app or finished last song),
@@ -5030,15 +5281,27 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch { preferences.saveFavorites(updatedSet) }
-        if (_uiState.value.audraConnect.isPaired) {
-            val st = _uiState.value
-            val targetTrack = st.tracks.find { it.id == trackId }
-                ?: st.exploreTracks.find { it.id == trackId }
-                ?: st.ytSearchResults.find { it.id == trackId }
-                ?: st.currentTrack.takeIf { it.id == trackId }
-            if (targetTrack != null && !targetTrack.youtubeVideoId.isNullOrBlank()) {
-                audraConnectClient.sendLikeDelta(targetTrack, trackId in updatedSet)
-            }
+        val st = _uiState.value
+        val targetTrack = st.tracks.find { it.id == trackId }
+            ?: st.exploreTracks.find { it.id == trackId }
+            ?: st.homeQuickPicks.find { it.id == trackId }
+            ?: st.ytSearchResults.find { it.id == trackId }
+            ?: st.searchResults.songs.find { it.id == trackId }
+            ?: st.searchResults.videos.find { it.id == trackId }
+            ?: st.activeArtistProfile?.topSongs?.find { it.id == trackId }
+            ?: st.relatedContent.relatedMusic.find { it.id == trackId }
+            ?: st.userQueue.find { it.id == trackId }
+            ?: st.contextQueue.find { it.id == trackId }
+            ?: st.currentTrack.takeIf { it.id == trackId }
+        val isNowLiked = trackId in updatedSet
+        if (st.audraConnect.isPaired && targetTrack != null && !targetTrack.youtubeVideoId.isNullOrBlank()) {
+            audraConnectClient.sendLikeDelta(targetTrack, isNowLiked)
+        }
+        if (isNowLiked && st.settings.extended.downloadLikedSongs && targetTrack != null &&
+            targetTrack.source != AudioSource.LOCAL && !targetTrack.isDownloaded &&
+            downloadQueueMap[targetTrack.id] == null
+        ) {
+            toggleDownload(targetTrack)
         }
     }
 
@@ -5373,10 +5636,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             statusDetail = if (forceRefreshUrl) "Refreshing link…" else if (it.downloadedBytes > 0L) "Resuming…" else "Preparing…"
                         )
                     }
+                    val dlMaxBitrate = when (_uiState.value.settings.extended.downloadQuality) {
+                        "Normal" -> 128
+                        "High" -> 256
+                        else -> Int.MAX_VALUE
+                    }
                     cachedStream = ytMusicClient.resolveAudioStream(
                         videoId = videoId,
                         forceRefresh = forceRefreshUrl,
-                        preferM4a = true
+                        preferM4a = true,
+                        maxBitrateKbps = dlMaxBitrate
                     )
                     forceRefreshUrl = false
                 }
@@ -5417,10 +5686,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
+                val extDl = _uiState.value.settings.extended
                 val outcome = downloadManager.downloadTrackResumable(
                     track = track,
                     resolved = stream,
                     offlineLyrics = offlineLyrics,
+                    fileFolderTemplate = extDl.fileFolderTemplate,
+                    playlistTemplate = extDl.playlistTemplate,
                     isOnline = { isDownloadNetworkAllowed() },
                     onProgress = { dlBytes, totBytes, pct ->
                         viewModelScope.launch {
@@ -6167,10 +6439,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             .enrich()
                         val songVidIds = songs.mapNotNull { it.youtubeVideoId }.toSet()
 
-                        // Like YouTube Music: if no official songs (or very few), automatically include Videos!
+                        // Honor Content Preferences -> Prefer music-only version
                         var fallbackVideos = emptyList<Track>()
                         var usedFallback = false
-                        if (songs.size < 3) {
+                        val preferMusicOnly = _uiState.value.settings.extended.preferMusicOnly
+                        if (songs.size < 3 || !preferMusicOnly) {
                             val ytmVids = (general.videos + ytMusicClient.searchVideos(trimmed, limit = 16))
                                 .distinctBy { it.youtubeVideoId ?: it.id }
                                 .filterNot { it.youtubeVideoId in songVidIds }
@@ -6593,7 +6866,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleAutomix(enabled: Boolean) {
-        _uiState.update { it.copy(audioEngine = it.audioEngine.copy(automixEnabled = enabled)) }
+        _uiState.update {
+            it.copy(
+                audioEngine = it.audioEngine.copy(automixEnabled = enabled),
+                settings = it.settings.copy(extended = it.settings.extended.copy(automixEnabled = enabled))
+            )
+        }
+        viewModelScope.launch {
+            preferences.saveExtendedSettingsJson(serializeExtendedSettings(_uiState.value.settings.extended))
+        }
     }
 
     fun setCrossfadeSeconds(seconds: Int) {
@@ -6615,13 +6896,20 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun pushDspToBridge() {
-        val e = _uiState.value.audioEngine
+        val st = _uiState.value
+        val e = st.audioEngine
+        val ext = st.settings.extended
         AudraEngineBridge.updateDspConfig(
             DspConfig(
                 bitPerfectEnabled = e.bitPerfectEnabled,
                 eqEnabled = e.eqEnabled,
                 peakLimiterEnabled = e.peakLimiterEnabled,
                 loudnessNormalization = e.loudnessNormalization,
+                replayGainMode = ext.replayGainMode.name,
+                skipSilence = ext.skipSilence,
+                spatialAudio = ext.spatialAudio,
+                stopMusicOnCloseFromRecents = ext.stopMusicOnCloseFromRecents,
+                fadeOnPlayPauseMs = ext.fadeOnPlayPauseMs,
                 preampDb = e.preampDb,
                 eqBandsDb = e.eqBandsDb
             )
@@ -6726,11 +7014,30 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSettings(transform: (SettingsState) -> SettingsState) {
-        val prevLocalOnly = _uiState.value.settings.localOnlyMode
-        val prevInlineLyrics = _uiState.value.settings.showInlineLyricsInPlayer
-        val prevDownloadPolicy = _uiState.value.settings.downloadNetworkPolicy
-        _uiState.update { it.copy(settings = transform(it.settings)) }
+        val prev = _uiState.value.settings
+        val prevLocalOnly = prev.localOnlyMode
+        val prevInlineLyrics = prev.showInlineLyricsInPlayer
+        val prevDownloadPolicy = prev.downloadNetworkPolicy
+        val prevExt = prev.extended
+        _uiState.update { state ->
+            val rawNext = transform(state.settings)
+            // Keep showSourcePillInPlayer & extended.hideSongStatus strictly synchronized
+            val syncedShowSource = when {
+                rawNext.extended.hideSongStatus != prevExt.hideSongStatus -> !rawNext.extended.hideSongStatus
+                rawNext.showSourcePillInPlayer != prev.showSourcePillInPlayer -> rawNext.showSourcePillInPlayer
+                else -> rawNext.showSourcePillInPlayer
+            }
+            val fixedNext = rawNext.copy(
+                showSourcePillInPlayer = syncedShowSource,
+                extended = rawNext.extended.copy(hideSongStatus = !syncedShowSource)
+            )
+            state.copy(
+                settings = fixedNext,
+                audioEngine = state.audioEngine.copy(automixEnabled = fixedNext.extended.automixEnabled)
+            )
+        }
         val s = _uiState.value.settings
+        val ext = s.extended
         if (s.localOnlyMode != prevLocalOnly) {
             _uiState.update {
                 it.copy(
@@ -6745,6 +7052,25 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (s.showInlineLyricsInPlayer && !prevInlineLyrics && _uiState.value.hasActiveTrack && _uiState.value.currentTrack.lyrics.isEmpty()) {
             maybeFetchLyricsForCurrentTrack()
+        }
+        if (ext.replayGainMode != prevExt.replayGainMode ||
+            ext.skipSilence != prevExt.skipSilence ||
+            ext.spatialAudio != prevExt.spatialAudio ||
+            ext.stopMusicOnCloseFromRecents != prevExt.stopMusicOnCloseFromRecents ||
+            ext.fadeOnPlayPauseMs != prevExt.fadeOnPlayPauseMs
+        ) {
+            pushDspToBridge()
+        }
+        if (ext.songCacheLimitMb != prevExt.songCacheLimitMb) {
+            viewModelScope.launch(Dispatchers.IO) {
+                queuePrefetchCache.setMaxCacheLimitMb(ext.songCacheLimitMb)
+            }
+        }
+        if ((ext.filterNonMusicAudio != prevExt.filterNonMusicAudio ||
+                ext.ignoreShortAudioSec != prevExt.ignoreShortAudioSec ||
+                ext.skipNomediaFolders != prevExt.skipNomediaFolders) && checkAudioPermission()
+        ) {
+            viewModelScope.launch { scanLocalLibraryInternal(silent = true) }
         }
         viewModelScope.launch {
             preferences.saveAppearance(
@@ -6787,11 +7113,418 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 lyricsHighlightStyle = s.lyricsHighlightStyle.name,
                 lyricsAutoScroll = s.lyricsAutoScroll,
                 lyricsShowTimestamps = s.lyricsShowTimestamps,
+                lrclibSyncedLyrics = s.lrclibSyncedLyrics,
                 nowPlayingAmbientGlow = s.nowPlayingAmbientGlow,
                 vinylTonearmMotion = s.vinylTonearmMotion
             )
+            preferences.saveExtendedSettingsJson(serializeExtendedSettings(s.extended))
         }
     }
+
+    fun clearSongCache() {
+        viewModelScope.launch {
+            val freedBytes = withContext(Dispatchers.IO) {
+                var total = queuePrefetchCache.clearAll()
+                listOf("media_cache", "exoplayer", "audio_cache").forEach { name ->
+                    val dir = File(appContext.cacheDir, name)
+                    if (dir.exists()) {
+                        total += deleteDirContentsAndMeasure(dir)
+                    }
+                }
+                total
+            }
+            val mb = String.format(Locale.US, "%.1f", freedBytes / (1024.0 * 1024.0))
+            _uiState.update {
+                it.copy(
+                    prefetchedVideoIds = emptySet(),
+                    snackbarMessage = if (freedBytes > 0L) "Cleared $mb MB of song cache" else "Song cache is already clean"
+                )
+            }
+        }
+    }
+
+    fun clearImageCache() {
+        viewModelScope.launch {
+            val freedBytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val loader = SingletonImageLoader.get(appContext)
+                    loader.memoryCache?.clear()
+                    loader.diskCache?.clear()
+                }
+                var total = 0L
+                listOf("image_cache", "coil3_disk_cache", "coil_cache").forEach { name ->
+                    val dir = File(appContext.cacheDir, name)
+                    if (dir.exists()) total += deleteDirContentsAndMeasure(dir)
+                }
+                total
+            }
+            val mb = String.format(Locale.US, "%.1f", freedBytes / (1024.0 * 1024.0))
+            _uiState.update {
+                it.copy(snackbarMessage = if (freedBytes > 0L) "Cleared $mb MB of image cache" else "Image cache cleared")
+            }
+        }
+    }
+
+    private fun deleteDirContentsAndMeasure(dir: File): Long {
+        var bytes = 0L
+        dir.walkBottomUp().forEach { f ->
+            if (f != dir && f.isFile) {
+                val len = f.length()
+                if (f.delete()) bytes += len
+            }
+        }
+        return bytes
+    }
+
+    fun resetListeningStats() {
+        clearListeningHistory()
+    }
+
+    fun exportAppDataJson(): String {
+        val st = _uiState.value
+        val s = st.settings
+        val e = st.audioEngine
+        val root = JSONObject().apply {
+            put("app", "Audra")
+            put("version", BuildConfig.VERSION_NAME)
+            put("exportedAtMs", System.currentTimeMillis())
+            put(
+                "coreSettings",
+                JSONObject().apply {
+                    put("appThemeSurface", s.appThemeSurface.name)
+                    put("appAccentStyle", s.appAccentStyle.name)
+                    put("customAccentArgb", s.customAccentArgb)
+                    put("wifiStreamingQuality", s.wifiStreamingQuality.name)
+                    put("cellularStreamingQuality", s.cellularStreamingQuality.name)
+                    put("downloadNetworkPolicy", s.downloadNetworkPolicy.name)
+                    put("playerVisualStyle", s.playerVisualStyle.name)
+                    put("lrclibSyncedLyrics", s.lrclibSyncedLyrics)
+                    put("showBitrateBadges", s.showBitrateBadges)
+                    put("showSourcePillInPlayer", s.showSourcePillInPlayer)
+                }
+            )
+            put(
+                "audioEngine",
+                JSONObject().apply {
+                    put("eqEnabled", e.eqEnabled)
+                    put("activePreset", e.activePreset)
+                    put("loudnessNormalization", e.loudnessNormalization)
+                    put("gaplessPlayback", e.gaplessPlayback)
+                    put("crossfadeSeconds", e.crossfadeSeconds)
+                    put("eqBandsDb", JSONArray(e.eqBandsDb))
+                }
+            )
+            put("extendedSettings", JSONObject(serializeExtendedSettings(s.extended)))
+            put("favoriteIds", JSONArray(currentFavoriteIds.toList()))
+            val playlistsArr = JSONArray()
+            customPlaylistStore.playlists.value.forEach { pl ->
+                val tracksArr = JSONArray()
+                pl.tracks.forEach { t ->
+                    tracksArr.put(
+                        JSONObject().apply {
+                            put("id", t.id)
+                            put("title", t.title)
+                            put("artist", t.artist)
+                            put("album", t.album)
+                            put("durationSec", t.durationSec)
+                            put("youtubeVideoId", t.youtubeVideoId ?: JSONObject.NULL)
+                            put("artworkUrl", t.artwork.imageUri ?: JSONObject.NULL)
+                        }
+                    )
+                }
+                playlistsArr.put(
+                    JSONObject().apply {
+                        put("id", pl.id)
+                        put("name", pl.name)
+                        put("description", pl.description)
+                        put("createdAtMs", pl.createdAtMs)
+                        put("tracks", tracksArr)
+                    }
+                )
+            }
+            put("playlists", playlistsArr)
+            val historyArr = JSONArray()
+            historyStore.entries.value.take(100).forEach { entry ->
+                historyArr.put(
+                    JSONObject().apply {
+                        put("id", entry.track.id)
+                        put("title", entry.track.title)
+                        put("artist", entry.track.artist)
+                        put("youtubeVideoId", entry.track.youtubeVideoId ?: JSONObject.NULL)
+                        put("lastPlayedMs", entry.lastPlayedMs)
+                        put("playCount", entry.playCount)
+                    }
+                )
+            }
+            put("recentHistory", historyArr)
+        }
+        return root.toString(2)
+    }
+
+    fun importAppDataJson(rawJson: String) {
+        viewModelScope.launch {
+            runCatching {
+                val root = JSONObject(rawJson)
+                var importedSettings = false
+                var importedFavCount = 0
+                var importedPlaylistCount = 0
+                var importedHistoryCount = 0
+
+                root.optJSONObject("coreSettings")?.let { core ->
+                    updateSettings { cur ->
+                        cur.copy(
+                            appThemeSurface = AppThemeSurface.fromSaved(core.optString("appThemeSurface", cur.appThemeSurface.name)),
+                            appAccentStyle = runCatching { AppAccentStyle.valueOf(core.optString("appAccentStyle", cur.appAccentStyle.name)) }.getOrDefault(cur.appAccentStyle),
+                            customAccentArgb = core.optLong("customAccentArgb", cur.customAccentArgb),
+                            wifiStreamingQuality = StreamQualityPreset.fromSaved(core.optString("wifiStreamingQuality"), cur.wifiStreamingQuality),
+                            cellularStreamingQuality = StreamQualityPreset.fromSaved(core.optString("cellularStreamingQuality"), cur.cellularStreamingQuality),
+                            downloadNetworkPolicy = DownloadNetworkPolicy.fromSaved(core.optString("downloadNetworkPolicy")),
+                            lrclibSyncedLyrics = core.optBoolean("lrclibSyncedLyrics", cur.lrclibSyncedLyrics),
+                            showBitrateBadges = core.optBoolean("showBitrateBadges", cur.showBitrateBadges),
+                            showSourcePillInPlayer = core.optBoolean("showSourcePillInPlayer", cur.showSourcePillInPlayer)
+                        )
+                    }
+                    importedSettings = true
+                }
+
+                root.optJSONObject("audioEngine")?.let { eng ->
+                    val bandsArr = eng.optJSONArray("eqBandsDb")
+                    val bands = if (bandsArr != null && bandsArr.length() == 10) {
+                        List(10) { i -> bandsArr.optDouble(i, 0.0).toFloat().coerceIn(-12f, 12f) }
+                    } else _uiState.value.audioEngine.eqBandsDb
+                    _uiState.update { st ->
+                        st.copy(
+                            audioEngine = st.audioEngine.copy(
+                                eqEnabled = eng.optBoolean("eqEnabled", st.audioEngine.eqEnabled),
+                                activePreset = eng.optString("activePreset", st.audioEngine.activePreset),
+                                loudnessNormalization = eng.optBoolean("loudnessNormalization", st.audioEngine.loudnessNormalization),
+                                gaplessPlayback = eng.optBoolean("gaplessPlayback", st.audioEngine.gaplessPlayback),
+                                crossfadeSeconds = eng.optInt("crossfadeSeconds", st.audioEngine.crossfadeSeconds).coerceIn(0, 12),
+                                eqBandsDb = bands
+                            )
+                        )
+                    }
+                    pushDspToBridge()
+                    persistEngine()
+                    importedSettings = true
+                }
+
+                root.optJSONObject("extendedSettings")?.let { extObj ->
+                    val parsed = parseExtendedSettings(extObj.toString())
+                    updateSettings {
+                        it.copy(
+                            showSourcePillInPlayer = !parsed.hideSongStatus,
+                            extended = parsed
+                        )
+                    }
+                    importedSettings = true
+                }
+
+                root.optJSONArray("favoriteIds")?.let { favArr ->
+                    val merged = currentFavoriteIds.toMutableSet()
+                    for (i in 0 until favArr.length()) {
+                        val id = favArr.optString(i).trim()
+                        if (id.isNotBlank() && merged.add(id)) importedFavCount++
+                    }
+                    if (importedFavCount > 0) {
+                        currentFavoriteIds = merged
+                        preferences.saveFavorites(merged)
+                        _uiState.update { st ->
+                            st.copy(tracks = st.tracks.map { if (it.id in merged) it.copy(isFavorite = true) else it })
+                        }
+                    }
+                }
+
+                root.optJSONArray("playlists")?.let { plArr ->
+                    for (i in 0 until plArr.length()) {
+                        val obj = plArr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                        val name = obj.optString("name").takeIf { it.isNotBlank() } ?: continue
+                        val desc = obj.optString("description").orEmpty()
+                        val createdAt = obj.optLong("createdAtMs", System.currentTimeMillis())
+                        val tracksJson = obj.optJSONArray("tracks")
+                        val tracks = buildList {
+                            if (tracksJson != null) {
+                                for (j in 0 until tracksJson.length()) {
+                                    val t = tracksJson.optJSONObject(j) ?: continue
+                                    val vid = t.optString("youtubeVideoId").takeIf { it.isNotBlank() && it != "null" }
+                                    val tid = t.optString("id").takeIf { it.isNotBlank() } ?: vid?.let { "yt_$it" } ?: continue
+                                    val art = t.optString("artworkUrl").takeIf { it.startsWith("http") }
+                                    add(
+                                        wireTrackToAudraTrack(
+                                            ConnectTrackWire(
+                                                id = tid,
+                                                title = t.optString("title", "Unknown Track"),
+                                                artist = t.optString("artist", "Unknown Artist"),
+                                                album = t.optString("album", "Audra"),
+                                                durationSec = t.optInt("durationSec", 0),
+                                                youtubeVideoId = vid,
+                                                artworkUrl = art
+                                            )
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        customPlaylistStore.upsertSyncedPlaylist(
+                            id = id,
+                            name = name,
+                            description = desc,
+                            tracks = tracks,
+                            createdAtMs = createdAt,
+                            replaceTracks = false
+                        )
+                        importedPlaylistCount++
+                    }
+                }
+
+                root.optJSONArray("recentHistory")?.let { histArr ->
+                    for (i in (histArr.length() - 1) downTo 0) {
+                        val h = histArr.optJSONObject(i) ?: continue
+                        val vid = h.optString("youtubeVideoId").takeIf { it.isNotBlank() && it != "null" }
+                        val tid = h.optString("id").takeIf { it.isNotBlank() } ?: vid?.let { "yt_$it" } ?: continue
+                        val t = wireTrackToAudraTrack(
+                            ConnectTrackWire(
+                                id = tid,
+                                title = h.optString("title", "Unknown Track"),
+                                artist = h.optString("artist", "Unknown Artist"),
+                                album = "Audra",
+                                durationSec = 0,
+                                youtubeVideoId = vid,
+                                artworkUrl = null
+                            )
+                        )
+                        historyStore.recordPlay(t)
+                        importedHistoryCount++
+                    }
+                }
+
+                val summary = buildList {
+                    if (importedSettings) add("settings")
+                    if (importedFavCount > 0) add("$importedFavCount likes")
+                    if (importedPlaylistCount > 0) add("$importedPlaylistCount playlists")
+                    if (importedHistoryCount > 0) add("$importedHistoryCount plays")
+                }.joinToString(", ").ifBlank { "backup" }
+                _uiState.update { it.copy(snackbarMessage = "Imported $summary successfully!") }
+            }.onFailure {
+                _uiState.update { it.copy(snackbarMessage = "Invalid Audra backup JSON file") }
+            }
+        }
+    }
+
+    fun buildDiagnosticLog(): String {
+        val st = _uiState.value
+        val eng = st.audioEngine
+        val ext = st.settings.extended
+        val connect = st.audraConnect
+        return buildString {
+            appendLine("=== Audra Diagnostic Report (Privacy-Safe) ===")
+            appendLine("Generated: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(java.util.Date())}")
+            appendLine("App Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) [${BuildConfig.VERSION_CHANNEL}]")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine("App Mode: ${if (st.settings.localOnlyMode) "Local Only" else "Online & Local"}")
+            appendLine("Network: WiFi=${st.networkStatus.isOnWifi}, Cellular=${st.networkStatus.isOnCellular}, Online=${!st.networkStatus.isOffline}")
+            appendLine("Audio Output: ${eng.activeOutputDevice.name} (BitPerfectEligible=${eng.activeOutputDevice.supportsBitPerfect}, Codec=${eng.activeOutputDevice.codecSpecLabel ?: "default"})")
+            appendLine("DSP: BitPerfect=${eng.bitPerfectEnabled}, EQ=${eng.eqEnabled} (${eng.activePreset}), Loudness=${eng.loudnessNormalization}, Gapless=${eng.gaplessPlayback}, Crossfade=${eng.crossfadeSeconds}s")
+            appendLine("Extended: ReplayGain=${ext.replayGainMode.name}, Spatial=${ext.spatialAudio}, SkipSilence=${ext.skipSilence}, HighPerf=${ext.highPerformanceMode}, Lang=${ext.appLanguage}")
+            appendLine("Library: TotalTracks=${st.tracks.size}, Local=${st.localTrackCount}, Downloads=${st.downloadedTracks.size}, Playlists=${st.customPlaylists.size}, Likes=${currentFavoriteIds.size}")
+            appendLine("Cloud Sync: SignedIn=${st.settings.audraCloudAccount != null}, RelayConnected=${connect.relayConnected}, PeerDevices=${connect.devices.size}")
+            appendLine("(No access tokens, cookies, emails, or passwords are included in this report.)")
+        }
+    }
+
+    private fun parseExtendedSettings(raw: String): ExtendedSettings {
+        if (raw.isBlank()) return ExtendedSettings()
+        return runCatching {
+            val j = JSONObject(raw)
+            val d = ExtendedSettings()
+            ExtendedSettings(
+                downloadQuality = j.optString("downloadQuality", d.downloadQuality),
+                fileFolderTemplate = j.optString("fileFolderTemplate", d.fileFolderTemplate),
+                playlistTemplate = j.optString("playlistTemplate", d.playlistTemplate),
+                keepPlaylistsUpdated = j.optBoolean("keepPlaylistsUpdated", d.keepPlaylistsUpdated),
+                downloadLikedSongs = j.optBoolean("downloadLikedSongs", d.downloadLikedSongs),
+                replayGainMode = runCatching { ReplayGainMode.valueOf(j.optString("replayGainMode", d.replayGainMode.name)) }.getOrDefault(d.replayGainMode),
+                playResetsShuffle = j.optBoolean("playResetsShuffle", d.playResetsShuffle),
+                continueToNextAlbum = j.optBoolean("continueToNextAlbum", d.continueToNextAlbum),
+                fadeOnPlayPauseMs = j.optInt("fadeOnPlayPauseMs", d.fadeOnPlayPauseMs),
+                automixEnabled = j.optBoolean("automixEnabled", d.automixEnabled),
+                automixPerformance = runCatching { AutomixPerformanceMode.valueOf(j.optString("automixPerformance", d.automixPerformance.name)) }.getOrDefault(d.automixPerformance),
+                skipSilence = j.optBoolean("skipSilence", d.skipSilence),
+                fadeOutBeforePausing = j.optBoolean("fadeOutBeforePausing", d.fadeOutBeforePausing),
+                spatialAudio = j.optBoolean("spatialAudio", d.spatialAudio),
+                preferMusicOnly = j.optBoolean("preferMusicOnly", d.preferMusicOnly),
+                hideVideosFromHome = j.optBoolean("hideVideosFromHome", d.hideVideosFromHome),
+                squareVideoThumbnails = j.optBoolean("squareVideoThumbnails", d.squareVideoThumbnails),
+                reduceAnimation = j.optBoolean("reduceAnimation", d.reduceAnimation),
+                reduceDynamicBlur = j.optBoolean("reduceDynamicBlur", d.reduceDynamicBlur),
+                disableBlendEffects = j.optBoolean("disableBlendEffects", d.disableBlendEffects),
+                fullScreenCovers = j.optBoolean("fullScreenCovers", d.fullScreenCovers),
+                artworkMeshBackground = j.optBoolean("artworkMeshBackground", d.artworkMeshBackground),
+                blurUnfocusedLyrics = j.optBoolean("blurUnfocusedLyrics", d.blurUnfocusedLyrics),
+                autoRomanizeLyrics = j.optBoolean("autoRomanizeLyrics", d.autoRomanizeLyrics),
+                highPerformanceMode = j.optBoolean("highPerformanceMode", d.highPerformanceMode),
+                localMusicLayout = runCatching { LocalMusicLayoutMode.valueOf(j.optString("localMusicLayout", d.localMusicLayout.name)) }.getOrDefault(d.localMusicLayout),
+                libraryFastScroll = runCatching { LibraryFastScrollMode.valueOf(j.optString("libraryFastScroll", d.libraryFastScroll.name)) }.getOrDefault(d.libraryFastScroll),
+                filterNonMusicAudio = j.optBoolean("filterNonMusicAudio", d.filterNonMusicAudio),
+                ignoreShortAudioSec = j.optInt("ignoreShortAudioSec", d.ignoreShortAudioSec),
+                skipNomediaFolders = j.optBoolean("skipNomediaFolders", d.skipNomediaFolders),
+                showCachedSongsFolder = j.optBoolean("showCachedSongsFolder", d.showCachedSongsFolder),
+                songCacheLimitMb = j.optInt("songCacheLimitMb", d.songCacheLimitMb),
+                workOutGenres = j.optBoolean("workOutGenres", d.workOutGenres),
+                playNextOnSwipe = j.optBoolean("playNextOnSwipe", d.playNextOnSwipe),
+                dontRepeatInSession = j.optBoolean("dontRepeatInSession", d.dontRepeatInSession),
+                stopMusicOnCloseFromRecents = j.optBoolean("stopMusicOnCloseFromRecents", d.stopMusicOnCloseFromRecents),
+                hideStatusBarInPlayer = j.optBoolean("hideStatusBarInPlayer", d.hideStatusBarInPlayer),
+                showQueueHistory = j.optBoolean("showQueueHistory", d.showQueueHistory),
+                hideSongStatus = j.optBoolean("hideSongStatus", d.hideSongStatus),
+                appLanguage = j.optString("appLanguage", d.appLanguage)
+            )
+        }.getOrDefault(ExtendedSettings())
+    }
+
+    private fun serializeExtendedSettings(ext: ExtendedSettings): String = JSONObject().apply {
+        put("downloadQuality", ext.downloadQuality)
+        put("fileFolderTemplate", ext.fileFolderTemplate)
+        put("playlistTemplate", ext.playlistTemplate)
+        put("keepPlaylistsUpdated", ext.keepPlaylistsUpdated)
+        put("downloadLikedSongs", ext.downloadLikedSongs)
+        put("replayGainMode", ext.replayGainMode.name)
+        put("playResetsShuffle", ext.playResetsShuffle)
+        put("continueToNextAlbum", ext.continueToNextAlbum)
+        put("fadeOnPlayPauseMs", ext.fadeOnPlayPauseMs)
+        put("automixEnabled", ext.automixEnabled)
+        put("automixPerformance", ext.automixPerformance.name)
+        put("skipSilence", ext.skipSilence)
+        put("fadeOutBeforePausing", ext.fadeOutBeforePausing)
+        put("spatialAudio", ext.spatialAudio)
+        put("preferMusicOnly", ext.preferMusicOnly)
+        put("hideVideosFromHome", ext.hideVideosFromHome)
+        put("squareVideoThumbnails", ext.squareVideoThumbnails)
+        put("reduceAnimation", ext.reduceAnimation)
+        put("reduceDynamicBlur", ext.reduceDynamicBlur)
+        put("disableBlendEffects", ext.disableBlendEffects)
+        put("fullScreenCovers", ext.fullScreenCovers)
+        put("artworkMeshBackground", ext.artworkMeshBackground)
+        put("blurUnfocusedLyrics", ext.blurUnfocusedLyrics)
+        put("autoRomanizeLyrics", ext.autoRomanizeLyrics)
+        put("highPerformanceMode", ext.highPerformanceMode)
+        put("localMusicLayout", ext.localMusicLayout.name)
+        put("libraryFastScroll", ext.libraryFastScroll.name)
+        put("filterNonMusicAudio", ext.filterNonMusicAudio)
+        put("ignoreShortAudioSec", ext.ignoreShortAudioSec)
+        put("skipNomediaFolders", ext.skipNomediaFolders)
+        put("showCachedSongsFolder", ext.showCachedSongsFolder)
+        put("songCacheLimitMb", ext.songCacheLimitMb)
+        put("workOutGenres", ext.workOutGenres)
+        put("playNextOnSwipe", ext.playNextOnSwipe)
+        put("dontRepeatInSession", ext.dontRepeatInSession)
+        put("stopMusicOnCloseFromRecents", ext.stopMusicOnCloseFromRecents)
+        put("hideStatusBarInPlayer", ext.hideStatusBarInPlayer)
+        put("showQueueHistory", ext.showQueueHistory)
+        put("hideSongStatus", ext.hideSongStatus)
+        put("appLanguage", ext.appLanguage)
+    }.toString()
 
     private fun startSleepCountdownLoop() {
         sleepTimerJob?.cancel()
@@ -6802,6 +7535,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val nextRemaining = currentRemaining - 1
                 if (nextRemaining <= 0) {
                     controller?.pause()
+                    controller?.volume = 1f
                     _uiState.update {
                         it.copy(
                             isPlaying = false,
@@ -6813,6 +7547,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     break
                 } else {
+                    if (_uiState.value.settings.extended.fadeOutBeforePausing && nextRemaining in 1..30) {
+                        controller?.volume = (nextRemaining / 30f).coerceIn(0.05f, 1f)
+                    }
                     _uiState.update { it.copy(sleepTimerRemainingSec = nextRemaining) }
                 }
             }

@@ -346,8 +346,9 @@ fun NowPlayingScreen(
                 )
             }
     ) {
-        // Optional Blurred Album Artwork or Live Music-Reactive Aurora Backdrop
-        if (!uiState.showLyricsInPlayer) {
+        // Optional Blurred Album Artwork or Live Music-Reactive Aurora Backdrop (honors reduceDynamicBlur & disableBlendEffects)
+        val extSettings = uiState.settings.extended
+        if (!uiState.showLyricsInPlayer && !extSettings.disableBlendEffects) {
             if (bgStyle == NowPlayingBgStyle.BLURRED_ART) {
                 if (!track.artwork.imageUri.isNullOrBlank()) {
                     AsyncImage(
@@ -357,10 +358,10 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .then(
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                if (!extSettings.reduceDynamicBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                     Modifier.blur(54.dp)
                                 } else {
-                                    Modifier.alpha(0.32f)
+                                    Modifier.alpha(0.22f)
                                 }
                             )
                     )
@@ -398,7 +399,7 @@ fun NowPlayingScreen(
             }
 
             // Ambient Particle Effects Layer (Sparkles / Embers / Cosmic / Petals)
-            if (uiState.settings.particleEffect != PlayerParticleEffect.NONE) {
+            if (uiState.settings.particleEffect != PlayerParticleEffect.NONE && !extSettings.reduceAnimation) {
                 NowPlayingParticleOverlay(
                     effect = uiState.settings.particleEffect,
                     isPlaying = uiState.isPlaying,
@@ -466,7 +467,36 @@ fun NowPlayingScreen(
                         .weight(1f)
                         .padding(horizontal = 6.dp)
                 ) {
-                    if (layoutMode == PlayerLayoutMode.MODERN && uiState.settings.showBitrateBadges) {
+                    if (uiState.audraConnect.isControllingRemote) {
+                        // Clear live indicator when controlling Audra Desktop remotely (1 tap to switch output!)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF1ED760).copy(alpha = 0.16f))
+                                .border(0.75.dp, Color(0xFF1ED760).copy(alpha = 0.45f), CircleShape)
+                                .clickable(onClick = onOpenOutput)
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1ED760))
+                            )
+                            Text(
+                                text = "Playing on ${uiState.audraConnect.activeDeviceName ?: "PC"}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color(0xFF1ED760),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else if (layoutMode == PlayerLayoutMode.MODERN && uiState.settings.showBitrateBadges) {
                         // Modern Top Hi-Fi Tech Spec Strip (Codec · Bitrate · Sample Rate)
                         val fmt = track.format
                         val specChips = buildList {
@@ -560,7 +590,9 @@ fun NowPlayingScreen(
                         }
                     }
 
-                    // Audio Output Button
+                    // Audio Output Button (Output to PC or Mobile)
+                    val connectRemoteActive = uiState.audraConnect.isControllingRemote
+                    val connectActiveOrOnline = uiState.audraConnect.devices.isNotEmpty() || connectRemoteActive
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -570,11 +602,21 @@ fun NowPlayingScreen(
                             .clickable(onClick = onOpenOutput)
                     ) {
                         Icon(
-                            imageVector = if (uiState.audioEngine.bitPerfectEnabled) Icons.Rounded.Usb else Icons.Rounded.SpeakerGroup,
-                            contentDescription = "Output route",
-                            tint = npOnBg,
+                            imageVector = if (uiState.audioEngine.bitPerfectEnabled && !connectRemoteActive) Icons.Rounded.Usb else Icons.Rounded.SpeakerGroup,
+                            contentDescription = "Output to PC or Mobile",
+                            tint = if (connectRemoteActive) Color(0xFF1ED760) else npOnBg,
                             modifier = Modifier.size(20.dp)
                         )
+                        if (connectActiveOrOnline) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 7.dp, end = 7.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1ED760))
+                            )
+                        }
                     }
                 }
             }
@@ -720,6 +762,8 @@ private fun NowPlayingCenterStage(
                 highlightStyle = uiState.settings.lyricsHighlightStyle,
                 autoScroll = uiState.settings.lyricsAutoScroll,
                 showTimestamps = uiState.settings.lyricsShowTimestamps,
+                blurUnfocused = uiState.settings.extended.blurUnfocusedLyrics,
+                autoRomanize = uiState.settings.extended.autoRomanizeLyrics,
                 onSeekToSeconds = onSeekSeconds,
                 onRetryLyrics = onRetryLyrics,
                 onBackToPlayer = onBackFromLyrics,

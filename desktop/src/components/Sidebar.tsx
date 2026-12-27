@@ -23,6 +23,8 @@ import type {
   NavTab,
   SpotifyPlaylistSummary,
 } from "../types";
+import { ArtworkImg } from "./UiPrimitives";
+import { tr } from "../utils/i18n";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -41,12 +43,17 @@ interface SidebarProps {
   connectState: AudraConnectSnapshot | null;
   accounts: DesktopAccountsState;
   accentHex: string;
+  showCachedSongsFolder?: boolean;
+  cachedSongsCount?: number;
+  appLanguage?: string;
+  onOpenCachedSongs?: () => void;
   onSelectTab: (tab: NavTab) => void;
   onOpenCollection: (col: ActiveCollectionView) => void;
   onOpenRelease: (rel: DesktopReleaseCard) => void;
   onOpenSpotifyPlaylist: (pl: SpotifyPlaylistSummary) => void;
   onOpenArtistSearch: (artistName: string) => void;
   onCreatePlaylist: (name: string) => void;
+  onOpenSignIn: () => void;
 }
 
 type LibFilter = "ALL" | "PLAYLISTS" | "LOCAL" | "ALBUMS" | "ARTISTS";
@@ -68,15 +75,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   connectState,
   accounts,
   accentHex,
+  showCachedSongsFolder = false,
+  cachedSongsCount = 0,
+  appLanguage = "English",
+  onOpenCachedSongs,
   onSelectTab,
   onOpenCollection,
   onOpenRelease,
   onOpenSpotifyPlaylist,
   onOpenArtistSearch,
   onCreatePlaylist,
+  onOpenSignIn,
 }) => {
   const isSignedIn = Boolean(
-    accounts.activeLocalProfile || accounts.youtube?.signedIn || accounts.spotify?.signedIn
+    accounts.audra || accounts.activeLocalProfile || accounts.youtube?.signedIn || accounts.spotify?.signedIn
   );
   const [filter, setFilter] = useState<LibFilter>("ALL");
   const [promoDismissed, setPromoDismissed] = useState(false);
@@ -101,6 +113,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title="Expand Your Library"
         >
           <PanelLeftOpen className="w-5 h-5" />
+        </button>
+
+        <button
+          onClick={() => {
+            onToggleCollapse();
+            setCreating(true);
+          }}
+          className="w-10 h-10 rounded-full flex items-center justify-center bg-[#1F1F1F] hover:bg-[#2A2A2A] text-zinc-300 hover:text-white transition cursor-pointer"
+          title="Create Playlist"
+        >
+          <Plus className="w-4.5 h-4.5" />
         </button>
 
         <button
@@ -214,6 +237,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setCreating(false);
+                setNewName("");
+              }
+            }}
             placeholder="New playlist name..."
             className="flex-1 bg-[#242424] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-white/50"
           />
@@ -265,24 +294,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
             <div className="text-[13px] font-bold text-white pr-5 leading-snug">
               {!isSignedIn
-                ? "Sign in for your own mixes"
+                ? "Sign in with Google"
                 : connectState?.devices.length
-                  ? `Synced with ${connectState.devices[0].name}`
+                  ? `Connected to ${connectState.devices[0].name}`
                   : "Sync with Audra Mobile"}
             </div>
             <div className="text-[11.5px] text-zinc-200/80 mt-1 leading-relaxed pr-10">
               {!isSignedIn
-                ? "Connect YouTube Music or Spotify to sync your playlists, likes & personal daily mixes."
+                ? "Sync your likes, playlists, personalized mixes, and live playback between Phone & PC."
                 : connectState?.devices.length
-                  ? "Switch playback & control volume seamlessly between your phone and PC."
-                  : "Transfer your song, queue & likes seamlessly between Android and Windows."}
+                  ? "Switch audio output & control volume seamlessly between your phone and PC."
+                  : "Open Audra on your phone with the same Google account to switch sound seamlessly."}
             </div>
             <div className="mt-3 flex items-center justify-between">
               <button
-                onClick={() => onSelectTab(!isSignedIn ? "SETTINGS" : "CONNECT")}
+                onClick={() => (!isSignedIn ? onOpenSignIn() : onSelectTab("CONNECT"))}
                 className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 transition cursor-pointer"
               >
-                {!isSignedIn ? "Sign in" : connectState?.devices.length ? "Switch device" : "Pair phone"}
+                {!isSignedIn ? "Sign in" : connectState?.devices.length ? "Switch output" : "Open Connect"}
               </button>
             </div>
             <img
@@ -327,18 +356,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
               activeTab === "LOCAL" ? "bg-white/[0.11]" : "hover:bg-white/[0.06]"
             }`}
           >
-            <div className="w-12 h-12 rounded-md bg-gradient-to-br from-emerald-600 to-zinc-900 border border-white/10 flex items-center justify-center shrink-0">
-              <HardDrive className="w-5 h-5 text-emerald-200" />
+            <div
+              className="w-12 h-12 rounded-md border border-white/10 flex items-center justify-center shrink-0"
+              style={{ background: `linear-gradient(135deg, ${accentHex}66 0%, #18181d 100%)` }}
+            >
+              <HardDrive className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0 flex-1">
               <div
                 className="text-[14px] font-semibold truncate"
-                style={{ color: activeTab === "LOCAL" ? accentHex : "#FFFFFF" }}
+                style={{ color: activeTab === "LOCAL" ? accentHex : undefined }}
               >
-                Local Hi-Res Audio
+                {tr(appLanguage, "localMusic")}
               </div>
               <div className="text-xs text-[#A7A7A7] truncate mt-0.5">
                 FLAC / WAV / MP3 · {localTracks.length} files
+              </div>
+            </div>
+          </button>
+        )}
+
+        {/* Cached Songs Folder (shown when Storage -> Show cached songs folder is ON) */}
+        {(filter === "ALL" || filter === "LOCAL") && showCachedSongsFolder && onOpenCachedSongs && (
+          <button
+            onClick={onOpenCachedSongs}
+            className="w-full flex items-center gap-3 p-2 rounded-lg text-left hover:bg-white/[0.06] transition cursor-pointer"
+          >
+            <div className="w-12 h-12 rounded-md bg-white/[0.08] border border-white/10 flex items-center justify-center shrink-0">
+              <Disc3 className="w-5 h-5" style={{ color: accentHex }} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-semibold truncate text-white">
+                {tr(appLanguage, "cachedSongs")}
+              </div>
+              <div className="text-xs text-[#A7A7A7] truncate mt-0.5">
+                {cachedSongsCount} cached streams on disk
               </div>
             </div>
           </button>
@@ -459,7 +511,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <div className="w-12 h-12 rounded-md overflow-hidden bg-[#282828] flex items-center justify-center shrink-0">
                   {pl.tracks[0]?.artworkUrl ? (
-                    <img src={pl.tracks[0].artworkUrl} alt="" className="w-full h-full object-cover" />
+                    <ArtworkImg src={pl.tracks[0].artworkUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <ListMusic className="w-5 h-5 text-zinc-400" />
                   )}

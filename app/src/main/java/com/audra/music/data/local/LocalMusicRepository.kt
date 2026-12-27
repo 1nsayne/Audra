@@ -40,7 +40,21 @@ class LocalMusicRepository(private val context: Context) {
         Triple(Color(0xFFFF6B4A), Color(0xFF6D1B4D), Color(0xFFFFD166))
     )
 
-    suspend fun scanDeviceLibrary(favoriteIds: Set<String>): LocalScanResult = withContext(Dispatchers.IO) {
+    private val nonMusicPathRegex = Regex(
+        "(^|/)(ringtones?|notifications?|alarms?|whatsapp\\s*audio|voice\\s*notes?|call\\s*recordings?|recordings?|podcasts?|audiobooks?|telegram\\s*audio)(/|$)",
+        RegexOption.IGNORE_CASE
+    )
+    private val nonMusicFileRegex = Regex(
+        "^(ptt-|aud-\\d{8}-wa|call_|voice[\\s_-]?note|ringtone|notification|alarm)",
+        RegexOption.IGNORE_CASE
+    )
+
+    suspend fun scanDeviceLibrary(
+        favoriteIds: Set<String>,
+        filterNonMusicAudio: Boolean = true,
+        ignoreShortAudioSec: Int = 30,
+        skipNomediaFolders: Boolean = true
+    ): LocalScanResult = withContext(Dispatchers.IO) {
         val tracks = mutableListOf<Track>()
 
         val collectionUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -71,7 +85,12 @@ class LocalMusicRepository(private val context: Context) {
             add(MediaStore.Audio.Media.DATA)
         }.toTypedArray()
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 5000"
+        val minDurationMs = (ignoreShortAudioSec.coerceAtLeast(0) * 1000L).coerceAtLeast(1000L)
+        val selection = if (filterNonMusicAudio) {
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= $minDurationMs"
+        } else {
+            "${MediaStore.Audio.Media.DURATION} >= $minDurationMs"
+        }
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
 
         try {
@@ -134,6 +153,13 @@ class LocalMusicRepository(private val context: Context) {
                         !filePath.isNullOrBlank() ->
                             File(filePath).parent?.replace("/storage/emulated/0", "") ?: "/Music"
                         else -> "/Music"
+                    }
+                    if (filterNonMusicAudio && (nonMusicPathRegex.containsMatchIn(folder) || nonMusicFileRegex.containsMatchIn(displayName))) {
+                        continue
+                    }
+                    if (skipNomediaFolders && !filePath.isNullOrBlank()) {
+                        val parentDir = File(filePath).parentFile
+                        if (parentDir != null && File(parentDir, ".nomedia").exists()) continue
                     }
 
                     // Files saved into Music/Audra are managed directly by OfflineDownloadManager

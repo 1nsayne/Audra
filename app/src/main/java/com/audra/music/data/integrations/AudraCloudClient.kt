@@ -1,6 +1,8 @@
 package com.audra.music.data.integrations
 
+import android.net.Uri
 import android.os.Build
+import android.util.Base64
 import android.util.Log
 import com.audra.music.data.model.AudraCloudAccountInfo
 import com.audra.music.data.model.AudraConnectDevice
@@ -33,6 +35,8 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -47,6 +51,7 @@ data class CloudSessionRecord(
     val email: String,
     val displayName: String,
     val avatarColor: String,
+    val avatarUrl: String? = null,
     val favoriteArtists: List<String>
 ) {
     fun toAccountInfo(): AudraCloudAccountInfo = AudraCloudAccountInfo(
@@ -54,6 +59,7 @@ data class CloudSessionRecord(
         email = email,
         displayName = displayName,
         avatarColor = avatarColor,
+        avatarUrl = avatarUrl,
         favoriteArtists = favoriteArtists
     )
 }
@@ -109,6 +115,7 @@ class AudraCloudClient(
         private const val HEARTBEAT_INTERVAL_MS = 25_000L
         private const val TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000L
         private const val PLAYBACK_DB_THROTTLE_MS = 4_500L
+        const val ANDROID_OAUTH_REDIRECT = "audra://auth-callback"
         private val VIDEO_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
         private val AVATAR_COLORS = listOf("#1ED760", "#38BDF8", "#A78BFA", "#FB7185", "#F59E0B", "#2DD4BF")
         private val ALLOWED_ARTWORK_HOSTS = setOf(
@@ -165,6 +172,17 @@ class AudraCloudClient(
     private var stopped: Boolean = false
     @Volatile
     private var lastPlaybackDbWriteAtMs: Long = 0L
+    @Volatile
+    private var localClaimGraceUntilMs: Long = 0L
+    @Volatile
+    private var lastPeerAnnounceAtMs: Long = 0L
+    @Volatile
+    private var lastTrackedPresenceKey: String = ""
+    @Volatile
+    private var lastRemoteVolSentAtMs: Long = 0L
+    @Volatile
+    private var pendingPkceVerifier: String? = null
+    private val secureRandom = SecureRandom()
 
     private val refCounter = AtomicInteger(1)
     @Volatile
@@ -344,9 +362,11 @@ class AudraCloudClient(
                 val dbProf = fetchProfileFromDb()
                 val needUpsert = dbProf == null
                 if (dbProf != null) {
+                    val dbAvatar = dbProf.optString("avatar_url").takeIf { it.startsWith("https://") }
                     rec = rec.copy(
                         displayName = dbProf.optString("display_name").takeIf { it.isNotBlank() } ?: rec.displayName,
                         avatarColor = dbProf.optString("avatar_color").takeIf { it.isNotBlank() } ?: rec.avatarColor,
+                        avatarUrl = dbAvatar ?: rec.avatarUrl,
                         favoriteArtists = parseStringArray(dbProf.optJSONArray("favorite_artists")).ifEmpty { rec.favoriteArtists }
                     )
                 }
@@ -355,6 +375,117 @@ class AudraCloudClient(
             }
         }.getOrElse { e ->
             CloudAuthOutcome(ok = false, error = e.message ?: "Network error while signing in.")
+        }
+    }
+
+    suspend fun startGoogleSignInUrl(): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val settingsReq = Request.Builder()
+                .url("$SUPABASE_URL/auth/v1/settings")
+                .header("apikey", SUPABASE_PUBLISHABLE_KEY)
+                .get()
+                .build()
+            httpClient.newCall(settingsReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val json = runCatching { JSONObject(resp.body?.string().orEmpty()) }.getOrNull()
+                    val googleEnabled = json?.optJSONObject("external")?.optBoolean("google", true) ?: true
+                    if (!googleEnabled) {
+                        return@withContext null to "Google Sign-In isn't turned on in Supabase yet. Enable Google under Supabase Dashboard → Authentication → Providers → Google."
+                    }
+                }
+            }
+        }
+        val bytes = ByteArray(32).also { secureRandom.nextBytes(it) }
+        val verifier = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.UTF_8))
+        val challenge = Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        pendingPkceVerifier = verifier
+        val url = "$SUPABASE_URL/auth/v1/authorize" +
+            "?provider=google" +
+            "&redirect_to=${URLEncoder.encode(ANDROID_OAUTH_REDIRECT, "UTF-8")}" +
+            "&code_challenge=${URLEncoder.encode(challenge, "UTF-8")}" +
+            "&code_challenge_method=s256" +
+            "&prompt=select_account"
+        url to null
+    }
+
+    suspend fun completeGoogleOAuthCallback(uri: Uri): CloudAuthOutcome = withContext(Dispatchers.IO) {
+        val errDesc = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
+        if (!errDesc.isNullOrBlank()) {
+            return@withContext CloudAuthOutcome(ok = false, error = errDesc)
+        }
+        val code = uri.getQueryParameter("code")?.trim().orEmpty()
+        val verifier = pendingPkceVerifier
+        if (code.isBlank() || verifier.isNullOrBlank()) {
+            return@withContext CloudAuthOutcome(
+                ok = false,
+                error = "Google sign-in session expired or missing callback code. Try again."
+            )
+        }
+        pendingPkceVerifier = null
+
+        runCatching {
+            val bodyJson = JSONObject().apply {
+                put("auth_code", code)
+                put("code_verifier", verifier)
+            }
+            val req = Request.Builder()
+                .url("$SUPABASE_URL/auth/v1/token?grant_type=pkce")
+                .header("apikey", SUPABASE_PUBLISHABLE_KEY)
+                .post(bodyJson.toString().toRequestBody(jsonMediaType))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful || json == null || json.optString("access_token").isBlank()) {
+                    return@withContext CloudAuthOutcome(
+                        ok = false,
+                        error = extractAuthError(json, "Could not complete Google sign-in.")
+                    )
+                }
+                val userObj = json.optJSONObject("user")
+                val userId = userObj?.optString("id").orEmpty()
+                if (userId.isBlank()) {
+                    return@withContext CloudAuthOutcome(ok = false, error = "Invalid Google session response.")
+                }
+                val meta = userObj?.optJSONObject("user_metadata")
+                val email = userObj?.optString("email").orEmpty().lowercase()
+                val displayName = listOf("full_name", "name", "display_name")
+                    .firstNotNullOfOrNull { meta?.optString(it)?.takeIf { s -> s.isNotBlank() } }
+                    ?: email.substringBefore("@").ifBlank { "Audra Listener" }
+                val avatarColor = meta?.optString("avatar_color")?.takeIf { it.isNotBlank() }
+                    ?: AVATAR_COLORS[kotlin.math.abs(email.hashCode()) % AVATAR_COLORS.size]
+                val avatarUrl = listOf("avatar_url", "picture")
+                    .firstNotNullOfOrNull { meta?.optString(it)?.takeIf { s -> s.startsWith("https://") } }
+                val expiresInSec = json.optLong("expires_in", 3600L)
+                var rec = CloudSessionRecord(
+                    accessToken = json.optString("access_token"),
+                    refreshToken = json.optString("refresh_token"),
+                    expiresAtMs = System.currentTimeMillis() + expiresInSec * 1000L,
+                    userId = userId,
+                    email = email,
+                    displayName = displayName.take(40),
+                    avatarColor = avatarColor,
+                    avatarUrl = avatarUrl,
+                    favoriteArtists = emptyList()
+                )
+                session = rec
+                val dbProf = fetchProfileFromDb()
+                val needUpsert = dbProf == null
+                if (dbProf != null) {
+                    val dbAvatar = dbProf.optString("avatar_url").takeIf { it.startsWith("https://") }
+                    rec = rec.copy(
+                        displayName = dbProf.optString("display_name").takeIf { it.isNotBlank() } ?: rec.displayName,
+                        avatarColor = dbProf.optString("avatar_color").takeIf { it.isNotBlank() } ?: rec.avatarColor,
+                        avatarUrl = dbAvatar ?: rec.avatarUrl,
+                        favoriteArtists = parseStringArray(dbProf.optJSONArray("favorite_artists"))
+                    )
+                }
+                activateSession(rec, upsertProfile = needUpsert || (!rec.avatarUrl.isNullOrBlank() && dbProf?.optString("avatar_url").isNullOrBlank()))
+                CloudAuthOutcome(ok = true, session = rec)
+            }
+        }.getOrElse { e ->
+            CloudAuthOutcome(ok = false, error = e.message ?: "Network error finishing Google sign-in.")
         }
     }
 
@@ -371,14 +502,97 @@ class AudraCloudClient(
             var cur = session ?: return@launch
             val dbProf = fetchProfileFromDb()
             if (dbProf != null) {
+                val hasAvatarKey = dbProf.has("avatar_url")
+                val dbAvatar = dbProf.optString("avatar_url").takeIf { it.startsWith("https://") }
                 cur = cur.copy(
                     displayName = dbProf.optString("display_name").takeIf { it.isNotBlank() } ?: cur.displayName,
                     avatarColor = dbProf.optString("avatar_color").takeIf { it.isNotBlank() } ?: cur.avatarColor,
+                    avatarUrl = if (hasAvatarKey) dbAvatar else cur.avatarUrl,
                     favoriteArtists = parseStringArray(dbProf.optJSONArray("favorite_artists")).ifEmpty { cur.favoriteArtists }
                 )
             }
             activateSession(cur, upsertProfile = false)
         }
+    }
+
+    suspend fun uploadProfileAvatar(jpegBytes: ByteArray): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        val tok = ensureValidAccessToken()
+            ?: return@withContext null to "Sign in with Google first to upload a profile picture."
+        val uid = session?.userId ?: return@withContext null to "Not signed in."
+        if (jpegBytes.isEmpty()) return@withContext null to "Image data is empty."
+        if (jpegBytes.size > 95 * 1024) {
+            return@withContext null to "Compressed image is still too large (${jpegBytes.size / 1024} KB). Max is 95 KB."
+        }
+        val storagePath = "$uid/avatar.jpg"
+        runCatching {
+            val req = Request.Builder()
+                .url("$SUPABASE_URL/storage/v1/object/audra-avatars/$storagePath")
+                .header("apikey", SUPABASE_PUBLISHABLE_KEY)
+                .header("Authorization", "Bearer $tok")
+                .header("x-upsert", "true")
+                .header("cache-control", "3600")
+                .post(jpegBytes.toRequestBody("image/jpeg".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    val msg = if (body.contains("Payload too large", true)) {
+                        "Image exceeds the 100 KB limit."
+                    } else {
+                        "Upload failed (HTTP ${resp.code})."
+                    }
+                    return@withContext null to msg
+                }
+                val publicUrl = "$SUPABASE_URL/storage/v1/object/public/audra-avatars/$storagePath?v=${System.currentTimeMillis()}"
+                publicUrl to null
+            }
+        }.getOrElse { e ->
+            null to (e.message ?: "Network error uploading profile picture.")
+        }
+    }
+
+    suspend fun removeProfileAvatar(): Boolean = withContext(Dispatchers.IO) {
+        val tok = ensureValidAccessToken() ?: return@withContext false
+        val uid = session?.userId ?: return@withContext false
+        runCatching {
+            val req = Request.Builder()
+                .url("$SUPABASE_URL/storage/v1/object/audra-avatars/$uid/avatar.jpg")
+                .header("apikey", SUPABASE_PUBLISHABLE_KEY)
+                .header("Authorization", "Bearer $tok")
+                .delete()
+                .build()
+            httpClient.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    suspend fun updateProfile(
+        displayName: String,
+        avatarColor: String,
+        avatarUrl: String?,
+        updateAvatarUrl: Boolean
+    ): Pair<CloudSessionRecord?, String?> = withContext(Dispatchers.IO) {
+        val cur = session ?: return@withContext null to "Sign in first to edit your profile."
+        val cleanName = displayName.trim().take(40).ifBlank { cur.displayName }
+        val cleanColor = if (Regex("^#[0-9A-Fa-f]{6}$").matches(avatarColor.trim())) avatarColor.trim() else cur.avatarColor
+        val nextAvatar = if (updateAvatarUrl) {
+            avatarUrl?.takeIf { it.startsWith("https://") && it.length <= 512 }
+        } else cur.avatarUrl
+        val updated = cur.copy(displayName = cleanName, avatarColor = cleanColor, avatarUrl = nextAvatar)
+        val saved = upsertProfileToDb(updated)
+        if (!saved) {
+            return@withContext null to "Could not save profile to Audra Cloud."
+        }
+        session = updated
+        listener?.onSessionUpdated(updated)
+        sendBroadcastEvent(
+            "PROFILE_UPDATED",
+            JSONObject().apply {
+                put("displayName", cleanName)
+                put("avatarColor", cleanColor)
+                put("avatarUrl", nextAvatar ?: JSONObject.NULL)
+            }
+        )
+        updated to null
     }
 
     fun signOut() {
@@ -479,6 +693,20 @@ class AudraCloudClient(
             }
         }
         CloudLibrarySnapshot(liked = liked, playlists = playlists, recents = recents)
+    }
+
+    suspend fun clearCloudRecents(): Boolean = withContext(Dispatchers.IO) {
+        val tok = ensureValidAccessToken() ?: return@withContext false
+        val uid = session?.userId ?: return@withContext false
+        runCatching {
+            val req = Request.Builder()
+                .url("$SUPABASE_URL/rest/v1/audra_recent_tracks?user_id=eq.$uid")
+                .header("apikey", SUPABASE_PUBLISHABLE_KEY)
+                .header("Authorization", "Bearer $tok")
+                .delete()
+                .build()
+            httpClient.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
     }
 
     fun pushFullCloudLibrary(
@@ -693,22 +921,28 @@ class AudraCloudClient(
     // =========================================================================
 
     fun setLocalAsActiveDevice() {
+        localClaimGraceUntilMs = System.currentTimeMillis() + 3_500L
         _state.update {
             it.copy(activeDeviceId = myDeviceId, activeDeviceName = myDeviceName)
         }
-        trackPresence()
+        maybeTrackPresence(force = false)
     }
 
     fun broadcastPlaybackState(snapshot: LocalConnectSnapshot, forceRelay: Boolean = false) {
         if (session == null) return
-        if (snapshot.isActivePlayer) {
+        // Never let a periodic tick or late pause callback steal activeDeviceId from a remote player.
+        val curActive = _state.value.activeDeviceId
+        if (!curActive.isNullOrBlank() && curActive != myDeviceId) return
+        if (!snapshot.isActivePlayer || snapshot.track == null) return
+
+        if (curActive.isNullOrBlank()) {
             _state.update { it.copy(activeDeviceId = myDeviceId, activeDeviceName = myDeviceName) }
         }
         val sentAtMs = System.currentTimeMillis()
         val payload = JSONObject().apply {
-            put("activeDeviceId", if (snapshot.isActivePlayer) myDeviceId else (_state.value.activeDeviceId ?: myDeviceId))
-            put("activeDeviceName", if (snapshot.isActivePlayer) myDeviceName else (_state.value.activeDeviceName ?: myDeviceName))
-            snapshot.track?.let { put("track", trackToJson(it)) }
+            put("activeDeviceId", myDeviceId)
+            put("activeDeviceName", myDeviceName)
+            put("track", trackToJson(snapshot.track))
             put("isPlaying", snapshot.isPlaying)
             put("positionMs", snapshot.positionMs.coerceAtLeast(0L))
             put("volume", snapshot.volume.coerceIn(0, 100))
@@ -719,11 +953,9 @@ class AudraCloudClient(
             put("sentAtMs", sentAtMs)
         }
         sendBroadcastEvent("STATE_UPDATE", payload)
-        trackPresence()
+        maybeTrackPresence(force = false)
 
-        if (snapshot.isActivePlayer && snapshot.track != null &&
-            (forceRelay || sentAtMs - lastPlaybackDbWriteAtMs >= PLAYBACK_DB_THROTTLE_MS)
-        ) {
+        if (forceRelay || sentAtMs - lastPlaybackDbWriteAtMs >= PLAYBACK_DB_THROTTLE_MS) {
             lastPlaybackDbWriteAtMs = sentAtMs
             scope.launch {
                 upsertPlaybackStateToDb(snapshot, sentAtMs)
@@ -734,6 +966,7 @@ class AudraCloudClient(
     fun transferPlaybackTo(targetDeviceId: String, snapshot: LocalConnectSnapshot) {
         if (session == null || targetDeviceId.isBlank()) return
         val targetPeer = peersById[targetDeviceId]
+        localClaimGraceUntilMs = 0L
         val payload = JSONObject().apply {
             put("targetDeviceId", targetDeviceId)
             snapshot.track?.let { put("track", trackToJson(it)) }
@@ -753,7 +986,7 @@ class AudraCloudClient(
             )
         }
         sendBroadcastEvent("TRANSFER_PLAYBACK", payload)
-        trackPresence()
+        maybeTrackPresence(force = false)
     }
 
     fun requestPullPlayback(fromDeviceId: String? = null) {
@@ -793,6 +1026,7 @@ class AudraCloudClient(
             if (!queueLabel.isNullOrBlank()) put("queueLabel", queueLabel.take(80))
         }
         if (action == "SET_VOLUME" && volume in 0..100) {
+            lastRemoteVolSentAtMs = System.currentTimeMillis()
             _state.update { it.copy(remoteVolume = volume) }
         }
         sendBroadcastEvent("REMOTE_CMD", payload)
@@ -820,13 +1054,18 @@ class AudraCloudClient(
         val activeId = row.optString("active_device_id").trim()
         val sentAtMs = row.optLong("sent_at_ms", 0L)
         val track = parseTrackWire(row.optJSONObject("track"))
+        val isPlaying = row.optBoolean("is_playing", false)
+        val localSnap = runCatching { listener?.provideLocalPlaybackSnapshot() }.getOrNull()
+        val localPlaying = localSnap?.isActivePlayer == true && localSnap.isPlaying
         if (activeId.isNotBlank() &&
             activeId != myDeviceId &&
             track != null &&
+            isPlaying &&
+            !localPlaying &&
+            System.currentTimeMillis() >= localClaimGraceUntilMs &&
             System.currentTimeMillis() - sentAtMs < 3 * 60 * 1000L
         ) {
             val activeName = row.optString("active_device_name", "Audra PC")
-            val isPlaying = row.optBoolean("is_playing", false)
             val vol = row.optInt("volume", 80).coerceIn(0, 100)
             _state.update {
                 it.copy(
@@ -981,9 +1220,28 @@ class AudraCloudClient(
         }
     }
 
-    private fun trackPresence() {
+    private fun maybeTrackPresence(force: Boolean = false) {
         if (!channelJoined || session == null) return
+        val curActive = _state.value.activeDeviceId
         val snap = runCatching { listener?.provideLocalPlaybackSnapshot() }.getOrNull()
+        val isActive = (curActive.isNullOrBlank() || curActive == myDeviceId) &&
+            snap?.isActivePlayer == true &&
+            snap.isPlaying &&
+            snap.track != null
+        val key = if (isActive) "1|${snap?.track?.id.orEmpty()}" else "0|"
+        if (!force && key == lastTrackedPresenceKey) return
+        lastTrackedPresenceKey = key
+        trackPresence(isActive, snap)
+    }
+
+    private fun trackPresence(isActive: Boolean? = null, providedSnap: LocalConnectSnapshot? = null) {
+        if (!channelJoined || session == null) return
+        val snap = providedSnap ?: runCatching { listener?.provideLocalPlaybackSnapshot() }.getOrNull()
+        val curActive = _state.value.activeDeviceId
+        val activeFlag = isActive ?: ((curActive.isNullOrBlank() || curActive == myDeviceId) &&
+            snap?.isActivePlayer == true &&
+            snap.isPlaying &&
+            snap.track != null)
         val msg = JSONObject().apply {
             put("topic", channelTopic())
             put("event", "presence")
@@ -1000,10 +1258,10 @@ class AudraCloudClient(
                             put("deviceId", myDeviceId)
                             put("name", myDeviceName)
                             put("type", "ANDROID")
-                            put("isActivePlayer", snap?.isActivePlayer == true && snap.track != null)
+                            put("isActivePlayer", activeFlag)
                             put("volume", snap?.volume ?: 80)
-                            put("nowPlayingTitle", snap?.track?.title?.take(120) ?: "")
-                            put("nowPlayingArtist", snap?.track?.artist?.take(90) ?: "")
+                            put("nowPlayingTitle", if (activeFlag) snap?.track?.title?.take(120) ?: "" else "")
+                            put("nowPlayingArtist", if (activeFlag) snap?.track?.artist?.take(90) ?: "" else "")
                             put("updatedAtMs", System.currentTimeMillis())
                         }
                     )
@@ -1050,9 +1308,15 @@ class AudraCloudClient(
         if (event == "phx_reply" && frame.optString("ref") == joinRef) {
             if (payload?.optString("status") == "ok") {
                 channelJoined = true
-                trackPresence()
+                lastTrackedPresenceKey = ""
+                maybeTrackPresence(force = true)
+                val curActive = _state.value.activeDeviceId
                 val snap = runCatching { listener?.provideLocalPlaybackSnapshot() }.getOrNull()
-                if (snap?.isActivePlayer == true && snap.track != null) {
+                if ((curActive.isNullOrBlank() || curActive == myDeviceId) &&
+                    snap?.isActivePlayer == true &&
+                    snap.isPlaying &&
+                    snap.track != null
+                ) {
                     broadcastPlaybackState(snap, forceRelay = false)
                 } else {
                     sendBroadcastEvent(
@@ -1088,25 +1352,58 @@ class AudraCloudClient(
         }
 
         if (event == "presence_diff" && payload != null) {
+            // Phoenix Presence puts a device in BOTH `leaves` and `joins` whenever it updates presence metadata!
+            // A key in `leaves` is ONLY an actual disconnect if it is NOT also in `joins`.
+            val joinKeys = mutableSetOf<String>()
+            payload.optJSONObject("joins")?.let { joins ->
+                val keys = joins.keys()
+                while (keys.hasNext()) joinKeys.add(keys.next())
+            }
+            val leaveKeys = mutableSetOf<String>()
             payload.optJSONObject("leaves")?.let { leaves ->
                 val keys = leaves.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    peersById.remove(key)
-                    if (_state.value.activeDeviceId == key) {
-                        _state.update { it.copy(activeDeviceId = myDeviceId, activeDeviceName = myDeviceName) }
+                while (keys.hasNext()) leaveKeys.add(keys.next())
+            }
+
+            for (key in leaveKeys) {
+                if (key in joinKeys) continue
+                peersById.remove(key)
+                if (_state.value.activeDeviceId == key) {
+                    _state.update {
+                        it.copy(
+                            activeDeviceId = myDeviceId,
+                            activeDeviceName = myDeviceName,
+                            remoteIsPlaying = false
+                        )
                     }
                 }
             }
+
+            var brandNewRemoteJoined = false
             payload.optJSONObject("joins")?.let { joins ->
-                val keys = joins.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
+                for (key in joinKeys) {
+                    val alreadyKnown = peersById.containsKey(key) || (key in leaveKeys)
+                    if (key != myDeviceId && !alreadyKnown) {
+                        brandNewRemoteJoined = true
+                    }
                     val meta = joins.optJSONObject(key)?.optJSONArray("metas")?.optJSONObject(0)
                     absorbPresenceMeta(key, meta)
                 }
             }
             publishConnectState()
+
+            val now = System.currentTimeMillis()
+            val curActive = _state.value.activeDeviceId
+            if (brandNewRemoteJoined &&
+                now - lastPeerAnnounceAtMs >= 1_500L &&
+                (curActive.isNullOrBlank() || curActive == myDeviceId)
+            ) {
+                val snap = runCatching { listener?.provideLocalPlaybackSnapshot() }.getOrNull()
+                if (snap?.isActivePlayer == true && snap.isPlaying && snap.track != null) {
+                    lastPeerAnnounceAtMs = now
+                    broadcastPlaybackState(snap, forceRelay = false)
+                }
+            }
             return
         }
 
@@ -1193,9 +1490,15 @@ class AudraCloudClient(
 
         when (type) {
             "HELLO" -> {
-                val snap = runCatching { listener?.provideLocalPlaybackSnapshot() }.getOrNull()
-                if (snap?.isActivePlayer == true && snap.track != null) {
-                    broadcastPlaybackState(snap, forceRelay = false)
+                val curActive = _state.value.activeDeviceId
+                if (now - lastPeerAnnounceAtMs >= 1_500L &&
+                    (curActive.isNullOrBlank() || curActive == myDeviceId)
+                ) {
+                    val snap = runCatching { listener?.provideLocalPlaybackSnapshot() }.getOrNull()
+                    if (snap?.isActivePlayer == true && snap.isPlaying && snap.track != null) {
+                        lastPeerAnnounceAtMs = now
+                        broadcastPlaybackState(snap, forceRelay = false)
+                    }
                 }
             }
             "STATE_UPDATE" -> {
@@ -1206,38 +1509,63 @@ class AudraCloudClient(
                 val positionMs = msg.optLong("positionMs", 0L).coerceAtLeast(0L)
                 val vol = msg.optInt("volume", peer.volume).coerceIn(0, 100)
                 val sentAt = msg.optLong("sentAtMs", now)
+                val alreadyActiveRemote = _state.value.activeDeviceId == activeId
+
                 peersById[senderId] = peer.copy(
-                    isActivePlayer = activeId == senderId,
+                    isActivePlayer = activeId == senderId && isPlaying,
                     volume = vol,
                     nowPlayingTitle = track?.title ?: peer.nowPlayingTitle,
                     nowPlayingArtist = track?.artist ?: peer.nowPlayingArtist
                 )
+
+                if (activeId == myDeviceId) {
+                    publishConnectState()
+                    return
+                }
+
+                // Ignore in-flight STATE_UPDATEs right after we explicitly started local play / took over
+                if (now < localClaimGraceUntilMs && !alreadyActiveRemote) {
+                    publishConnectState()
+                    return
+                }
+
+                // Never let a paused remote device hijack activeDeviceId unless it was ALREADY our active remote device
+                if (!isPlaying && !alreadyActiveRemote) {
+                    publishConnectState()
+                    return
+                }
+
+                if (track == null && !alreadyActiveRemote) {
+                    publishConnectState()
+                    return
+                }
+
+                val keepLocalVol = now - lastRemoteVolSentAtMs < 700L
                 _state.update { cur ->
                     cur.copy(
                         devices = peersById.values.sortedByDescending { it.lastSeenMs },
                         activeDeviceId = activeId,
                         activeDeviceName = activeName,
-                        remoteIsPlaying = if (activeId != myDeviceId) isPlaying else cur.remoteIsPlaying,
-                        remoteVolume = if (activeId != myDeviceId) vol else cur.remoteVolume
+                        remoteIsPlaying = isPlaying,
+                        remoteVolume = if (keepLocalVol) cur.remoteVolume else vol
                     )
                 }
-                if (activeId != myDeviceId) {
-                    listener?.onRemoteStateUpdate(
-                        ConnectRemoteStateEvent(
-                            activeDeviceId = activeId,
-                            activeDeviceName = activeName,
-                            track = track,
-                            isPlaying = isPlaying,
-                            positionMs = positionMs,
-                            volume = vol,
-                            shuffle = msg.optBoolean("shuffle", false),
-                            repeatMode = msg.optString("repeatMode", "OFF"),
-                            queueLabel = msg.optString("queueLabel", "Audra Connect"),
-                            queue = parseTrackWireArray(msg.optJSONArray("queue")),
-                            sentAtMs = sentAt
-                        )
+                maybeTrackPresence(force = false)
+                listener?.onRemoteStateUpdate(
+                    ConnectRemoteStateEvent(
+                        activeDeviceId = activeId,
+                        activeDeviceName = activeName,
+                        track = track,
+                        isPlaying = isPlaying,
+                        positionMs = positionMs,
+                        volume = vol,
+                        shuffle = msg.optBoolean("shuffle", false),
+                        repeatMode = msg.optString("repeatMode", "OFF"),
+                        queueLabel = msg.optString("queueLabel", "Audra Connect"),
+                        queue = parseTrackWireArray(msg.optJSONArray("queue")),
+                        sentAtMs = sentAt
                     )
-                }
+                )
             }
             "TRANSFER_PLAYBACK" -> {
                 val targetId = msg.optString("targetDeviceId").trim()
@@ -1255,8 +1583,10 @@ class AudraCloudClient(
                     sentAtMs = msg.optLong("sentAtMs", now)
                 )
                 if (targetId == myDeviceId) {
+                    localClaimGraceUntilMs = now + 3_500L
                     _state.update { it.copy(activeDeviceId = myDeviceId, activeDeviceName = myDeviceName) }
                 } else if (targetId.isNotBlank()) {
+                    localClaimGraceUntilMs = 0L
                     _state.update {
                         it.copy(
                             activeDeviceId = targetId,
@@ -1265,6 +1595,7 @@ class AudraCloudClient(
                         )
                     }
                 }
+                maybeTrackPresence(force = false)
                 listener?.onTransferReceived(transfer)
             }
             "PULL_REQUEST" -> {
@@ -1320,6 +1651,20 @@ class AudraCloudClient(
             "RECENTS_SYNC" -> {
                 val tracks = parseTrackWireArray(msg.optJSONArray("tracks"))
                 if (tracks.isNotEmpty()) listener?.onRecentsSynced(tracks)
+            }
+            "PROFILE_UPDATED" -> {
+                val cur = session ?: return
+                val nextName = msg.optString("displayName").trim().take(40).ifBlank { cur.displayName }
+                val rawColor = msg.optString("avatarColor").trim()
+                val nextColor = if (Regex("^#[0-9A-Fa-f]{6}$").matches(rawColor)) rawColor else cur.avatarColor
+                val nextAvatar = when {
+                    msg.isNull("avatarUrl") -> null
+                    msg.has("avatarUrl") -> msg.optString("avatarUrl").takeIf { it.startsWith("https://") && it.length <= 512 }
+                    else -> cur.avatarUrl
+                }
+                val updated = cur.copy(displayName = nextName, avatarColor = nextColor, avatarUrl = nextAvatar)
+                session = updated
+                listener?.onSessionUpdated(updated)
             }
         }
     }
@@ -1390,15 +1735,16 @@ class AudraCloudClient(
         return arr?.optJSONObject(0)
     }
 
-    private suspend fun upsertProfileToDb(rec: CloudSessionRecord) {
-        val tok = ensureValidAccessToken() ?: return
+    private suspend fun upsertProfileToDb(rec: CloudSessionRecord): Boolean {
+        val tok = ensureValidAccessToken() ?: return false
         val row = JSONObject().apply {
             put("user_id", rec.userId)
             put("display_name", rec.displayName)
             put("avatar_color", rec.avatarColor)
+            put("avatar_url", rec.avatarUrl ?: JSONObject.NULL)
             put("favorite_artists", JSONArray(rec.favoriteArtists))
         }
-        restPost(
+        return restPost(
             "/rest/v1/audra_profiles?on_conflict=user_id",
             row.toString(),
             tok,

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -125,6 +126,7 @@ fun HomeScreen(
     onSignInYouTube: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    onOpenOutput: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenRecap: (RecapPeriod) -> Unit = {},
     onOpenCustomizeHome: () -> Unit = {},
@@ -249,8 +251,11 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f)
                 )
 
+                val cloudAccount = uiState.settings.audraCloudAccount
                 val signedInAccount = uiState.settings.ytAccount.takeIf { uiState.settings.ytMusicSignedIn }
-                val avatarUrl = signedInAccount?.avatarUrl
+                val avatarUrl = cloudAccount?.avatarUrl ?: signedInAccount?.avatarUrl
+                val connectRemoteActive = uiState.audraConnect.isControllingRemote
+                val connectPeerOnline = uiState.audraConnect.devices.isNotEmpty() || connectRemoteActive
 
                 // Active-only Download progress pill (appears ONLY while songs are downloading)
                 val isDownloadingNow = uiState.downloadProgress.isNotEmpty()
@@ -304,10 +309,36 @@ fun HomeScreen(
                     }
                 }
 
+                // Top Speaker Icon -> Output to PC or Mobile
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenOutput)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SpeakerGroup,
+                        contentDescription = "Output to PC or Mobile",
+                        tint = if (connectRemoteActive) Color(0xFF1ED760) else AudraTextPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                    if (connectPeerOnline) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 7.dp, end = 7.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1ED760))
+                        )
+                    }
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(42.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onOpenSearch)
                 ) {
@@ -319,7 +350,7 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
 
                 Box(
                     contentAlignment = Alignment.Center,
@@ -342,6 +373,23 @@ fun HomeScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
+                        }
+                        cloudAccount != null && cloudAccount.displayName.isNotBlank() -> {
+                            val badgeBg = runCatching {
+                                Color(android.graphics.Color.parseColor(cloudAccount.avatarColor))
+                            }.getOrDefault(Color(0xFF1ED760))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(badgeBg)
+                            ) {
+                                Text(
+                                    text = cloudAccount.displayName.take(1).uppercase(),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                                    color = Color.Black
+                                )
+                            }
                         }
                         signedInAccount != null && signedInAccount.name.isNotBlank() -> {
                             Text(

@@ -130,6 +130,7 @@ import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTextTertiary
+import com.audra.music.ui.theme.AudraStrings
 import com.audra.music.ui.theme.LocalAudraLayout
 import com.audra.music.ui.theme.LocalAudraPalette
 
@@ -164,10 +165,15 @@ fun QueueBottomSheet(
     val scope = rememberCoroutineScope()
 
     // Offline / Local-Only Mode shows 2 clean tabs (UP NEXT | LYRICS); Online shows 3 (UP NEXT | LYRICS | RELATED)
+    val appLang = uiState.settings.extended.appLanguage
     val tabTitles = if (uiState.isOfflineExperience) {
-        listOf("UP NEXT", "LYRICS")
+        listOf(AudraStrings.tr(appLang, "upNext"), AudraStrings.tr(appLang, "lyrics"))
     } else {
-        listOf("UP NEXT", "LYRICS", "RELATED")
+        listOf(
+            AudraStrings.tr(appLang, "upNext"),
+            AudraStrings.tr(appLang, "lyrics"),
+            AudraStrings.tr(appLang, "related")
+        )
     }
     val pagerState = rememberPagerState(
         initialPage = initialTab.coerceIn(0, tabTitles.lastIndex),
@@ -478,6 +484,51 @@ fun QueueBottomSheet(
                                                     .background(primaryText.copy(alpha = 0.12f))
                                                     .clickable(onClick = onClearUserQueue)
                                                     .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Queue History (shown above Now Playing when Misc -> Show queue history is ON)
+                                if (uiState.settings.extended.showQueueHistory && uiState.history.isNotEmpty()) {
+                                    val pastTracks = uiState.history
+                                        .filterNot { it.id == uiState.currentTrack.id }
+                                        .take(25)
+                                    if (pastTracks.isNotEmpty()) {
+                                        item(key = "hdr_queue_history") {
+                                            Text(
+                                                text = "Recently played · ${pastTracks.size}",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 12.sp
+                                                ),
+                                                color = secondaryText,
+                                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)
+                                            )
+                                        }
+                                        itemsIndexed(
+                                            items = pastTracks,
+                                            key = { idx, t -> "hist_${t.id}_$idx" }
+                                        ) { idx, past ->
+                                            QueueTrackCard(
+                                                track = past,
+                                                stableKey = "hist_${past.id}_$idx",
+                                                index = idx,
+                                                listSize = pastTracks.size,
+                                                isCurrent = false,
+                                                isPlaying = false,
+                                                showQualityBadge = uiState.settings.showBitrateBadges,
+                                                isDragging = false,
+                                                dragOffsetY = 0f,
+                                                itemSpacingPx = itemSpacingPx,
+                                                defaultRowHeightPx = defaultRowHeightPx,
+                                                onClick = { onPlayRelatedTrack(past, pastTracks, "History") },
+                                                onDragStart = null,
+                                                onDragDelta = null,
+                                                onDragEnd = null,
+                                                onMove = null,
+                                                onRemove = null,
+                                                onMore = { onQueueTrackMore(past, null) }
                                             )
                                         }
                                     }
@@ -798,6 +849,10 @@ private fun YtMusicLyricsPage(
                     } else {
                         androidx.compose.ui.text.style.TextAlign.Start
                     }
+                    val romanizedLine = if (uiState.settings.extended.autoRomanizeLyrics && !line.isInstrumental) {
+                        AudraStrings.romanizeLyricsLine(line.text)
+                    } else ""
+                    val blurInactive = uiState.settings.extended.blurUnfocusedLyrics && !isCurrent && activeIndex >= 0
                     Column(
                         horizontalAlignment = if (lyricsAlign == com.audra.music.data.model.LyricsAlignment.CENTER) {
                             Alignment.CenterHorizontally
@@ -821,9 +876,23 @@ private fun YtMusicLyricsPage(
                                 letterSpacing = (-0.2).sp
                             ),
                             textAlign = align,
-                            color = lineColor,
+                            color = if (blurInactive) lineColor.copy(alpha = lineAlpha * 0.7f) else lineColor,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (romanizedLine.isNotBlank()) {
+                            Text(
+                                text = romanizedLine,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                textAlign = align,
+                                color = if (isCurrent) accentGlow.copy(alpha = 0.88f) else secondaryText.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp)
+                            )
+                        }
                         if (isCurrent && lyricsShowTs) {
                             Text(
                                 text = formatDuration(line.timeSec),
@@ -1606,7 +1675,13 @@ fun AudioOutputSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val hasBluetoothDevice = detectedDevices.any { it.kind == OutputDeviceKind.BLUETOOTH }
     val needsBtPerm = detectedDevices.any { it.needsBluetoothPermission }
-    var sliderVolume by remember(connectState.remoteVolume) { mutableFloatStateOf(connectState.remoteVolume.toFloat()) }
+    var sliderVolume by remember { mutableFloatStateOf(connectState.remoteVolume.toFloat()) }
+    var isDraggingRemoteVol by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(connectState.remoteVolume, isDraggingRemoteVol) {
+        if (!isDraggingRemoteVol) {
+            sliderVolume = connectState.remoteVolume.toFloat()
+        }
+    }
     val connectGreen = Color(0xFF1ED760)
 
     val trackIsHiRes = currentTrackFormat != null &&
@@ -1654,7 +1729,7 @@ fun AudioOutputSheet(
                 )
                 Text(
                     text = if (connectState.isControllingRemote) {
-                        "Playing on ${connectState.activeDeviceName ?: "Audra PC"} · ${connectState.transport.label}"
+                        "Playing on ${connectState.activeDeviceName ?: "Audra PC"} · Live Sync"
                     } else {
                         liveMixerSummary?.let { "Active path: $it" }
                             ?: "Switch between your phone, PC, or headphones"
@@ -1688,7 +1763,7 @@ fun AudioOutputSheet(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Audra Connect · Sync with PC",
+                            text = "Output to PC or Mobile",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = PlayerSheetTextPrimary
                         )
@@ -1700,18 +1775,20 @@ fun AudioOutputSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (!connectState.isPaired) connectGreen else PlayerSheetSubtleIconBg)
-                            .clickable(onClick = onOpenAudraAccount)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = if (!connectState.isPaired) "Log in" else "Account",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (!connectState.isPaired) Color.Black else PlayerSheetTextPrimary
-                        )
+                    if (!connectState.isPaired) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(connectGreen)
+                                .clickable(onClick = onOpenAudraAccount)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Sign in",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.Black
+                            )
+                        }
                     }
                 }
 
@@ -1743,14 +1820,14 @@ fun AudioOutputSheet(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "This phone (${connectState.myDeviceName})",
+                                text = "Output to Mobile (${connectState.myDeviceName})",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (phoneIsActive) connectGreen else PlayerSheetTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (phoneIsActive) "Currently playing here" else "Tap to switch playback to this phone",
+                                text = if (phoneIsActive) "Currently playing on mobile" else "Tap to switch sound to this phone",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = PlayerSheetMuted
                             )
@@ -1765,7 +1842,37 @@ fun AudioOutputSheet(
                         }
                     }
 
-                    // Live paired Windows PC / Desktop devices
+                    // Live paired Windows PC / Desktop devices (or calm empty hint when none online)
+                    if (connectState.devices.isEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(PlayerSheetSubtleIconBg.copy(alpha = 0.45f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Computer,
+                                contentDescription = null,
+                                tint = PlayerSheetMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "No PC online yet",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = PlayerSheetTextPrimary
+                                )
+                                Text(
+                                    text = "Open Audra Desktop signed into the same Google account",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PlayerSheetMuted
+                                )
+                            }
+                        }
+                    } else {
                     connectState.devices.forEach { peer ->
                         val peerActive = connectState.activeDeviceId == peer.deviceId
                         Row(
@@ -1777,7 +1884,9 @@ fun AudioOutputSheet(
                                     if (peerActive) connectGreen.copy(alpha = 0.16f) else PlayerSheetSubtleIconBg.copy(alpha = 0.6f)
                                 )
                                 .clickable {
-                                    onTransferToConnectDevice(peer.deviceId)
+                                    if (!peerActive) {
+                                        onTransferToConnectDevice(peer.deviceId)
+                                    }
                                     onDismiss()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -1795,7 +1904,7 @@ fun AudioOutputSheet(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = peer.name,
+                                        text = if (peer.type == ConnectDeviceType.ANDROID) "Output to Mobile · ${peer.name}" else "Output to PC · ${peer.name}",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = if (peerActive) connectGreen else PlayerSheetTextPrimary,
                                         maxLines = 1,
@@ -1809,17 +1918,17 @@ fun AudioOutputSheet(
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = peer.transport.label,
+                                            text = if (peerActive) "LIVE" else "ONLINE",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = PlayerSheetMuted
+                                            color = if (peerActive) connectGreen else PlayerSheetMuted
                                         )
                                     }
                                 }
                                 Text(
                                     text = if (peerActive) {
-                                        "Playing now · Tap controls to remote control"
+                                        "Active device · Use controls to remote control"
                                     } else {
-                                        "Tap to switch playback to ${peer.name}"
+                                        "Tap to switch sound to ${peer.name}"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = PlayerSheetMuted,
@@ -1836,6 +1945,7 @@ fun AudioOutputSheet(
                                 )
                             }
                         }
+                    }
                     }
 
                     // Live Remote PC Volume Slider when playing on PC
@@ -1855,8 +1965,14 @@ fun AudioOutputSheet(
                             )
                             Slider(
                                 value = sliderVolume,
-                                onValueChange = { sliderVolume = it },
-                                onValueChangeFinished = { onSetRemoteVolume(sliderVolume.toInt()) },
+                                onValueChange = {
+                                    isDraggingRemoteVol = true
+                                    sliderVolume = it
+                                },
+                                onValueChangeFinished = {
+                                    isDraggingRemoteVol = false
+                                    onSetRemoteVolume(sliderVolume.toInt())
+                                },
                                 valueRange = 0f..100f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = connectGreen,
@@ -1901,7 +2017,7 @@ fun AudioOutputSheet(
                     }
                 } else {
                     Text(
-                        text = "Sign in to your Audra account on both your phone and Windows PC to switch sound and sync playback live.",
+                        text = "Sign in with Google on both your phone and Windows PC to switch sound and sync playback live.",
                         style = MaterialTheme.typography.bodySmall,
                         color = PlayerSheetMuted
                     )
@@ -1997,7 +2113,9 @@ fun AudioOutputSheet(
                     .background(PlayerSheetCardBg)
             ) {
                 detectedDevices.forEachIndexed { index, device ->
-                    val selected = device.id == activeDevice.id && device.name == activeDevice.name
+                    val selected = !connectState.isControllingRemote &&
+                        device.id == activeDevice.id &&
+                        device.name == activeDevice.name
                     val icon = when (device.kind) {
                         OutputDeviceKind.USB_DAC -> Icons.Rounded.Usb
                         OutputDeviceKind.BLUETOOTH -> Icons.Rounded.BluetoothAudio
@@ -2009,6 +2127,9 @@ fun AudioOutputSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
+                                if (connectState.isControllingRemote) {
+                                    onPullToThisPhone()
+                                }
                                 onSelectOutput(device)
                                 onDismiss()
                             }

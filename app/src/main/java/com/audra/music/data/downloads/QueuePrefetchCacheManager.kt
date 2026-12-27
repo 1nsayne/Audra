@@ -46,9 +46,20 @@ class QueuePrefetchCacheManager(
 ) {
     companion object {
         private const val TAG = "AudraQueueCache"
-        private const val MAX_CACHED_TRACKS = 12
-        private const val MAX_CACHE_BYTES = 85L * 1024L * 1024L // 85 MB bounded LRU
         private const val MIN_VALID_AUDIO_BYTES = 16L * 1024L
+    }
+
+    @Volatile
+    private var maxCacheBytes: Long = 512L * 1024L * 1024L
+    @Volatile
+    private var maxCachedTracks: Int = 80
+
+    fun setMaxCacheLimitMb(limitMb: Int) {
+        val clamped = limitMb.coerceIn(128, 2048)
+        maxCacheBytes = clamped.toLong() * 1024L * 1024L
+        maxCachedTracks = (clamped / 6).coerceIn(20, 320)
+        evictIfNeeded("")
+        refreshCachedIndex()
     }
 
     private val cacheDir = File(context.cacheDir, "audra_queue_prefetch").apply { mkdirs() }
@@ -65,6 +76,18 @@ class QueuePrefetchCacheManager(
         videoId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
 
     fun isCached(videoId: String): Boolean = videoId in _cachedVideoIds.value
+
+    fun clearAll(): Long {
+        var freedBytes = 0L
+        cacheDir.listFiles()?.forEach { f ->
+            if (f.isFile) {
+                val len = f.length()
+                if (f.delete()) freedBytes += len
+            }
+        }
+        _cachedVideoIds.value = emptySet()
+        return freedBytes
+    }
 
     fun getCachedAudio(videoId: String): PrefetchedAudioFile? {
         val key = safeKey(videoId)
@@ -185,7 +208,7 @@ class QueuePrefetchCacheManager(
 
         var totalBytes = audioFiles.sumOf { it.length() }
         val iter = audioFiles.iterator()
-        while (iter.hasNext() && (audioFiles.size > MAX_CACHED_TRACKS || totalBytes > MAX_CACHE_BYTES)) {
+        while (iter.hasNext() && (audioFiles.size > maxCachedTracks || totalBytes > maxCacheBytes)) {
             val oldest = iter.next()
             if (oldest.nameWithoutExtension == keepKey) continue
             totalBytes -= oldest.length()

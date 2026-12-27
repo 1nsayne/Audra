@@ -270,6 +270,7 @@ data class AudraCloudAccountInfo(
     val email: String,
     val displayName: String,
     val avatarColor: String = "#1ED760",
+    val avatarUrl: String? = null,
     val favoriteArtists: List<String> = emptyList()
 )
 
@@ -833,6 +834,83 @@ enum class HomeLayoutPreset(
     )
 }
 
+enum class ReplayGainMode(val label: String) {
+    OFF("Off"),
+    TRACK("Track"),
+    ALBUM("Album"),
+    SMART("Smart")
+}
+
+enum class AutomixPerformanceMode(val label: String) {
+    BATTERY("Battery Saver"),
+    BALANCED("Balanced"),
+    HIGH("High")
+}
+
+enum class LocalMusicLayoutMode(val label: String) {
+    MENU("Menu"),
+    TABS("Tabs")
+}
+
+enum class LibraryFastScrollMode(val label: String) {
+    ALPHABET("Alphabet (A–Z)"),
+    SCROLLBAR("Scroll bar")
+}
+
+@Immutable
+data class ExtendedSettings(
+    // Downloads
+    val downloadQuality: String = "Lossless",
+    val fileFolderTemplate: String = "{albumartist}/{album}/{artist} - {title}",
+    val playlistTemplate: String = "Playlists/{playlist}/{tracknumber} - {artist} - {title}",
+    val keepPlaylistsUpdated: Boolean = false,
+    val downloadLikedSongs: Boolean = false,
+    // Playback
+    val replayGainMode: ReplayGainMode = ReplayGainMode.OFF,
+    val playResetsShuffle: Boolean = false,
+    val continueToNextAlbum: Boolean = false,
+    val fadeOnPlayPauseMs: Int = 0,
+    val automixEnabled: Boolean = false,
+    val automixPerformance: AutomixPerformanceMode = AutomixPerformanceMode.BALANCED,
+    val skipSilence: Boolean = false,
+    val fadeOutBeforePausing: Boolean = true,
+    val spatialAudio: Boolean = false,
+    // Content Preferences
+    val preferMusicOnly: Boolean = true,
+    val hideVideosFromHome: Boolean = false,
+    val squareVideoThumbnails: Boolean = false,
+    // Appearance & Lyrics Extras
+    val reduceAnimation: Boolean = false,
+    val reduceDynamicBlur: Boolean = false,
+    val disableBlendEffects: Boolean = false,
+    val fullScreenCovers: Boolean = false,
+    val artworkMeshBackground: Boolean = true,
+    val blurUnfocusedLyrics: Boolean = true,
+    val autoRomanizeLyrics: Boolean = true,
+    // Performance
+    val highPerformanceMode: Boolean = false,
+    // Local Music
+    val localMusicLayout: LocalMusicLayoutMode = LocalMusicLayoutMode.MENU,
+    val libraryFastScroll: LibraryFastScrollMode = LibraryFastScrollMode.ALPHABET,
+    val filterNonMusicAudio: Boolean = true,
+    val ignoreShortAudioSec: Int = 30,
+    val skipNomediaFolders: Boolean = true,
+    // Storage
+    val showCachedSongsFolder: Boolean = false,
+    val songCacheLimitMb: Int = 512,
+    // Your Data
+    val workOutGenres: Boolean = true,
+    // Miscellaneous
+    val playNextOnSwipe: Boolean = false,
+    val dontRepeatInSession: Boolean = false,
+    val stopMusicOnCloseFromRecents: Boolean = true,
+    val hideStatusBarInPlayer: Boolean = false,
+    val showQueueHistory: Boolean = false,
+    val hideSongStatus: Boolean = false,
+    // Language
+    val appLanguage: String = "English"
+)
+
 @Immutable
 data class SettingsState(
     val localOnlyMode: Boolean = false,
@@ -904,7 +982,8 @@ data class SettingsState(
     val discordLeadWithSong: Boolean = true,
     val discordShowAudioQuality: Boolean = true,
     val discordShowTimestamps: Boolean = true,
-    val sleepTimerMinutes: Int? = null
+    val sleepTimerMinutes: Int? = null,
+    val extended: ExtendedSettings = ExtendedSettings()
 )
 
 @Immutable

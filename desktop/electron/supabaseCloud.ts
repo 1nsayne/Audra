@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { safeStorage } from "electron";
+import { safeStorage, shell } from "electron";
 import type {
   AudraConnectPeer,
   AudraConnectSnapshot,
@@ -27,6 +28,7 @@ export interface AudraCloudAccount {
   email: string;
   displayName: string;
   avatarColor: string;
+  avatarUrl?: string | null;
   favoriteArtists: string[];
 }
 
@@ -38,6 +40,7 @@ interface StoredCloudSession {
   email: string;
   displayName: string;
   avatarColor: string;
+  avatarUrl?: string | null;
   favoriteArtists: string[];
   deviceId: string;
 }
@@ -143,6 +146,10 @@ export class AudraSupabaseCloud {
   private remoteIsPlaying = false;
   private remoteVolume = 80;
   private lastPlaybackDbWriteAt = 0;
+  private localClaimGraceUntilMs = 0;
+  private lastPeerAnnounceAtMs = 0;
+  private lastTrackedPresenceKey = "";
+  private lastRemoteVolSentAtMs = 0;
 
   private latestLocalState: LocalPlaybackWireState = {
     isActivePlayer: true,
@@ -179,6 +186,7 @@ export class AudraSupabaseCloud {
       email: this.session.email,
       displayName: this.session.displayName,
       avatarColor: this.session.avatarColor,
+      avatarUrl: this.session.avatarUrl || null,
       favoriteArtists: this.session.favoriteArtists,
     };
   }
@@ -368,6 +376,9 @@ export class AudraSupabaseCloud {
       if (dbProfile) {
         this.session.displayName = dbProfile.display_name || this.session.displayName;
         this.session.avatarColor = dbProfile.avatar_color || this.session.avatarColor;
+        if (typeof dbProfile.avatar_url === "string" && dbProfile.avatar_url.startsWith("https://")) {
+          this.session.avatarUrl = dbProfile.avatar_url;
+        }
         this.session.favoriteArtists = Array.isArray(dbProfile.favorite_artists)
           ? dbProfile.favorite_artists
           : this.session.favoriteArtists;
@@ -376,7 +387,8 @@ export class AudraSupabaseCloud {
         await this.upsertProfileToDb(
           this.session.displayName,
           this.session.avatarColor,
-          this.session.favoriteArtists
+          this.session.favoriteArtists,
+          this.session.avatarUrl || null
         );
       }
 
@@ -391,20 +403,328 @@ export class AudraSupabaseCloud {
     }
   }
 
+  public async signInWithGoogle(
+    onFocusWindow?: () => void
+  ): Promise<{
+    ok: boolean;
+    error?: string;
+    account?: AudraCloudAccount | null;
+  }> {
+    // Verify Google provider is enabled on Supabase before opening a browser tab
+    try {
+      const settingsRes = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+      });
+      if (settingsRes.ok) {
+        const settingsJson: any = await settingsRes.json().catch(() => ({}));
+        if (settingsJson?.external?.google === false) {
+          return {
+            ok: false,
+            error:
+              "Google Sign-In isn't turned on in Supabase yet. Enable Google under Supabase Dashboard → Authentication → Providers → Google.",
+          };
+        }
+      }
+    } catch {
+      // continue and let browser/token exchange report network errors if any
+    }
+
+    const codeVerifier = crypto.randomBytes(32).toString("base64url");
+    const codeChallenge = crypto.createHash("sha256").update(codeVerifier).digest("base64url");
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (result: { ok: boolean; error?: string; account?: AudraCloudAccount | null }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutTimer);
+        try {
+          server.close();
+        } catch {
+          // ignore
+        }
+        resolve(result);
+      };
+
+      const renderHtml = (title: string, body: string, ok: boolean) => `<!doctype html>
+<html><head><meta charset="utf-8"><title>${title}</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0e;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+.card{max-width:420px;padding:32px;border-radius:20px;background:#141418;border:1px solid rgba(255,255,255,.1);text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.dot{width:48px;height:48px;border-radius:999px;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:${ok ? "#1ED760" : "#ef4444"};color:#000}
+h1{font-size:20px;margin:0 0 8px}p{font-size:13px;color:#a1a1aa;margin:0;line-height:1.5}
+</style></head><body><div class="card"><div class="dot">${ok ? "✓" : "!"}</div><h1>${title}</h1><p>${body}</p></div></body></html>`;
+
+      const server = http.createServer(async (req, res) => {
+        const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
+        if (reqUrl.pathname !== "/auth/callback") {
+          res.writeHead(404);
+          res.end("Not found");
+          return;
+        }
+        const oauthErr = reqUrl.searchParams.get("error_description") || reqUrl.searchParams.get("error");
+        if (oauthErr) {
+          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(renderHtml("Sign-in canceled", oauthErr, false));
+          finish({ ok: false, error: oauthErr });
+          return;
+        }
+        const authCode = reqUrl.searchParams.get("code");
+        if (!authCode) {
+          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(
+            renderHtml(
+              "Missing authorization code",
+              "Make sure http://127.0.0.1:47928/auth/callback is added in Supabase Redirect URLs.",
+              false
+            )
+          );
+          finish({ ok: false, error: "Google sign-in did not return a PKCE code." });
+          return;
+        }
+
+        const exchanged = await this.exchangePkceCode(authCode, codeVerifier);
+        if (exchanged.ok) {
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(
+            renderHtml(
+              `Signed in as ${exchanged.account?.displayName || "Audra User"}`,
+              "You can close this browser tab and return to Audra Desktop.",
+              true
+            )
+          );
+          onFocusWindow?.();
+          finish(exchanged);
+        } else {
+          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(renderHtml("Sign-in failed", exchanged.error || "Please try again.", false));
+          finish(exchanged);
+        }
+      });
+
+      const timeoutTimer = setTimeout(() => {
+        finish({ ok: false, error: "Google sign-in timed out — try again." });
+      }, 3 * 60 * 1000);
+
+      const startBrowser = () => {
+        const addr = server.address();
+        const port = addr && typeof addr === "object" ? addr.port : 47928;
+        const redirectTo = `http://127.0.0.1:${port}/auth/callback`;
+        const authUrl =
+          `${SUPABASE_URL}/auth/v1/authorize` +
+          `?provider=google` +
+          `&redirect_to=${encodeURIComponent(redirectTo)}` +
+          `&code_challenge=${encodeURIComponent(codeChallenge)}` +
+          `&code_challenge_method=s256` +
+          `&prompt=select_account`;
+        void shell.openExternal(authUrl);
+      };
+
+      server.on("error", () => {
+        try {
+          server.listen(0, "127.0.0.1", startBrowser);
+        } catch (err: any) {
+          finish({ ok: false, error: err?.message || "Could not start local login callback server." });
+        }
+      });
+
+      server.listen(47928, "127.0.0.1", startBrowser);
+    });
+  }
+
+  private async exchangePkceCode(
+    authCode: string,
+    codeVerifier: string
+  ): Promise<{ ok: boolean; error?: string; account?: AudraCloudAccount | null }> {
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=pkce`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ auth_code: authCode, code_verifier: codeVerifier }),
+      });
+      const json: any = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.access_token || !json?.user?.id) {
+        return {
+          ok: false,
+          error: this.extractAuthError(json, "Could not finish Google sign-in."),
+        };
+      }
+      const user = json.user;
+      const meta = user.user_metadata || {};
+      const email = String(user.email || "").toLowerCase();
+      const displayName = String(
+        meta.full_name || meta.name || meta.display_name || email.split("@")[0] || "Audra Listener"
+      ).slice(0, 40);
+      const avatarUrl =
+        typeof meta.avatar_url === "string" && meta.avatar_url.startsWith("https://")
+          ? meta.avatar_url
+          : typeof meta.picture === "string" && meta.picture.startsWith("https://")
+            ? meta.picture
+            : null;
+      const avatarColor = String(meta.avatar_color || AVATAR_COLORS[0]);
+      const expiresInSec = Number(json.expires_in) || 3600;
+
+      this.session = {
+        accessToken: json.access_token,
+        refreshToken: json.refresh_token || "",
+        expiresAtMs: Date.now() + expiresInSec * 1000,
+        userId: String(user.id),
+        email,
+        displayName,
+        avatarColor,
+        avatarUrl,
+        favoriteArtists: Array.isArray(meta.favorite_artists)
+          ? meta.favorite_artists.map((a: any) => String(a)).filter(Boolean)
+          : [],
+        deviceId: this.myDeviceId,
+      };
+      this.persistSession();
+
+      const dbProfile = await this.fetchProfileFromDb();
+      if (dbProfile) {
+        this.session.displayName = dbProfile.display_name || this.session.displayName;
+        this.session.avatarColor = dbProfile.avatar_color || this.session.avatarColor;
+        if (typeof dbProfile.avatar_url === "string" && dbProfile.avatar_url.startsWith("https://")) {
+          this.session.avatarUrl = dbProfile.avatar_url;
+        } else if (this.session.avatarUrl) {
+          await this.upsertProfileToDb(
+            this.session.displayName,
+            this.session.avatarColor,
+            Array.isArray(dbProfile.favorite_artists) ? dbProfile.favorite_artists : this.session.favoriteArtists,
+            this.session.avatarUrl
+          );
+        }
+        this.session.favoriteArtists = Array.isArray(dbProfile.favorite_artists)
+          ? dbProfile.favorite_artists
+          : this.session.favoriteArtists;
+        this.persistSession();
+      } else {
+        await this.upsertProfileToDb(
+          this.session.displayName,
+          this.session.avatarColor,
+          this.session.favoriteArtists,
+          this.session.avatarUrl || null
+        );
+      }
+
+      this.callbacks.onAccountChanged(this.getAccount());
+      this.scheduleTokenRefresh();
+      this.connectRealtime();
+      void this.pullLibraryAndPlaybackOnJoin();
+      return { ok: true, account: this.getAccount() };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Network error during Google sign-in." };
+    }
+  }
+
   public async updateProfile(
     displayName: string,
-    favoriteArtists: string[]
-  ): Promise<AudraCloudAccount | null> {
-    if (!this.session) return null;
+    favoriteArtists: string[],
+    avatarColor?: string,
+    avatarUrl?: string | null
+  ): Promise<{ ok: boolean; error?: string; account?: AudraCloudAccount | null }> {
+    if (!this.session) return { ok: false, error: "Sign in first to edit your profile." };
     const cleanName = displayName.trim().slice(0, 40) || this.session.displayName;
     const cleanArtists = [...new Set(favoriteArtists.map((a) => a.trim()).filter(Boolean))].slice(0, 10);
+    const cleanColor =
+      typeof avatarColor === "string" && /^#[0-9A-Fa-f]{6}$/.test(avatarColor.trim())
+        ? avatarColor.trim()
+        : this.session.avatarColor;
+    const nextAvatarUrl =
+      avatarUrl === undefined
+        ? this.session.avatarUrl || null
+        : typeof avatarUrl === "string" && avatarUrl.startsWith("https://") && avatarUrl.length <= 512
+          ? avatarUrl
+          : null;
+
     this.session.displayName = cleanName;
     this.session.favoriteArtists = cleanArtists;
+    this.session.avatarColor = cleanColor;
+    this.session.avatarUrl = nextAvatarUrl;
     this.persistSession();
-    await this.upsertProfileToDb(cleanName, this.session.avatarColor, cleanArtists);
+
+    const ok = await this.upsertProfileToDb(cleanName, cleanColor, cleanArtists, nextAvatarUrl);
+    if (!ok) {
+      return { ok: false, error: "Could not save profile to Audra Cloud.", account: this.getAccount() };
+    }
+    this.sendBroadcastEvent("PROFILE_UPDATED", {
+      displayName: cleanName,
+      avatarColor: cleanColor,
+      avatarUrl: nextAvatarUrl,
+    });
     const acct = this.getAccount();
     this.callbacks.onAccountChanged(acct);
-    return acct;
+    return { ok: true, account: acct };
+  }
+
+  public async uploadProfileAvatar(
+    base64Jpeg: string
+  ): Promise<{ ok: boolean; avatarUrl?: string; sizeBytes?: number; error?: string }> {
+    const tok = await this.ensureValidAccessToken();
+    if (!tok || !this.session) {
+      return { ok: false, error: "Sign in first to upload a profile picture." };
+    }
+    const cleanB64 = String(base64Jpeg || "").replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "").trim();
+    if (!cleanB64) return { ok: false, error: "Empty image data." };
+
+    const bytes = Buffer.from(cleanB64, "base64");
+    if (bytes.length === 0) return { ok: false, error: "Invalid image data." };
+    if (bytes.length > 95 * 1024) {
+      return {
+        ok: false,
+        error: `Compressed image is still too large (${Math.round(bytes.length / 1024)} KB). Max allowed is 95 KB.`,
+      };
+    }
+
+    const uid = this.session.userId;
+    const storagePath = `${uid}/avatar.jpg`;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/storage/v1/object/audra-avatars/${storagePath}`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${tok}`,
+          "Content-Type": "image/jpeg",
+          "x-upsert": "true",
+          "cache-control": "3600",
+        },
+        body: bytes,
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        return {
+          ok: false,
+          error: errText.includes("Payload too large")
+            ? "Image exceeds the 100 KB avatar limit."
+            : `Upload failed (HTTP ${res.status}).`,
+        };
+      }
+      const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/audra-avatars/${storagePath}?v=${Date.now()}`;
+      return { ok: true, avatarUrl: publicUrl, sizeBytes: bytes.length };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Network error uploading avatar." };
+    }
+  }
+
+  public async removeProfileAvatar(): Promise<{ ok: boolean }> {
+    const tok = await this.ensureValidAccessToken();
+    if (!tok || !this.session) return { ok: false };
+    const uid = this.session.userId;
+    try {
+      await fetch(`${SUPABASE_URL}/storage/v1/object/audra-avatars/${uid}/avatar.jpg`, {
+        method: "DELETE",
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${tok}`,
+        },
+      });
+    } catch {
+      // ignore if file did not exist
+    }
+    return { ok: true };
   }
 
   public async signOut(): Promise<void> {
@@ -477,6 +797,15 @@ export class AudraSupabaseCloud {
       : [];
 
     return { liked, playlists, recents };
+  }
+
+  public async clearCloudRecents(): Promise<boolean> {
+    const tok = await this.ensureValidAccessToken();
+    if (!tok || !this.session) return false;
+    return this.restDelete(
+      `/rest/v1/audra_recent_tracks?user_id=eq.${encodeURIComponent(this.session.userId)}`,
+      tok
+    );
   }
 
   public async pushFullCloudLibrary(
@@ -669,13 +998,20 @@ export class AudraSupabaseCloud {
   // =========================================================================
 
   public updateLocalState(state: LocalPlaybackWireState, broadcast = false, forceDb = false): void {
-    this.latestLocalState = state;
-    if (state.isActivePlayer) {
-      this.activeDeviceId = this.myDeviceId;
-      this.activeDeviceName = this.myDeviceName;
+    // Never let a periodic tick or late renderer update steal activeDeviceId from a remote player.
+    if (this.activeDeviceId && this.activeDeviceId !== this.myDeviceId) {
+      this.latestLocalState = {
+        ...state,
+        isActivePlayer: false,
+        isPlaying: false,
+      };
+      return;
     }
+    this.latestLocalState = state;
     if (!this.session) return;
     if (broadcast && state.isActivePlayer && state.track) {
+      this.activeDeviceId = this.myDeviceId;
+      this.activeDeviceName = this.myDeviceName;
       const sentAtMs = Date.now();
       const wire = {
         activeDeviceId: this.myDeviceId,
@@ -691,7 +1027,7 @@ export class AudraSupabaseCloud {
         sentAtMs,
       };
       this.sendBroadcastEvent("STATE_UPDATE", wire);
-      this.trackPresence();
+      this.maybeTrackPresence(false);
 
       if (forceDb || sentAtMs - this.lastPlaybackDbWriteAt >= PLAYBACK_DB_THROTTLE_MS) {
         this.lastPlaybackDbWriteAt = sentAtMs;
@@ -703,7 +1039,12 @@ export class AudraSupabaseCloud {
   public setLocalAsActive(): void {
     this.activeDeviceId = this.myDeviceId;
     this.activeDeviceName = this.myDeviceName;
-    this.trackPresence();
+    this.localClaimGraceUntilMs = Date.now() + 3_500;
+    this.latestLocalState = {
+      ...this.latestLocalState,
+      isActivePlayer: true,
+    };
+    this.maybeTrackPresence(false);
     this.emitConnectSnapshot();
   }
 
@@ -718,6 +1059,12 @@ export class AudraSupabaseCloud {
     this.activeDeviceName = targetPeer?.name || "Android Phone";
     this.remoteIsPlaying = snapshot.isPlaying;
     this.remoteVolume = targetPeer?.volume ?? this.remoteVolume;
+    this.localClaimGraceUntilMs = 0;
+    this.latestLocalState = {
+      ...snapshot,
+      isActivePlayer: false,
+      isPlaying: false,
+    };
     this.sendBroadcastEvent("TRANSFER_PLAYBACK", {
       targetDeviceId,
       track: snapshot.track,
@@ -728,7 +1075,7 @@ export class AudraSupabaseCloud {
       queueLabel: snapshot.queueLabel,
       queue: snapshot.queue.slice(0, 35),
     });
-    this.trackPresence();
+    this.maybeTrackPresence(false);
     this.emitConnectSnapshot();
   }
 
@@ -756,6 +1103,7 @@ export class AudraSupabaseCloud {
     if (!this.session || !targetDeviceId) return;
     if (action === "SET_VOLUME" && typeof extra.volume === "number") {
       this.remoteVolume = Math.max(0, Math.min(100, Math.round(extra.volume)));
+      this.lastRemoteVolSentAtMs = Date.now();
       this.emitConnectSnapshot();
     }
     this.sendBroadcastEvent("REMOTE_CMD", {
@@ -794,6 +1142,11 @@ export class AudraSupabaseCloud {
     if (dbProfile && this.session) {
       this.session.displayName = dbProfile.display_name || this.session.displayName;
       this.session.avatarColor = dbProfile.avatar_color || this.session.avatarColor;
+      if (typeof dbProfile.avatar_url === "string" && dbProfile.avatar_url.startsWith("https://")) {
+        this.session.avatarUrl = dbProfile.avatar_url;
+      } else if (dbProfile.avatar_url === null) {
+        this.session.avatarUrl = null;
+      }
       if (Array.isArray(dbProfile.favorite_artists)) {
         this.session.favoriteArtists = dbProfile.favorite_artists;
       }
@@ -810,19 +1163,27 @@ export class AudraSupabaseCloud {
     if (bundle) {
       this.callbacks.onCloudLibraryLoaded(bundle);
     }
-    // Check if another device was actively playing in the last 3 minutes
+    // Check if another device was actively playing in the last 3 minutes (never hijack active local playback)
     const pb = await this.fetchPlaybackStateFromDb();
     if (
       pb &&
       pb.activeDeviceId &&
       pb.activeDeviceId !== this.myDeviceId &&
       pb.track &&
-      Date.now() - pb.sentAtMs < 3 * 60 * 1000
+      pb.isPlaying &&
+      Date.now() - pb.sentAtMs < 3 * 60 * 1000 &&
+      Date.now() >= this.localClaimGraceUntilMs &&
+      !(this.latestLocalState.isActivePlayer && this.latestLocalState.isPlaying)
     ) {
       this.activeDeviceId = pb.activeDeviceId;
       this.activeDeviceName = pb.activeDeviceName;
       this.remoteIsPlaying = pb.isPlaying;
       this.remoteVolume = pb.volume;
+      this.latestLocalState = {
+        ...this.latestLocalState,
+        isActivePlayer: false,
+        isPlaying: false,
+      };
       this.emitConnectSnapshot();
       this.callbacks.onRemoteStateUpdate({
         activeDeviceId: pb.activeDeviceId,
@@ -958,8 +1319,26 @@ export class AudraSupabaseCloud {
     }
   }
 
+  private maybeTrackPresence(force = false): void {
+    if (!this.channelJoined || !this.session) return;
+    const isActive =
+      this.activeDeviceId === this.myDeviceId &&
+      this.latestLocalState.isActivePlayer &&
+      this.latestLocalState.isPlaying &&
+      Boolean(this.latestLocalState.track);
+    const key = isActive ? `1|${this.latestLocalState.track?.id || ""}` : "0|";
+    if (!force && key === this.lastTrackedPresenceKey) return;
+    this.lastTrackedPresenceKey = key;
+    this.trackPresence();
+  }
+
   private trackPresence(): void {
     if (!this.channelJoined || !this.session) return;
+    const isActive =
+      this.activeDeviceId === this.myDeviceId &&
+      this.latestLocalState.isActivePlayer &&
+      this.latestLocalState.isPlaying &&
+      Boolean(this.latestLocalState.track);
     this.sendRawWs({
       topic: this.channelTopic(),
       event: "presence",
@@ -970,10 +1349,10 @@ export class AudraSupabaseCloud {
           deviceId: this.myDeviceId,
           name: this.myDeviceName,
           type: "WINDOWS",
-          isActivePlayer: this.latestLocalState.isActivePlayer && Boolean(this.latestLocalState.track),
+          isActivePlayer: isActive,
           volume: Math.round(this.latestLocalState.volume),
-          nowPlayingTitle: this.latestLocalState.track?.title || "",
-          nowPlayingArtist: this.latestLocalState.track?.artist || "",
+          nowPlayingTitle: isActive ? this.latestLocalState.track?.title || "" : "",
+          nowPlayingArtist: isActive ? this.latestLocalState.track?.artist || "" : "",
           updatedAtMs: Date.now(),
         },
       },
@@ -1015,9 +1394,15 @@ export class AudraSupabaseCloud {
     if (event === "phx_reply" && String(frame?.ref || "") === this.joinRef) {
       if (payload?.status === "ok") {
         this.channelJoined = true;
-        this.trackPresence();
-        // Announce current playback immediately if we're actively playing
-        if (this.latestLocalState.isActivePlayer && this.latestLocalState.track) {
+        this.lastTrackedPresenceKey = "";
+        this.maybeTrackPresence(true);
+        // Announce current playback ONLY if we are actively playing locally
+        if (
+          this.activeDeviceId === this.myDeviceId &&
+          this.latestLocalState.isActivePlayer &&
+          this.latestLocalState.isPlaying &&
+          this.latestLocalState.track
+        ) {
           this.updateLocalState(this.latestLocalState, true, false);
         } else {
           this.sendBroadcastEvent("HELLO", {
@@ -1045,21 +1430,50 @@ export class AudraSupabaseCloud {
     }
 
     if (event === "presence_diff" && payload && typeof payload === "object") {
-      if (payload.leaves && typeof payload.leaves === "object") {
-        for (const key of Object.keys(payload.leaves)) {
-          this.peers.delete(key);
-          if (this.activeDeviceId === key) {
-            this.activeDeviceId = this.myDeviceId;
-            this.activeDeviceName = this.myDeviceName;
-          }
+      // Phoenix Presence emits BOTH `leaves` (old meta) and `joins` (new meta) on metadata updates!
+      // A key in `leaves` is ONLY an actual disconnect if it is NOT also in `joins`.
+      const joinKeys = new Set(
+        payload.joins && typeof payload.joins === "object" ? Object.keys(payload.joins) : []
+      );
+      const leaveKeys = new Set(
+        payload.leaves && typeof payload.leaves === "object" ? Object.keys(payload.leaves) : []
+      );
+
+      for (const key of leaveKeys) {
+        if (joinKeys.has(key)) continue;
+        this.peers.delete(key);
+        if (this.activeDeviceId === key) {
+          this.activeDeviceId = this.myDeviceId;
+          this.activeDeviceName = this.myDeviceName;
+          this.remoteIsPlaying = false;
         }
       }
+
+      let brandNewRemoteJoined = false;
       if (payload.joins && typeof payload.joins === "object") {
         for (const [key, entry] of Object.entries<any>(payload.joins)) {
+          const alreadyKnown = this.peers.has(key) || leaveKeys.has(key);
+          if (key !== this.myDeviceId && !alreadyKnown) {
+            brandNewRemoteJoined = true;
+          }
           this.absorbPresenceMeta(key, entry?.metas?.[0]);
         }
       }
       this.emitConnectSnapshot();
+
+      // Only push current playback when a genuinely NEW peer joins AND we are actively playing locally
+      const now = Date.now();
+      if (
+        brandNewRemoteJoined &&
+        now - this.lastPeerAnnounceAtMs >= 1_500 &&
+        this.activeDeviceId === this.myDeviceId &&
+        this.latestLocalState.isActivePlayer &&
+        this.latestLocalState.isPlaying &&
+        this.latestLocalState.track
+      ) {
+        this.lastPeerAnnounceAtMs = now;
+        this.updateLocalState(this.latestLocalState, true, false);
+      }
       return;
     }
 
@@ -1136,7 +1550,15 @@ export class AudraSupabaseCloud {
 
     switch (type) {
       case "HELLO": {
-        if (this.latestLocalState.isActivePlayer && this.latestLocalState.track) {
+        const now = Date.now();
+        if (
+          now - this.lastPeerAnnounceAtMs >= 1_500 &&
+          this.activeDeviceId === this.myDeviceId &&
+          this.latestLocalState.isActivePlayer &&
+          this.latestLocalState.isPlaying &&
+          this.latestLocalState.track
+        ) {
+          this.lastPeerAnnounceAtMs = now;
           this.updateLocalState(this.latestLocalState, true, false);
         }
         break;
@@ -1144,36 +1566,68 @@ export class AudraSupabaseCloud {
       case "STATE_UPDATE": {
         const activeId = String(msg.activeDeviceId || senderId);
         const activeName = String(msg.activeDeviceName || senderName);
-        this.activeDeviceId = activeId;
-        this.activeDeviceName = activeName;
-        if (activeId !== this.myDeviceId) {
-          this.remoteIsPlaying = Boolean(msg.isPlaying);
-          if (typeof msg.volume === "number") this.remoteVolume = Math.max(0, Math.min(100, msg.volume));
-        }
+        const incomingPlaying = Boolean(msg.isPlaying);
+        const incomingTrack = this.parseWireTrack(msg.track);
+        const alreadyActiveRemote = this.activeDeviceId === activeId;
+
         this.peers.set(senderId, {
           ...peer,
-          isActivePlayer: activeId === senderId,
-          nowPlayingTitle: msg.track?.title || peer.nowPlayingTitle,
-          nowPlayingArtist: msg.track?.artist || peer.nowPlayingArtist,
+          isActivePlayer: activeId === senderId && incomingPlaying,
+          nowPlayingTitle: incomingTrack?.title || peer.nowPlayingTitle,
+          nowPlayingArtist: incomingTrack?.artist || peer.nowPlayingArtist,
         });
-        this.emitConnectSnapshot();
-        if (activeId !== this.myDeviceId) {
-          this.callbacks.onRemoteStateUpdate({
-            activeDeviceId: activeId,
-            activeDeviceName: activeName,
-            track: this.parseWireTrack(msg.track),
-            isPlaying: Boolean(msg.isPlaying),
-            positionMs: Math.max(0, Number(msg.positionMs) || 0),
-            volume: typeof msg.volume === "number" ? msg.volume : peer.volume,
-            shuffle: Boolean(msg.shuffle),
-            repeatMode: String(msg.repeatMode || "OFF"),
-            queueLabel: String(msg.queueLabel || "Audra Connect"),
-            queue: Array.isArray(msg.queue)
-              ? (msg.queue.map((t: any) => this.parseWireTrack(t)).filter(Boolean) as ConnectTrackWire[])
-              : [],
-            sentAtMs: Number(msg.sentAtMs) || Date.now(),
-          });
+
+        if (activeId === this.myDeviceId) {
+          this.emitConnectSnapshot();
+          break;
         }
+
+        // Ignore in-flight STATE_UPDATEs right after we explicitly started local play / took over
+        if (Date.now() < this.localClaimGraceUntilMs && !alreadyActiveRemote) {
+          this.emitConnectSnapshot();
+          break;
+        }
+
+        // Never let a paused remote device hijack activeDeviceId unless it was ALREADY the active remote device
+        if (!incomingPlaying && !alreadyActiveRemote) {
+          this.emitConnectSnapshot();
+          break;
+        }
+
+        // Only adopt a new remote active device if it actually has a track playing (or was already active)
+        if (!incomingTrack && !alreadyActiveRemote) {
+          this.emitConnectSnapshot();
+          break;
+        }
+
+        this.activeDeviceId = activeId;
+        this.activeDeviceName = activeName;
+        this.remoteIsPlaying = incomingPlaying;
+        if (typeof msg.volume === "number" && Date.now() - this.lastRemoteVolSentAtMs > 700) {
+          this.remoteVolume = Math.max(0, Math.min(100, msg.volume));
+        }
+        this.latestLocalState = {
+          ...this.latestLocalState,
+          isActivePlayer: false,
+          isPlaying: false,
+        };
+        this.maybeTrackPresence(false);
+        this.emitConnectSnapshot();
+        this.callbacks.onRemoteStateUpdate({
+          activeDeviceId: activeId,
+          activeDeviceName: activeName,
+          track: incomingTrack,
+          isPlaying: incomingPlaying,
+          positionMs: Math.max(0, Number(msg.positionMs) || 0),
+          volume: typeof msg.volume === "number" ? msg.volume : peer.volume,
+          shuffle: Boolean(msg.shuffle),
+          repeatMode: String(msg.repeatMode || "OFF"),
+          queueLabel: String(msg.queueLabel || "Audra Connect"),
+          queue: Array.isArray(msg.queue)
+            ? (msg.queue.map((t: any) => this.parseWireTrack(t)).filter(Boolean) as ConnectTrackWire[])
+            : [],
+          sentAtMs: Number(msg.sentAtMs) || Date.now(),
+        });
         break;
       }
       case "TRANSFER_PLAYBACK": {
@@ -1181,11 +1635,23 @@ export class AudraSupabaseCloud {
         if (targetId === this.myDeviceId) {
           this.activeDeviceId = this.myDeviceId;
           this.activeDeviceName = this.myDeviceName;
+          this.localClaimGraceUntilMs = Date.now() + 3_500;
+          this.latestLocalState = {
+            ...this.latestLocalState,
+            isActivePlayer: true,
+          };
         } else if (targetId) {
           this.activeDeviceId = targetId;
           this.activeDeviceName = this.peers.get(targetId)?.name || senderName;
           this.remoteIsPlaying = Boolean(msg.isPlaying);
+          this.localClaimGraceUntilMs = 0;
+          this.latestLocalState = {
+            ...this.latestLocalState,
+            isActivePlayer: false,
+            isPlaying: false,
+          };
         }
+        this.maybeTrackPresence(false);
         this.emitConnectSnapshot();
         this.callbacks.onTransferReceived({
           fromDeviceId: senderId,
@@ -1270,6 +1736,24 @@ export class AudraSupabaseCloud {
         }
         break;
       }
+      case "PROFILE_UPDATED": {
+        if (this.session) {
+          if (typeof msg.displayName === "string" && msg.displayName.trim()) {
+            this.session.displayName = msg.displayName.trim().slice(0, 40);
+          }
+          if (typeof msg.avatarColor === "string" && /^#[0-9A-Fa-f]{6}$/.test(msg.avatarColor.trim())) {
+            this.session.avatarColor = msg.avatarColor.trim();
+          }
+          if (msg.avatarUrl === null) {
+            this.session.avatarUrl = null;
+          } else if (typeof msg.avatarUrl === "string" && msg.avatarUrl.startsWith("https://")) {
+            this.session.avatarUrl = msg.avatarUrl.slice(0, 512);
+          }
+          this.persistSession();
+          this.callbacks.onAccountChanged(this.getAccount());
+        }
+        break;
+      }
     }
   }
 
@@ -1341,20 +1825,25 @@ export class AudraSupabaseCloud {
   private async upsertProfileToDb(
     displayName: string,
     avatarColor: string,
-    favoriteArtists: string[]
-  ): Promise<void> {
+    favoriteArtists: string[],
+    avatarUrl?: string | null
+  ): Promise<boolean> {
     const tok = await this.ensureValidAccessToken();
-    if (!tok || !this.session) return;
-    await this.restWrite(
+    if (!tok || !this.session) return false;
+    const row: Record<string, unknown> = {
+      user_id: this.session.userId,
+      display_name: displayName,
+      avatar_color: avatarColor,
+      favorite_artists: favoriteArtists,
+      updated_at: new Date().toISOString(),
+    };
+    if (avatarUrl !== undefined) {
+      row.avatar_url = avatarUrl;
+    }
+    return this.restWrite(
       "/rest/v1/audra_profiles?on_conflict=user_id",
       "POST",
-      {
-        user_id: this.session.userId,
-        display_name: displayName,
-        avatar_color: avatarColor,
-        favorite_artists: favoriteArtists,
-        updated_at: new Date().toISOString(),
-      },
+      row,
       tok,
       "resolution=merge-duplicates,return=minimal"
     );
@@ -1582,6 +2071,7 @@ export class AudraSupabaseCloud {
         email: String(parsed.email || ""),
         displayName: String(parsed.displayName || "Audra Listener"),
         avatarColor: String(parsed.avatarColor || "#1ED760"),
+        avatarUrl: typeof parsed.avatarUrl === "string" ? parsed.avatarUrl : null,
         favoriteArtists: Array.isArray(parsed.favoriteArtists)
           ? parsed.favoriteArtists.map((a: any) => String(a)).filter(Boolean)
           : [],
@@ -1604,6 +2094,7 @@ export class AudraSupabaseCloud {
         email: this.session.email,
         displayName: this.session.displayName,
         avatarColor: this.session.avatarColor,
+        avatarUrl: this.session.avatarUrl || null,
         favoriteArtists: this.session.favoriteArtists,
         deviceId: this.session.deviceId,
       };

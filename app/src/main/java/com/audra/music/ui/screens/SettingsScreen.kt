@@ -39,17 +39,28 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.Wifi
+import coil3.compose.AsyncImage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -86,6 +97,7 @@ import com.audra.music.data.model.SettingsState
 import com.audra.music.data.model.StreamQualityPreset
 import com.audra.music.ui.components.AudraBackButton
 import com.audra.music.ui.state.AudraUiState
+import com.audra.music.ui.theme.AudraStrings
 import com.audra.music.ui.theme.LocalAudraPalette
 
 private val SettingsBg: Color
@@ -116,41 +128,25 @@ fun SettingsScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onOpenAccountIntegrations: () -> Unit,
-    onOpenDesktopSync: () -> Unit = {},
     onOpenListenTogether: () -> Unit,
-    onOpenAudioEngine: () -> Unit,
-    onToggleBitPerfect: (Boolean) -> Unit,
-    onToggleGapless: (Boolean) -> Unit,
-    onToggleLoudness: (Boolean) -> Unit,
-    onRescanLibrary: () -> Unit,
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit,
-    onOpenDownloads: () -> Unit = {},
     onOpenAppearance: (PersonalizeCategory?) -> Unit = {},
+    onOpenEditProfile: () -> Unit = {},
+    onOpenSubPage: (SettingsSubPage) -> Unit = {},
     onOpenAbout: () -> Unit = {}
 ) {
     val settings = uiState.settings
     val engine = uiState.audioEngine
+    val lang = settings.extended.appLanguage
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
-    var activeQualityTarget by remember { mutableStateOf<String?>(null) } // "WIFI", "DATA", "DOWNLOAD_NETWORK"
+    var activeQualityTarget by remember { mutableStateOf<String?>(null) } // "WIFI", "DATA"
     val q = searchQuery.trim().lowercase()
 
     BackHandler(enabled = activeQualityTarget != null) {
         activeQualityTarget = null
-    }
-
-    if (activeQualityTarget == "DOWNLOAD_NETWORK") {
-        DownloadNetworkPickerScreen(
-            selectedPolicy = settings.downloadNetworkPolicy,
-            bottomContentPadding = bottomContentPadding,
-            onSelect = { policy ->
-                onUpdateSettings { it.copy(downloadNetworkPolicy = policy) }
-            },
-            onBack = { activeQualityTarget = null }
-        )
-        return
     }
 
     if (activeQualityTarget != null) {
@@ -189,11 +185,8 @@ fun SettingsScreen(
     // Precompute matching sections & rows cleanly so zero orphan dividers ever appear and empty search state works!
     val showAppMode = matches("app mode", "online", "local only", "offline", "streaming")
     val showAccountRow = matches(
-        "account", "google", "youtube", "spotify", "integrations",
-        "last.fm", "listenbrainz", "scrobble", "discord", "rich presence"
-    )
-    val showDesktopSyncRow = matches(
-        "devices", "desktop", "windows", "pc", "connect", "qr", "scan", "sync", "handoff", "switch"
+        "account", "profile", "edit profile", "avatar", "photo", "name", "google", "youtube", "spotify",
+        "integrations", "devices", "desktop", "pc", "sync", "last.fm", "listenbrainz", "scrobble", "discord", "rich presence"
     )
     val showListenTogetherRow = matches("listen together", "room", "code", "share", "sync", "friends")
 
@@ -205,78 +198,13 @@ fun SettingsScreen(
                 cat.searchKeywords.any { it.contains(q) }
         }
     }
-    val showPersonalizeHubRow = q.isEmpty() || matches(
-        "personalize", "appearance", "customize", "theme", "color", "style", "player"
-    )
 
-    val audioRows = buildList<@Composable () -> Unit> {
-        if (matches("audio", "sound", "eq", "equalizer", "pipeline", "dsp", "bass", "vocal", "treble")) {
-            add {
-                SettingsNavRow(
-                    icon = Icons.Rounded.Equalizer,
-                    title = "Sound & Equalizer",
-                    subtitle = "10-band EQ, bass & vocal controls, and DSP presets",
-                    trailingValue = when {
-                        engine.bitPerfectEnabled -> "Bit-Perfect"
-                        !engine.eqEnabled -> "Off"
-                        else -> engine.activePreset
-                    },
-                    onClick = onOpenAudioEngine
-                )
-            }
-        }
-        if (matches("bit-perfect", "direct", "dac", "usb", "exclusive", "lhdc", "lhdcv5", "ldac", "bluetooth", "hi-res", "audio")) {
-            add {
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.Usb,
-                    title = "Bit-Perfect / Direct Mode",
-                    subtitle = if (engine.activeOutputDevice.supportsBitPerfect) {
-                        val codecInfo = engine.activeOutputDevice.codecSpecLabel?.let { " ($it)" } ?: ""
-                        "Bypass DSP for pure Hi-Res PCM to ${engine.activeOutputDevice.name}$codecInfo"
-                    } else {
-                        "Available with a USB-C DAC or Hi-Res Bluetooth (LHDCv5 / LDAC / aptX)"
-                    },
-                    badgeText = if (engine.bitPerfectEnabled) "IN USE" else null,
-                    checked = engine.bitPerfectEnabled,
-                    enabled = engine.activeOutputDevice.supportsBitPerfect,
-                    onCheckedChange = onToggleBitPerfect
-                )
-            }
-        }
-        if (matches("gapless", "audio", "playback", "silence")) {
-            add {
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = "Gapless Playback",
-                    subtitle = "Zero silence between continuous album tracks",
-                    checked = engine.gaplessPlayback,
-                    onCheckedChange = onToggleGapless
-                )
-            }
-        }
-        if (matches("loudness", "normalization", "normalize", "volume", "level", "quiet", "loud", "replaygain", "audio")) {
-            add {
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.GraphicEq,
-                    title = "Normalize Volume",
-                    subtitle = if (engine.bitPerfectEnabled) {
-                        "Paused while Bit-Perfect / Direct Mode is active"
-                    } else {
-                        "Keep local files (.mp3, .flac, .wav) and streams at a steady volume"
-                    },
-                    checked = engine.loudnessNormalization,
-                    onCheckedChange = onToggleLoudness
-                )
-            }
-        }
-    }
-
-    val libraryStreamRows = buildList<@Composable () -> Unit> {
+    val streamingQuickRows = buildList<@Composable () -> Unit> {
         if (matches("wifi", "wi-fi", "streaming", "quality", "opus", "lossless")) {
             add {
                 SettingsNavRow(
                     icon = Icons.Rounded.Wifi,
-                    title = "Streaming on Wi-Fi",
+                    title = "On Wi-Fi",
                     badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnWifi) "IN USE" else null,
                     trailingValue = settings.wifiStreamingQuality.label,
                     onClick = { activeQualityTarget = "WIFI" }
@@ -287,93 +215,140 @@ fun SettingsScreen(
             add {
                 SettingsNavRow(
                     icon = Icons.Rounded.SignalCellularAlt,
-                    title = "Streaming on Mobile Data",
+                    title = "On mobile data",
                     badgeText = if (!settings.localOnlyMode && uiState.networkStatus.isOnCellular) "IN USE" else null,
                     trailingValue = settings.cellularStreamingQuality.label,
                     onClick = { activeQualityTarget = "DATA" }
                 )
             }
         }
-        if (matches("download", "wifi", "wi-fi", "data", "mobile", "cellular", "network", "offline")) {
-            add {
-                SettingsNavRow(
-                    icon = Icons.Rounded.Download,
-                    title = "Download Network",
-                    subtitle = settings.downloadNetworkPolicy.subtitle,
-                    trailingValue = settings.downloadNetworkPolicy.label,
-                    onClick = { activeQualityTarget = "DOWNLOAD_NETWORK" }
-                )
-            }
-        }
-        if (matches("download", "offline", "saved", "storage", "queue")) {
-            val downloadedCount = uiState.downloadedTracks.size
+    }
+
+    val categoryRows = buildList<@Composable () -> Unit> {
+        if (matches("download", "offline", "quality", "wi-fi", "wifi", "template", "playlist", "liked", "saved")) {
+            val dlCount = uiState.downloadedTracks.size
             val activeDlCount = uiState.downloadProgress.size
             add {
                 SettingsNavRow(
                     icon = Icons.Rounded.CloudDownload,
-                    title = "Offline Downloads",
+                    title = AudraStrings.tr(lang, "downloads"),
                     subtitle = when {
-                        activeDlCount > 0 -> "Downloading $activeDlCount ${if (activeDlCount == 1) "song" else "songs"} to Music/Audra…"
-                        downloadedCount > 0 -> "$downloadedCount ${if (downloadedCount == 1) "song" else "songs"} saved in Music/Audra"
-                        else -> "Saved to Music/Audra on your phone"
+                        activeDlCount > 0 -> "Downloading $activeDlCount songs • ${settings.extended.downloadQuality}"
+                        dlCount > 0 -> "$dlCount saved • ${settings.extended.downloadQuality} • ${settings.downloadNetworkPolicy.label}"
+                        else -> "${settings.extended.downloadQuality} • ${settings.downloadNetworkPolicy.label}"
                     },
                     badgeText = if (activeDlCount > 0) "ACTIVE" else null,
-                    trailingValue = if (activeDlCount > 0) "$activeDlCount" else "$downloadedCount",
-                    onClick = onOpenDownloads
+                    onClick = { onOpenSubPage(SettingsSubPage.DOWNLOADS) }
                 )
             }
         }
-        if (matches("local", "library", "folder", "rescan", "scan", "storage", "flac", "mp3", "wav", "device", "files")) {
+        if (matches("playback", "audio", "sound", "eq", "equalizer", "bit-perfect", "direct", "dac", "loudness", "normalize", "replaygain", "shuffle", "crossfade", "fade", "automix", "skip silence", "spatial", "gapless")) {
             add {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !uiState.isScanningLocal) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onRescanLibrary()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        tint = SettingsTextPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Local Music Library",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                            color = SettingsTextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = when {
-                                uiState.isScanningLocal -> "Scanning device storage for audio files…"
-                                uiState.localTrackCount > 0 -> "${uiState.localTrackCount} local songs · Tap to rescan folders"
-                                else -> "Tap to scan FLAC, WAV, MP3 & AAC folders"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SettingsLabelGray
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    if (uiState.isScanningLocal) {
-                        CircularProgressIndicator(
-                            color = SettingsTextPrimary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "Rescan",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = LocalAudraPalette.current.primaryGlow
-                        )
-                    }
-                }
+                SettingsNavRow(
+                    icon = Icons.Rounded.PlayCircleOutline,
+                    title = AudraStrings.tr(lang, "playback"),
+                    subtitle = buildList {
+                        if (engine.bitPerfectEnabled) add("Bit-Perfect")
+                        if (engine.loudnessNormalization) add("Normalized")
+                        if (engine.crossfadeSeconds > 0) add("Crossfade ${engine.crossfadeSeconds}s")
+                        add(if (engine.eqEnabled) "EQ: ${engine.activePreset}" else "EQ Off")
+                    }.joinToString(" • "),
+                    onClick = { onOpenSubPage(SettingsSubPage.PLAYBACK) }
+                )
+            }
+        }
+        if (matches("content", "preferences", "music-only", "video", "videos", "thumbnail", "square", "home")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.VideocamOff,
+                    title = AudraStrings.tr(lang, "content"),
+                    subtitle = if (settings.extended.preferMusicOnly) "Prefer music-only audio" else "Show music videos & audio",
+                    onClick = { onOpenSubPage(SettingsSubPage.CONTENT) }
+                )
+            }
+        }
+        if (q.isEmpty() || matches("appearance", "personalize", "customize", "theme", "color", "accent", "style", "player", "tonearm", "lyrics", "visualizer", "blur", "romanize", "home")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Palette,
+                    title = AudraStrings.tr(lang, "appearance"),
+                    subtitle = "${settings.appThemeSurface.label} • ${settings.playerVisualStyle.label} • ${settings.playerLayoutMode.label}",
+                    onClick = { onOpenAppearance(null) }
+                )
+            }
+        }
+        if (matches("performance", "refresh", "fps", "hz", "animation", "speed", "battery")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Speed,
+                    title = AudraStrings.tr(lang, "performance"),
+                    subtitle = if (settings.extended.highPerformanceMode) "High performance mode enabled" else "Balanced animations & battery",
+                    onClick = { onOpenSubPage(SettingsSubPage.PERFORMANCE) }
+                )
+            }
+        }
+        if (matches("local", "library", "folder", "rescan", "scan", "flac", "mp3", "wav", "nomedia", "short", "fast scroll", "alphabet")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.LibraryMusic,
+                    title = AudraStrings.tr(lang, "localMusic"),
+                    subtitle = when {
+                        uiState.isScanningLocal -> "Scanning device storage…"
+                        uiState.localTrackCount > 0 -> "${uiState.localTrackCount} local songs • ${settings.extended.localMusicLayout.label}"
+                        else -> "Scan folders, layout & audio filters"
+                    },
+                    onClick = { onOpenSubPage(SettingsSubPage.LOCAL_MUSIC) }
+                )
+            }
+        }
+        if (matches("storage", "cache", "clear", "song cache", "image cache", "mb", "gb", "space", "disk")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Storage,
+                    title = AudraStrings.tr(lang, "storage"),
+                    subtitle = "Song cache limit ${settings.extended.songCacheLimitMb} MB • Clear caches",
+                    onClick = { onOpenSubPage(SettingsSubPage.STORAGE) }
+                )
+            }
+        }
+        if (matches("data", "your data", "recap", "replay", "genre", "export", "import", "backup", "json", "reset", "stats", "history")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Inventory2,
+                    title = AudraStrings.tr(lang, "yourData"),
+                    subtitle = "Audra Recap, JSON export/import & stats",
+                    onClick = { onOpenSubPage(SettingsSubPage.YOUR_DATA) }
+                )
+            }
+        }
+        if (matches("misc", "miscellaneous", "swipe", "repeat", "session", "recents", "status bar", "queue history", "hide song status", "total duration", "nerds", "stats for nerds")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.MoreHoriz,
+                    title = AudraStrings.tr(lang, "misc"),
+                    subtitle = "Swipe actions, status bar, queue history & nerds stats",
+                    onClick = { onOpenSubPage(SettingsSubPage.MISC) }
+                )
+            }
+        }
+        if (matches("diagnostics", "diagnostic", "log", "bug", "debug", "report", "share")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Memory,
+                    title = AudraStrings.tr(lang, "diagnostics"),
+                    subtitle = "Export privacy-safe audio & sync log",
+                    onClick = { onOpenSubPage(SettingsSubPage.DIAGNOSTICS) }
+                )
+            }
+        }
+        if (matches("language", "english", "filipino", "español", "locale", "translate")) {
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Language,
+                    title = AudraStrings.tr(lang, "language"),
+                    trailingValue = settings.extended.appLanguage,
+                    onClick = { onOpenSubPage(SettingsSubPage.LANGUAGE) }
+                )
             }
         }
     }
@@ -386,12 +361,10 @@ fun SettingsScreen(
     val nothingMatched = q.isNotEmpty() &&
         !showAppMode &&
         !showAccountRow &&
-        !showDesktopSyncRow &&
         !showListenTogetherRow &&
-        !showPersonalizeHubRow &&
+        streamingQuickRows.isEmpty() &&
+        categoryRows.isEmpty() &&
         matchedPersonalizeShortcuts.isEmpty() &&
-        audioRows.isEmpty() &&
-        libraryStreamRows.isEmpty() &&
         !showAbout
 
     LazyColumn(
@@ -410,7 +383,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Settings",
+                    text = AudraStrings.tr(lang, "settings"),
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
@@ -441,7 +414,7 @@ fun SettingsScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search settings, tonearm, lyrics, EQ…",
+                                text = AudraStrings.tr(lang, "searchSettings"),
                                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
                                 color = SettingsLabelGray,
                                 maxLines = 1,
@@ -583,51 +556,108 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Account & Integrations + Devices & Desktop Sync + Listen Together
-        if (showAccountRow || showDesktopSyncRow || showListenTogetherRow) {
+        // 2. Account & Integrations (+ Edit Profile when signed in) + Listen Together
+        if (showAccountRow || showListenTogetherRow) {
             item {
+                val cloudAcct = settings.audraCloudAccount
+                val connectPc = uiState.audraConnect.devices.firstOrNull()
                 val accountSubtitle = when {
+                    cloudAcct != null && connectPc != null ->
+                        "${cloudAcct.email} • Connected to ${connectPc.name}"
+                    cloudAcct != null ->
+                        "${cloudAcct.email} • Auto-syncing with Audra Desktop"
                     settings.ytMusicSignedIn && settings.ytAccount != null -> settings.ytAccount.name
                     settings.spotifyConnected && settings.spotifyAccount != null -> "Spotify • ${settings.spotifyAccount.name}"
                     settings.lastFmUsername != null || settings.listenBrainzUsername != null || settings.discordTokenConfigured -> "Integrations connected"
-                    else -> "Not signed in"
-                }
-                val cloudAcct = settings.audraCloudAccount
-                val connectPc = uiState.audraConnect.devices.firstOrNull()
-                val desktopSubtitle = when {
-                    cloudAcct != null && connectPc != null ->
-                        "${cloudAcct.displayName} • Connected to ${connectPc.name}"
-                    cloudAcct != null ->
-                        "${cloudAcct.email} • Cloud sync & live PC playback active"
-                    else ->
-                        "Log in to sync Likes, Playlists & live playback across Phone & PC"
+                    else -> "Sign in with Google to sync Phone & PC"
                 }
                 SettingsCardContainer {
                     if (showAccountRow) {
-                        SettingsNavRow(
-                            icon = Icons.Rounded.PersonOutline,
-                            title = "Account & integrations",
-                            subtitle = accountSubtitle,
-                            onClick = onOpenAccountIntegrations
-                        )
+                        if (cloudAcct != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenAccountIntegrations)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                            ) {
+                                val primaryAccent = LocalAudraPalette.current.primaryGlow
+                                val badgeBg = runCatching {
+                                    Color(android.graphics.Color.parseColor(cloudAcct.avatarColor))
+                                }.getOrDefault(primaryAccent)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(badgeBg)
+                                ) {
+                                    if (!cloudAcct.avatarUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = cloudAcct.avatarUrl,
+                                            contentDescription = cloudAcct.displayName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            text = cloudAcct.displayName.take(1).uppercase(),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                            color = Color.Black
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = cloudAcct.displayName,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = SettingsTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = accountSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SettingsLabelGray,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(LocalAudraPalette.current.chipBg)
+                                        .border(0.75.dp, SettingsCardBorder, CircleShape)
+                                        .clickable(onClick = onOpenEditProfile)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit profile",
+                                        tint = SettingsTextPrimary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Edit",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = SettingsTextPrimary
+                                    )
+                                }
+                            }
+                        } else {
+                            SettingsNavRow(
+                                icon = Icons.Rounded.PersonOutline,
+                                title = "Account & integrations",
+                                subtitle = accountSubtitle,
+                                onClick = onOpenAccountIntegrations
+                            )
+                        }
                     }
-                    if (showAccountRow && (showDesktopSyncRow || showListenTogetherRow)) {
-                        SettingsRowDivider()
-                    }
-                    if (showDesktopSyncRow) {
-                        SettingsNavRow(
-                            icon = Icons.Rounded.Devices,
-                            title = "Audra Account & Devices",
-                            subtitle = desktopSubtitle,
-                            badgeText = when {
-                                connectPc != null -> "LIVE"
-                                cloudAcct != null -> "SYNCED"
-                                else -> null
-                            },
-                            onClick = onOpenDesktopSync
-                        )
-                    }
-                    if (showDesktopSyncRow && showListenTogetherRow) {
+                    if (showAccountRow && showListenTogetherRow) {
                         SettingsRowDivider()
                     }
                     if (showListenTogetherRow) {
@@ -647,60 +677,43 @@ fun SettingsScreen(
             }
         }
 
-        // 3. PERSONALIZE (Clean entry to the 9-Category Hub + Direct Search Deep-Links!)
-        if (showPersonalizeHubRow || matchedPersonalizeShortcuts.isNotEmpty()) {
+        // 3. STREAMING QUALITY QUICK ROWS (On Wi-Fi / On Mobile Data)
+        if (streamingQuickRows.isNotEmpty()) {
             item {
-                SettingsCardContainer(sectionLabel = "PERSONALIZE") {
-                    val rows = buildList<@Composable () -> Unit> {
-                        if (showPersonalizeHubRow) {
-                            add {
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Palette,
-                                    title = "Personalize",
-                                    subtitle = "${settings.appThemeSurface.label} • ${settings.playerVisualStyle.label} • ${settings.playerLayoutMode.label}",
-                                    onClick = { onOpenAppearance(null) }
-                                )
-                            }
-                        }
-                        matchedPersonalizeShortcuts.forEach { cat ->
-                            add {
-                                SettingsNavRow(
-                                    icon = cat.icon,
-                                    title = cat.title,
-                                    subtitle = cat.subtitle,
-                                    trailingValue = "Open",
-                                    onClick = { onOpenAppearance(cat) }
-                                )
-                            }
-                        }
-                    }
-                    rows.forEachIndexed { idx, row ->
+                SettingsCardContainer(sectionLabel = "AUDIO QUALITY") {
+                    streamingQuickRows.forEachIndexed { idx, row ->
                         row()
-                        if (idx < rows.lastIndex) SettingsRowDivider()
+                        if (idx < streamingQuickRows.lastIndex) SettingsRowDivider()
                     }
                 }
             }
         }
 
-        // 4. PLAYBACK & AUDIO (Clean 4-row DSP & playback section — zero dangling dividers!)
-        if (audioRows.isNotEmpty()) {
+        // 4. ALL SETTINGS CATEGORIES (Downloads, Playback, Content, Appearance, Performance, Local Music, Storage, Your Data, Misc, Diagnostics, Language)
+        if (categoryRows.isNotEmpty()) {
             item {
-                SettingsCardContainer(sectionLabel = "PLAYBACK & AUDIO") {
-                    audioRows.forEachIndexed { idx, row ->
+                SettingsCardContainer(sectionLabel = "PREFERENCES") {
+                    categoryRows.forEachIndexed { idx, row ->
                         row()
-                        if (idx < audioRows.lastIndex) SettingsRowDivider()
+                        if (idx < categoryRows.lastIndex) SettingsRowDivider()
                     }
                 }
             }
         }
 
-        // 5. STREAMING & LIBRARY (Streaming quality, download policy, offline downloads, local folder scan)
-        if (libraryStreamRows.isNotEmpty()) {
+        // 5. DIRECT APPEARANCE SEARCH DEEP-LINKS (only visible while searching specific appearance sub-items)
+        if (matchedPersonalizeShortcuts.isNotEmpty()) {
             item {
-                SettingsCardContainer(sectionLabel = "STREAMING & LIBRARY") {
-                    libraryStreamRows.forEachIndexed { idx, row ->
-                        row()
-                        if (idx < libraryStreamRows.lastIndex) SettingsRowDivider()
+                SettingsCardContainer(sectionLabel = "APPEARANCE MATCHES") {
+                    matchedPersonalizeShortcuts.forEachIndexed { idx, cat ->
+                        SettingsNavRow(
+                            icon = cat.icon,
+                            title = cat.title,
+                            subtitle = cat.subtitle,
+                            trailingValue = "Open",
+                            onClick = { onOpenAppearance(cat) }
+                        )
+                        if (idx < matchedPersonalizeShortcuts.lastIndex) SettingsRowDivider()
                     }
                 }
             }
@@ -852,7 +865,7 @@ private fun StreamQualityPickerScreen(
 }
 
 @Composable
-private fun DownloadNetworkPickerScreen(
+internal fun DownloadNetworkPickerScreen(
     selectedPolicy: DownloadNetworkPolicy,
     bottomContentPadding: Dp,
     onSelect: (DownloadNetworkPolicy) -> Unit,

@@ -349,6 +349,10 @@ class OfflineDownloadManager(
         track: Track,
         resolved: ResolvedAudioStream,
         offlineLyrics: List<LyricLine> = track.lyrics,
+        fileFolderTemplate: String = "{albumartist}/{album}/{artist} - {title}",
+        playlistName: String? = null,
+        playlistTemplate: String = "Playlists/{playlist}/{tracknumber} - {artist} - {title}",
+        trackNumber: Int? = null,
         isOnline: () -> Boolean,
         onProgress: (downloadedBytes: Long, totalBytes: Long, progress: Float) -> Unit
     ): StagedDownloadOutcome = withContext(Dispatchers.IO) {
@@ -362,11 +366,28 @@ class OfflineDownloadManager(
         }
         val cleanArtist = sanitizeFileComponent(track.artist.ifBlank { "Unknown Artist" })
         val cleanTitle = sanitizeFileComponent(track.title.ifBlank { track.id })
-        val displayFileName = "$cleanArtist - $cleanTitle.$ext"
         val durationSec = if (resolved.durationSec > 0) resolved.durationSec else track.durationSec
         val albumName = track.album
             .takeIf { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) && !it.equals("Radio Mix", ignoreCase = true) }
             ?: "Audra Downloads"
+        val cleanAlbum = sanitizeFileComponent(albumName)
+        val rawTemplate = if (!playlistName.isNullOrBlank()) playlistTemplate else fileFolderTemplate
+        val cleanPlaylist = sanitizeFileComponent(playlistName.orEmpty().ifBlank { "Playlist" })
+        val trackNumStr = (trackNumber ?: 1).coerceAtLeast(1).toString().padStart(2, '0')
+        val expandedParts = rawTemplate
+            .replace("{albumartist}", cleanArtist, ignoreCase = true)
+            .replace("{artist}", cleanArtist, ignoreCase = true)
+            .replace("{album}", cleanAlbum, ignoreCase = true)
+            .replace("{title}", cleanTitle, ignoreCase = true)
+            .replace("{playlist}", cleanPlaylist, ignoreCase = true)
+            .replace("{tracknumber}", trackNumStr, ignoreCase = true)
+            .split('/', '\\')
+            .map { sanitizeFileComponent(it) }
+            .filter { it.isNotBlank() }
+        val displayFileName = "${expandedParts.lastOrNull() ?: "$cleanArtist - $cleanTitle"}.$ext"
+        val relativeSubdir = if (expandedParts.size > 1) {
+            expandedParts.dropLast(1).joinToString("/")
+        } else ""
 
         val partFile = stagingPartFile(track.id)
         val metaFile = stagingMetaFile(track.id)
@@ -441,7 +462,7 @@ class OfflineDownloadManager(
             )
         }
 
-        // Commit verified file atomically into Music/Audra/ (or private fallback)
+        // Commit verified file atomically into Music/Audra/<Subdir>/ (or private fallback)
         val savedResult: Pair<String, String>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             commitStagedToPublicMediaStore(
                 stagedFile = partFile,
@@ -450,7 +471,8 @@ class OfflineDownloadManager(
                 title = track.title,
                 artist = track.artist,
                 album = albumName,
-                durationMs = (durationSec.coerceAtLeast(0)) * 1000L
+                durationMs = (durationSec.coerceAtLeast(0)) * 1000L,
+                relativeSubdir = relativeSubdir
             )
         } else {
             commitStagedToLegacyPublicMusic(
@@ -696,9 +718,15 @@ class OfflineDownloadManager(
         title: String,
         artist: String,
         album: String,
-        durationMs: Long
+        durationMs: Long,
+        relativeSubdir: String = ""
     ): Pair<String, String>? {
         val resolver = appContext.contentResolver
+        val relPath = if (relativeSubdir.isNotBlank()) {
+            "${Environment.DIRECTORY_MUSIC}/Audra/$relativeSubdir"
+        } else {
+            "${Environment.DIRECTORY_MUSIC}/Audra"
+        }
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
@@ -708,7 +736,7 @@ class OfflineDownloadManager(
             if (durationMs > 0L) put(MediaStore.Audio.Media.DURATION, durationMs)
             put(MediaStore.Audio.Media.IS_MUSIC, 1)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Audra")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, relPath)
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
         }

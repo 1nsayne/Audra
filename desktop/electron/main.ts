@@ -2,10 +2,10 @@ import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, session } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeTheme, session, shell } from "electron";
 import { AudraAuthStore } from "./authStore";
 import { AudraSupabaseCloud } from "./supabaseCloud";
-import { scanLocalAudioFolder } from "./localMusic";
+import { scanLocalAudioFolder, type LocalScanOptions } from "./localMusic";
 import {
   fetchSpotifyAccessToken,
   fetchSpotifyPlaylistTracks,
@@ -14,6 +14,7 @@ import {
   importSpotifyLink,
 } from "./spotify";
 import {
+  clearStreamCache,
   fetchArtistSpotlight,
   fetchCollectionTracks,
   fetchNewReleases,
@@ -35,6 +36,77 @@ import {
 
 // Cache for taste-seeded Local PC Profile mixes so clicking any card loads instantaneously
 const localProfileMixCache = new Map<string, DesktopTrack[]>();
+
+// Bounded LRU Disk Song Cache (respects Settings -> Storage -> Song cache limit)
+let songCacheLimitMb = 512;
+function getSongCacheDir(): string {
+  const dir = path.join(app.getPath("userData"), "audra-song-cache");
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+function getDownloadsRootDir(): string {
+  const dir = path.join(app.getPath("music"), "Audra");
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+function sanitizeFilePart(raw: string, fallback: string): string {
+  const cleaned = String(raw || "")
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 72);
+  return cleaned || fallback;
+}
+function evictSongCacheLru(): void {
+  try {
+    const dir = getSongCacheDir();
+    const maxBytes = Math.max(32, songCacheLimitMb) * 1024 * 1024;
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => /\.(webm|m4a|mp3|opus)$/i.test(f))
+      .map((f) => {
+        const full = path.join(dir, f);
+        const st = fs.statSync(full);
+        return { full, name: f, size: st.size, mtimeMs: st.mtimeMs };
+      })
+      .sort((a, b) => a.mtimeMs - b.mtimeMs);
+    let total = files.reduce((s, f) => s + f.size, 0);
+    for (const f of files) {
+      if (total <= maxBytes) break;
+      try {
+        fs.unlinkSync(f.full);
+        const metaPath = f.full.replace(/\.[^.]+$/, ".json");
+        if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
+        total -= f.size;
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+function findCachedAudioFile(videoId: string): { filePath: string; mime: string } | null {
+  try {
+    const dir = getSongCacheDir();
+    for (const ext of ["webm", "m4a", "mp3", "opus"]) {
+      const p = path.join(dir, `${videoId}.${ext}`);
+      if (fs.existsSync(p) && fs.statSync(p).size >= 16384) {
+        const now = new Date();
+        try {
+          fs.utimesSync(p, now, now);
+        } catch {
+          // ignore
+        }
+        const mime = ext === "webm" || ext === "opus" ? "audio/webm" : ext === "m4a" ? "audio/mp4" : "audio/mpeg";
+        return { filePath: p, mime };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 async function buildLocalProfilePersonalizedHome(
   profileName: string,
@@ -213,21 +285,61 @@ function startAudioProxy(): Promise<number> {
         return;
       }
 
-      // 2) YouTube Music stream proxy endpoint
+      // 2) YouTube Music stream proxy endpoint (with bounded LRU disk cache + bitrate cap!)
       if (urlObj.pathname === "/stream") {
         const videoId = urlObj.searchParams.get("videoId") || "";
         const force = urlObj.searchParams.get("refresh") === "1";
+        const maxBitrateParam = Number.parseInt(urlObj.searchParams.get("maxBitrate") || "99999", 10);
+        const maxBitrateKbps = Number.isFinite(maxBitrateParam) && maxBitrateParam > 0 ? maxBitrateParam : 99999;
         if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
           res.writeHead(400);
           res.end("Invalid videoId");
           return;
         }
-        const resolved = await resolveAudioStream(videoId, force);
+
+        // Serve directly from LRU disk cache when available (instant 0ms seek & offline replay!)
+        if (!force) {
+          const cached = findCachedAudioFile(videoId);
+          if (cached) {
+            const stat = fs.statSync(cached.filePath);
+            const total = stat.size;
+            const range = req.headers.range;
+            if (range) {
+              const match = /bytes=(\d*)-(\d*)/.exec(range);
+              const start = match && match[1] ? Number.parseInt(match[1], 10) : 0;
+              const end = match && match[2] ? Math.min(Number.parseInt(match[2], 10), total - 1) : total - 1;
+              res.writeHead(206, {
+                "Access-Control-Allow-Origin": "*",
+                "Content-Range": `bytes ${start}-${end}/${total}`,
+                "Accept-Ranges": "bytes",
+                "Content-Length": end - start + 1,
+                "Content-Type": cached.mime,
+              });
+              fs.createReadStream(cached.filePath, { start, end }).pipe(res);
+            } else {
+              res.writeHead(200, {
+                "Access-Control-Allow-Origin": "*",
+                "Content-Length": total,
+                "Accept-Ranges": "bytes",
+                "Content-Type": cached.mime,
+              });
+              fs.createReadStream(cached.filePath).pipe(res);
+            }
+            return;
+          }
+        }
+
+        const resolved = await resolveAudioStream(videoId, force, "PH", maxBitrateKbps);
         if (!resolved?.streamUrl) {
           res.writeHead(502);
           res.end("Stream unavailable");
           return;
         }
+
+        const isFullStartRange = !req.headers.range || req.headers.range === "bytes=0-";
+        const ext = /webm|opus/i.test(resolved.mimeType) ? "webm" : "m4a";
+        const cachePartPath = path.join(getSongCacheDir(), `${videoId}.${ext}.part`);
+        const cacheFinalPath = path.join(getSongCacheDir(), `${videoId}.${ext}`);
 
         const upstreamHeaders: Record<string, string> = {
           "User-Agent": VISIONOS_UA,
@@ -256,13 +368,76 @@ function startAudioProxy(): Promise<number> {
             if (upRes.headers["content-length"]) headers["Content-Length"] = upRes.headers["content-length"];
             if (upRes.headers["content-range"]) headers["Content-Range"] = upRes.headers["content-range"];
             res.writeHead(upRes.statusCode || 200, headers);
+
+            let cacheWriter: fs.WriteStream | null = null;
+            const shouldTee =
+              isFullStartRange &&
+              (upRes.statusCode === 200 || upRes.statusCode === 206) &&
+              !fs.existsSync(cacheFinalPath);
+            if (shouldTee) {
+              try {
+                cacheWriter = fs.createWriteStream(cachePartPath);
+              } catch {
+                cacheWriter = null;
+              }
+            }
+
+            let aborted = false;
+            upRes.on("data", (chunk: Buffer) => {
+              if (cacheWriter && !aborted) {
+                try {
+                  cacheWriter.write(chunk);
+                } catch {
+                  aborted = true;
+                }
+              }
+            });
+            upRes.on("end", () => {
+              if (cacheWriter && !aborted) {
+                cacheWriter.end(() => {
+                  try {
+                    const expectedLen = Number.parseInt(String(upRes.headers["content-length"] || "0"), 10);
+                    const actualLen = fs.existsSync(cachePartPath) ? fs.statSync(cachePartPath).size : 0;
+                    if (actualLen >= 16384 && (expectedLen <= 0 || actualLen >= expectedLen * 0.96)) {
+                      fs.renameSync(cachePartPath, cacheFinalPath);
+                      fs.writeFileSync(
+                        path.join(getSongCacheDir(), `${videoId}.json`),
+                        JSON.stringify({
+                          videoId,
+                          codec: resolved.codec,
+                          bitrateKbps: resolved.bitrateKbps,
+                          sampleRateHz: resolved.sampleRateHz,
+                          cachedAt: Date.now(),
+                        })
+                      );
+                      evictSongCacheLru();
+                    } else if (fs.existsSync(cachePartPath)) {
+                      fs.unlinkSync(cachePartPath);
+                    }
+                  } catch {
+                    // ignore
+                  }
+                });
+              }
+            });
+            req.on("close", () => {
+              aborted = true;
+              upReq.destroy();
+              if (cacheWriter) {
+                cacheWriter.destroy();
+                try {
+                  if (fs.existsSync(cachePartPath)) fs.unlinkSync(cachePartPath);
+                } catch {
+                  // ignore
+                }
+              }
+            });
             upRes.pipe(res);
           });
           upReq.on("error", () => {
             if (!res.headersSent) res.writeHead(502);
             res.end();
           });
-          req.on("close", () => upReq.destroy());
         };
         proxyUpstream(resolved.streamUrl);
         return;
@@ -343,6 +518,9 @@ async function createWindow(): Promise<void> {
     await mainWindow.loadFile(path.join(__dirname, "../dist/index.html"));
   }
 
+  mainWindow.on("maximize", () => sendToRenderer("window:maximizeChanged", true));
+  mainWindow.on("unmaximize", () => sendToRenderer("window:maximizeChanged", false));
+
   // Register Windows hardware media keys
   for (const key of ["MediaPlayPause", "MediaNextTrack", "MediaPreviousTrack"]) {
     try {
@@ -360,10 +538,20 @@ ipcMain.handle("window:maximize", () => {
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
   else mainWindow.maximize();
 });
+ipcMain.handle("window:isMaximized", () => mainWindow?.isMaximized() ?? false);
 ipcMain.handle("window:close", () => mainWindow?.close());
+ipcMain.handle("window:setTheme", (_, mode: string) => {
+  const m = String(mode || "AMOLED").toUpperCase();
+  const bg = m === "LIGHT" ? "#f3f3f6" : m === "DARK" ? "#121216" : "#000000";
+  nativeTheme.themeSource = m === "LIGHT" ? "light" : "dark";
+  mainWindow?.setBackgroundColor(bg);
+});
+ipcMain.handle("app:getVersion", () => app.getVersion());
 ipcMain.handle("audio:proxyBase", () => `http://127.0.0.1:${proxyPort}`);
 
-ipcMain.handle("ytm:search", (_, query: string) => searchYouTubeMusic(query));
+ipcMain.handle("ytm:search", (_, query: string, preferMusicOnly = true) =>
+  searchYouTubeMusic(query, "PH", 20, preferMusicOnly)
+);
 ipcMain.handle("ytm:findVerified", (_, title: string, artist: string, durationSec: number) =>
   findVerifiedYouTubeTrackMatch(title, artist, durationSec)
 );
@@ -402,6 +590,18 @@ ipcMain.handle("auth:cloudSignIn", async (_, email: string, password: string) =>
   return { ...res, accounts: getFullAccountsState() };
 });
 
+ipcMain.handle("auth:cloudSignInGoogle", async () => {
+  if (!cloudClient) return { ok: false, error: "Audra Cloud is initializing" };
+  const res = await cloudClient.signInWithGoogle(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+  return { ...res, accounts: getFullAccountsState() };
+});
+
 ipcMain.handle(
   "auth:cloudSignUp",
   async (_, email: string, password: string, displayName: string, favoriteArtists: string[] = []) => {
@@ -417,9 +617,225 @@ ipcMain.handle("auth:cloudSignOut", async () => {
   return getFullAccountsState();
 });
 
-ipcMain.handle("auth:cloudUpdateProfile", async (_, displayName: string, favoriteArtists: string[]) => {
-  if (cloudClient) await cloudClient.updateProfile(displayName, favoriteArtists);
-  return getFullAccountsState();
+ipcMain.handle(
+  "auth:cloudUpdateProfile",
+  async (
+    _,
+    displayName: string,
+    favoriteArtists: string[],
+    avatarColor?: string,
+    avatarUrl?: string | null
+  ) => {
+    if (!cloudClient) return { ok: false, error: "Audra Cloud is initializing", accounts: getFullAccountsState() };
+    const res = await cloudClient.updateProfile(displayName, favoriteArtists, avatarColor, avatarUrl);
+    return { ...res, accounts: getFullAccountsState() };
+  }
+);
+
+ipcMain.handle("auth:cloudUploadAvatar", async (_, base64Jpeg: string) => {
+  if (!cloudClient) return { ok: false, error: "Audra Cloud is initializing" };
+  return cloudClient.uploadProfileAvatar(base64Jpeg);
+});
+
+ipcMain.handle("auth:cloudRemoveAvatar", async () => {
+  if (!cloudClient) return { ok: false };
+  return cloudClient.removeProfileAvatar();
+});
+
+ipcMain.handle("storage:clearImageCache", async () => {
+  try {
+    await session.defaultSession.clearCache();
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Could not clear cache" };
+  }
+});
+
+ipcMain.handle("storage:clearSongCache", async () => {
+  localProfileMixCache.clear();
+  clearStreamCache();
+  let freedBytes = 0;
+  try {
+    const dir = getSongCacheDir();
+    for (const f of fs.readdirSync(dir)) {
+      const full = path.join(dir, f);
+      try {
+        const st = fs.statSync(full);
+        if (st.isFile()) {
+          fs.unlinkSync(full);
+          freedBytes += st.size;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { ok: true, freedMb: Number((freedBytes / (1024 * 1024)).toFixed(1)) };
+});
+
+ipcMain.handle("storage:setSongCacheLimit", (_, limitMb: number) => {
+  songCacheLimitMb = Math.max(128, Math.min(2048, Math.round(limitMb || 512)));
+  evictSongCacheLru();
+  return { ok: true, limitMb: songCacheLimitMb };
+});
+
+ipcMain.handle("storage:getCachedSongs", () => {
+  const dir = getSongCacheDir();
+  const items: Array<{ videoId: string; filePath: string; sizeBytes: number; codec: string; bitrateKbps: number }> = [];
+  let totalBytes = 0;
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!/\.(webm|m4a|mp3|opus)$/i.test(f)) continue;
+      const full = path.join(dir, f);
+      const st = fs.statSync(full);
+      totalBytes += st.size;
+      const videoId = f.replace(/\.[^.]+$/, "");
+      let codec = f.endsWith(".webm") ? "OPUS" : "AAC";
+      let bitrateKbps = 160;
+      const metaPath = path.join(dir, `${videoId}.json`);
+      if (fs.existsSync(metaPath)) {
+        try {
+          const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+          if (meta.codec) codec = meta.codec;
+          if (meta.bitrateKbps) bitrateKbps = meta.bitrateKbps;
+        } catch {
+          // ignore
+        }
+      }
+      items.push({ videoId, filePath: full, sizeBytes: st.size, codec, bitrateKbps });
+    }
+  } catch {
+    // ignore
+  }
+  return { items, totalMb: Number((totalBytes / (1024 * 1024)).toFixed(1)), folderPath: dir };
+});
+
+ipcMain.handle("storage:openCacheFolder", async () => {
+  await shell.openPath(getSongCacheDir());
+  return { ok: true };
+});
+
+ipcMain.handle("cloud:clearRecents", async () => {
+  if (!cloudClient) return { ok: false };
+  const ok = await cloudClient.clearCloudRecents();
+  return { ok };
+});
+
+ipcMain.handle(
+  "downloads:downloadTrack",
+  async (
+    _,
+    track: DesktopTrack,
+    opts?: {
+      quality?: "LOSSLESS" | "HIGH" | "NORMAL";
+      fileFolderTemplate?: string;
+      playlistTemplate?: string;
+      playlistName?: string;
+      trackNumber?: number;
+    }
+  ) => {
+    const vid = track?.youtubeVideoId;
+    if (!vid) return { ok: false, error: "Only online tracks can be downloaded." };
+    const quality = opts?.quality || "LOSSLESS";
+    const maxBitrate = quality === "NORMAL" ? 128 : quality === "HIGH" ? 256 : 99999;
+    const resolved = await resolveAudioStream(vid, false, "PH", maxBitrate);
+    if (!resolved?.streamUrl) return { ok: false, error: "Could not resolve audio stream." };
+
+    const ext = /webm|opus/i.test(resolved.mimeType) ? "webm" : "m4a";
+    const root = getDownloadsRootDir();
+    const artist = sanitizeFilePart(track.artist, "Unknown Artist");
+    const album = sanitizeFilePart(track.album, "Singles");
+    const title = sanitizeFilePart(track.title, vid);
+    const trackNo = String(opts?.trackNumber || 1).padStart(2, "0");
+
+    const rawTemplate = opts?.playlistName
+      ? opts?.playlistTemplate || "Playlists/{playlist}/{tracknumber} - {artist} - {title}"
+      : opts?.fileFolderTemplate || "{albumartist}/{album}/{artist} - {title}";
+
+    const relPath = rawTemplate
+      .replace(/\{albumartist\}/gi, artist)
+      .replace(/\{artist\}/gi, artist)
+      .replace(/\{album\}/gi, album)
+      .replace(/\{title\}/gi, title)
+      .replace(/\{playlist\}/gi, sanitizeFilePart(opts?.playlistName || "Playlist", "Playlist"))
+      .replace(/\{tracknumber\}/gi, trackNo)
+      .split(/[\\/]/)
+      .map((seg) => sanitizeFilePart(seg, "Track"))
+      .filter(Boolean);
+
+    const destPath = path.join(root, ...relPath) + `.${ext}`;
+    const destDir = path.dirname(destPath);
+    if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+
+    try {
+      const resp = await fetch(resolved.streamUrl, {
+        headers: { "User-Agent": VISIONOS_UA },
+      });
+      if (!resp.ok || !resp.body) {
+        return { ok: false, error: `Download failed (HTTP ${resp.status})` };
+      }
+      const buf = Buffer.from(await resp.arrayBuffer());
+      fs.writeFileSync(destPath, buf);
+      return { ok: true, filePath: destPath, sizeBytes: buf.length };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Network error during download." };
+    }
+  }
+);
+
+ipcMain.handle("downloads:list", () => {
+  return scanLocalAudioFolder(getDownloadsRootDir(), {
+    filterNonMusicAudio: false,
+    ignoreShortAudioSec: 0,
+    skipNomediaFolders: false,
+  });
+});
+
+ipcMain.handle("downloads:openFolder", async () => {
+  await shell.openPath(getDownloadsRootDir());
+  return { ok: true, folderPath: getDownloadsRootDir() };
+});
+
+ipcMain.handle("data:exportJson", async (_, jsonContent: string, defaultName = "audra-backup.json") => {
+  if (!mainWindow) return { ok: false, canceled: true };
+  const res = await dialog.showSaveDialog(mainWindow, {
+    title: "Export Audra Data",
+    defaultPath: defaultName,
+    filters: [{ name: "JSON Backup", extensions: ["json"] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  fs.writeFileSync(res.filePath, jsonContent, "utf8");
+  return { ok: true, filePath: res.filePath };
+});
+
+ipcMain.handle("data:importJson", async () => {
+  if (!mainWindow) return { ok: false, canceled: true };
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: "Import Audra Data",
+    properties: ["openFile"],
+    filters: [{ name: "JSON Backup", extensions: ["json"] }],
+  });
+  if (res.canceled || res.filePaths.length === 0) return { ok: false, canceled: true };
+  const stat = fs.statSync(res.filePaths[0]);
+  if (stat.size > 10 * 1024 * 1024) {
+    return { ok: false, error: "Backup file is too large (max 10 MB)." };
+  }
+  const content = fs.readFileSync(res.filePaths[0], "utf8");
+  return { ok: true, content };
+});
+
+ipcMain.handle("data:exportDiagnosticLog", async (_, logText: string, defaultName = "audra-diagnostics.txt") => {
+  if (!mainWindow) return { ok: false, canceled: true };
+  const res = await dialog.showSaveDialog(mainWindow, {
+    title: "Export Diagnostic Log",
+    defaultPath: defaultName,
+    filters: [{ name: "Text Log", extensions: ["txt", "log"] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  fs.writeFileSync(res.filePath, logText, "utf8");
+  return { ok: true, filePath: res.filePath };
 });
 
 ipcMain.handle("auth:cloudPullLibrary", async () => {
@@ -586,8 +1002,8 @@ ipcMain.handle("auth:fetchSpotifyTracks", async (_, playlistId: string) => {
 });
 
 ipcMain.handle("auth:importSpotifyLink", async (_, rawUrl: string) => importSpotifyLink(rawUrl));
-ipcMain.handle("ytm:resolveStream", (_, videoId: string, forceRefresh: boolean) =>
-  resolveAudioStream(videoId, forceRefresh)
+ipcMain.handle("ytm:resolveStream", (_, videoId: string, forceRefresh: boolean, maxBitrateKbps = 99999) =>
+  resolveAudioStream(videoId, forceRefresh, "PH", maxBitrateKbps)
 );
 ipcMain.handle("ytm:lyrics", (_, title: string, artist: string, durationSec: number) =>
   fetchSyncedLyrics(title, artist, durationSec)
@@ -602,11 +1018,11 @@ ipcMain.handle("local:pickFolder", async () => {
   return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
 });
 
-ipcMain.handle("local:scan", (_, folders: string[]) => {
+ipcMain.handle("local:scan", (_, folders: string[], options?: LocalScanOptions) => {
   const seen = new Set<string>();
   const all = [];
   for (const f of folders) {
-    for (const track of scanLocalAudioFolder(f)) {
+    for (const track of scanLocalAudioFolder(f, options || {})) {
       if (!seen.has(track.id)) {
         seen.add(track.id);
         all.push(track);

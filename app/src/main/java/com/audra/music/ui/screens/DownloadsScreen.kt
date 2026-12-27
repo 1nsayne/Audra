@@ -200,7 +200,7 @@ fun DownloadsScreen(
             .fillMaxSize()
             .background(bgColor)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
+        contentPadding = PaddingValues(top = 8.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         // Header
@@ -208,7 +208,7 @@ fun DownloadsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 18.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -244,14 +244,14 @@ fun DownloadsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "Downloads",
                     style = MaterialTheme.typography.displaySmall.copy(
-                        fontSize = 34.sp,
+                        fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.7).sp
+                        letterSpacing = (-0.6).sp
                     ),
                     color = textPrimary
                 )

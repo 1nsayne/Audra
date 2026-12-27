@@ -56,8 +56,10 @@ import com.audra.music.data.model.AudioSource
 import com.audra.music.data.model.CollectionType
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.LibrarySourceFilter
+import com.audra.music.data.model.LocalMusicLayoutMode
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.Track
+import com.audra.music.ui.theme.AudraStrings
 import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.AudraFilterChip
 import com.audra.music.ui.components.TrackRow
@@ -215,7 +217,7 @@ fun LibraryScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Library",
+                        text = AudraStrings.tr(uiState.settings.extended.appLanguage, "library"),
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 25.sp,
@@ -359,35 +361,67 @@ fun LibraryScreen(
             }
         }
 
-        // Category Underline Tabs (Songs / Albums / Playlists / Artists / Folders)
+        // Category Layout: honors Local Music -> Layout (Tabs vs Menu pills)
         item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                items(LibraryCategoryTab.entries) { tab ->
-                    val selected = uiState.libraryCategoryTab == tab
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clickable { onSelectCategoryTab(tab) }
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) AudraTextPrimary else AudraTextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Box(
+            if (uiState.settings.extended.localMusicLayout == LocalMusicLayoutMode.MENU) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(LibraryCategoryTab.entries) { tab ->
+                        val selected = uiState.libraryCategoryTab == tab
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .width(28.dp)
-                                .height(2.5.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) AudraTextPrimary else Color.Transparent)
-                        )
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) accent.copy(alpha = 0.18f) else AudraSurfaceElevated)
+                                .border(
+                                    width = if (selected) 1.dp else 0.6.dp,
+                                    color = if (selected) accent else AudraGlassBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onSelectCategoryTab(tab) }
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) accent else AudraTextPrimary
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    items(LibraryCategoryTab.entries) { tab ->
+                        val selected = uiState.libraryCategoryTab == tab
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clickable { onSelectCategoryTab(tab) }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) AudraTextPrimary else AudraTextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(28.dp)
+                                    .height(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) AudraTextPrimary else Color.Transparent)
+                            )
+                        }
                     }
                 }
             }
@@ -740,6 +774,63 @@ fun LibraryScreen(
             }
 
             LibraryCategoryTab.FOLDERS -> {
+                if (uiState.settings.extended.showCachedSongsFolder && uiState.prefetchedVideoIds.isNotEmpty()) {
+                    item(key = "cached_songs_smart_folder") {
+                        val cachedTracks = uiState.tracks.filter {
+                            !it.youtubeVideoId.isNullOrBlank() && it.youtubeVideoId in uiState.prefetchedVideoIds
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(accent.copy(alpha = 0.12f))
+                                .border(0.75.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    if (cachedTracks.isNotEmpty()) {
+                                        onPlayTrack(cachedTracks.first(), cachedTracks)
+                                    }
+                                }
+                                .padding(14.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(accent.copy(alpha = 0.2f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = AudraStrings.tr(uiState.settings.extended.appLanguage, "cachedSongs"),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = AudraTextPrimary
+                                )
+                                Text(
+                                    text = "${uiState.prefetchedVideoIds.size} cached audio streams on disk",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AudraTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "CACHE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = accent
+                            )
+                        }
+                    }
+                }
                 items(uiState.localFolders) { (path, count) ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

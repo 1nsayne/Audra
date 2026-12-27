@@ -185,6 +185,7 @@ class AudraPlaybackService : MediaSessionService() {
         serviceScope.launch {
             AudraEngineBridge.dspConfig.collectLatest { cfg ->
                 loudnessProcessor.setEnabled(cfg.loudnessNormalization && !cfg.bitPerfectEnabled)
+                runCatching { player.skipSilenceEnabled = cfg.skipSilence && !cfg.bitPerfectEnabled }
                 if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
                     dsp.attachToSession(player.audioSessionId, cfg)
                     AudraEngineBridge.setDspAttached(dsp.isAttached)
@@ -405,6 +406,12 @@ class AudraPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val currentPlayer = mediaSession?.player
+        val stopOnClose = AudraEngineBridge.dspConfig.value.stopMusicOnCloseFromRecents
+        if (stopOnClose) {
+            runCatching { currentPlayer?.pause() }
+            stopSelf()
+            return
+        }
         if (currentPlayer == null || !currentPlayer.playWhenReady || currentPlayer.playbackState == Player.STATE_ENDED) {
             stopSelf()
         }
@@ -477,6 +484,8 @@ class AudraPlaybackService : MediaSessionService() {
      */
     @Suppress("DEPRECATION")
     private fun extractReplayGainHint(metadata: Metadata?): Pair<Float, Boolean>? {
+        val rgMode = AudraEngineBridge.dspConfig.value.replayGainMode.uppercase()
+        if (rgMode == "OFF") return null
         if (metadata == null || metadata.length() == 0) return null
         var trackRgDb: Float? = null
         var trackR128Db: Float? = null
@@ -524,12 +533,33 @@ class AudraPlaybackService : MediaSessionService() {
             }
         }
 
-        return when {
-            trackRgDb != null -> trackRgDb!! to false
-            trackR128Db != null -> trackR128Db!! to true
-            albumRgDb != null -> albumRgDb!! to false
-            albumR128Db != null -> albumR128Db!! to true
-            else -> null
+        return when (rgMode) {
+            "ALBUM" -> when {
+                albumRgDb != null -> albumRgDb!! to false
+                albumR128Db != null -> albumR128Db!! to true
+                trackRgDb != null -> trackRgDb!! to false
+                trackR128Db != null -> trackR128Db!! to true
+                else -> null
+            }
+            "SMART" -> {
+                val preferAlbum = !AudraEngineBridge.shuffleEnabled.value
+                if (preferAlbum && (albumRgDb != null || albumR128Db != null)) {
+                    if (albumRgDb != null) albumRgDb!! to false else albumR128Db!! to true
+                } else when {
+                    trackRgDb != null -> trackRgDb!! to false
+                    trackR128Db != null -> trackR128Db!! to true
+                    albumRgDb != null -> albumRgDb!! to false
+                    albumR128Db != null -> albumR128Db!! to true
+                    else -> null
+                }
+            }
+            else -> when { // TRACK
+                trackRgDb != null -> trackRgDb!! to false
+                trackR128Db != null -> trackR128Db!! to true
+                albumRgDb != null -> albumRgDb!! to false
+                albumR128Db != null -> albumR128Db!! to true
+                else -> null
+            }
         }
     }
 

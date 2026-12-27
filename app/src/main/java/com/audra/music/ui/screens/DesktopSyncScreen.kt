@@ -1,5 +1,7 @@
 package com.audra.music.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -93,6 +96,7 @@ fun DesktopSyncScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onCloudSignIn: (email: String, password: String, onResult: (CloudAuthOutcome) -> Unit) -> Unit,
+    onCloudSignInGoogle: (onLaunchBrowser: (String) -> Unit, onError: (String) -> Unit) -> Unit,
     onCloudSignUp: (
         email: String,
         password: String,
@@ -107,6 +111,7 @@ fun DesktopSyncScreen(
     onSetRemoteVolume: (Int) -> Unit
 ) {
     val palette = LocalAudraPalette.current
+    val context = LocalContext.current
     val connect = uiState.audraConnect
     val account = uiState.settings.audraCloudAccount
     val accentGreen = Color(0xFF1ED760)
@@ -180,6 +185,85 @@ fun DesktopSyncScreen(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // Continue with Google (real system browser PKCE OAuth)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White)
+                            .clickable(enabled = !busy) {
+                                errorMsg = null
+                                infoMsg = null
+                                busy = true
+                                onCloudSignInGoogle(
+                                    { authUrl ->
+                                        busy = false
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            )
+                                        }.onFailure {
+                                            errorMsg = "Could not open browser for Google Sign-In."
+                                        }
+                                    },
+                                    { err ->
+                                        busy = false
+                                        errorMsg = err
+                                    }
+                                )
+                            }
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFF3F4F6))
+                        ) {
+                            Text(
+                                text = "G",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                                color = Color(0xFF4285F4)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Continue with Google",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = Color.Black
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(0.75.dp)
+                                .background(palette.borderColor)
+                        )
+                        Text(
+                            text = "OR",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = palette.textSecondary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(0.75.dp)
+                                .background(palette.borderColor)
+                        )
+                    }
+
                     // Pill Mode Switcher (Log in | Sign up)
                     Row(
                         modifier = Modifier

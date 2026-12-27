@@ -58,6 +58,16 @@
                     android:host="spotify-callback" />
             </intent-filter>
 
+            <!-- Supabase Google OAuth PKCE deep-link callback (system browser -> Audra) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="audra"
+                    android:host="auth-callback" />
+            </intent-filter>
+
             <!-- Direct Share -> Audra from the Spotify app -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

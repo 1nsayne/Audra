@@ -12,6 +12,10 @@ export interface DesktopTrack {
   bitrateKbps?: number;
   sampleRateHz?: number;
   isHiRes?: boolean;
+  isVideo?: boolean;
+  replayGainTrackDb?: number | null;
+  replayGainAlbumDb?: number | null;
+  downloadedPath?: string | null;
 }
 
 export interface DesktopLyricLine {
@@ -56,6 +60,7 @@ export interface AudraCloudAccount {
   email: string;
   displayName: string;
   avatarColor: string;
+  avatarUrl?: string | null;
   favoriteArtists: string[];
 }
 
@@ -140,6 +145,115 @@ export type VisualMode = "VINYL" | "CD" | "CASSETTE" | "SPECTRUM" | "ARTWORK";
 export type NavTab = "HOME" | "SEARCH" | "EXPLORE" | "COLLECTION" | "LOCAL" | "LIKED" | "CONNECT" | "SETTINGS";
 export type RightPanelTab = "NOW_PLAYING" | "QUEUE" | "DEVICES";
 export type DesktopAccentKey = "EMERALD" | "CRIMSON" | "CYAN" | "VIOLET" | "AMBER";
+export type ReplayGainMode = "OFF" | "TRACK" | "ALBUM" | "SMART";
+export type AutomixPerfMode = "BATTERY" | "BALANCED" | "HIGH";
+export type DesktopThemeMode = "AMOLED" | "DARK" | "LIGHT";
+
+export interface DesktopSettings {
+  // Streaming & Downloads
+  streamingQuality: "LOSSLESS" | "HIGH" | "MEDIUM" | "LOW";
+  downloadQuality: "LOSSLESS" | "HIGH" | "NORMAL";
+  fileFolderTemplate: string;
+  playlistTemplate: string;
+  keepPlaylistsUpdated: boolean;
+  downloadLikedSongs: boolean;
+  // Playback
+  audioOutputDeviceId: string;
+  gaplessPlayback: boolean;
+  replayGainMode: ReplayGainMode;
+  playResetsShuffle: boolean;
+  continueToNextAlbum: boolean;
+  crossfadeSec: number;
+  fadeOnPlayPauseMs: number;
+  automixEnabled: boolean;
+  automixPerformance: AutomixPerfMode;
+  skipSilence: boolean;
+  fadeOutBeforePausing: boolean;
+  spatialAudio: boolean;
+  // Content Preferences
+  preferMusicOnly: boolean;
+  hideVideosFromHome: boolean;
+  squareVideoThumbnails: boolean;
+  // Appearance & Lyrics
+  themeMode: DesktopThemeMode;
+  reduceAnimation: boolean;
+  reduceDynamicBlur: boolean;
+  disableBlendEffects: boolean;
+  fullScreenCovers: boolean;
+  artworkMeshBackground: boolean;
+  showTotalDuration: boolean;
+  syncedLyricsEnabled: boolean;
+  hideLyricsPreview: boolean;
+  blurUnfocusedLyrics: boolean;
+  autoRomanizeLyrics: boolean;
+  // Performance
+  highPerformanceMode: boolean;
+  // Local Music
+  filterNonMusicAudio: boolean;
+  ignoreShortAudioSec: number;
+  skipNomediaFolders: boolean;
+  // Storage
+  showCachedSongsFolder: boolean;
+  songCacheLimitMb: number;
+  // Data
+  workOutGenres: boolean;
+  // Misc
+  playNextOnSwipe: boolean;
+  dontRepeatSession: boolean;
+  showQueueHistory: boolean;
+  hideSongStatus: boolean;
+  showStatsForNerds: boolean;
+  // Language
+  appLanguage: string;
+}
+
+export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
+  streamingQuality: "LOSSLESS",
+  downloadQuality: "LOSSLESS",
+  fileFolderTemplate: "{albumartist}/{album}/{artist} - {title}",
+  playlistTemplate: "Playlists/{playlist}/{tracknumber} - {artist} - {title}",
+  keepPlaylistsUpdated: false,
+  downloadLikedSongs: false,
+  audioOutputDeviceId: "default",
+  gaplessPlayback: true,
+  replayGainMode: "OFF",
+  playResetsShuffle: false,
+  continueToNextAlbum: false,
+  crossfadeSec: 0,
+  fadeOnPlayPauseMs: 0,
+  automixEnabled: false,
+  automixPerformance: "BALANCED",
+  skipSilence: false,
+  fadeOutBeforePausing: true,
+  spatialAudio: false,
+  preferMusicOnly: true,
+  hideVideosFromHome: false,
+  squareVideoThumbnails: false,
+  themeMode: "AMOLED",
+  reduceAnimation: false,
+  reduceDynamicBlur: false,
+  disableBlendEffects: false,
+  fullScreenCovers: false,
+  artworkMeshBackground: true,
+  showTotalDuration: true,
+  syncedLyricsEnabled: true,
+  hideLyricsPreview: false,
+  blurUnfocusedLyrics: true,
+  autoRomanizeLyrics: true,
+  highPerformanceMode: false,
+  filterNonMusicAudio: true,
+  ignoreShortAudioSec: 30,
+  skipNomediaFolders: true,
+  showCachedSongsFolder: false,
+  songCacheLimitMb: 512,
+  workOutGenres: true,
+  playNextOnSwipe: false,
+  dontRepeatSession: false,
+  showQueueHistory: false,
+  hideSongStatus: false,
+  showStatsForNerds: true,
+  appLanguage: "English",
+};
 
 export interface EqPreset {
   id: string;
@@ -181,22 +295,26 @@ declare global {
     audra: {
       minimize: () => Promise<void>;
       maximizeToggle: () => Promise<void>;
+      isMaximized: () => Promise<boolean>;
       close: () => Promise<void>;
+      setTheme: (mode: string) => Promise<void>;
+      getAppVersion: () => Promise<string>;
       getProxyBaseUrl: () => Promise<string>;
-      searchMusic: (query: string) => Promise<DesktopTrack[]>;
+      searchMusic: (query: string, preferMusicOnly?: boolean) => Promise<DesktopTrack[]>;
       findVerifiedTrack: (title: string, artist: string, durationSec: number) => Promise<DesktopTrack | null>;
       fetchTopCharts: () => Promise<ChartSection[]>;
       fetchNewReleases: () => Promise<DesktopReleaseCard[]>;
       fetchCollectionTracks: (browseId: string) => Promise<DesktopTrack[]>;
       fetchArtistSpotlight: (artistName: string) => Promise<DesktopArtistSpotlight | null>;
       fetchSongRadio: (videoId: string) => Promise<DesktopTrack[]>;
-      resolveStream: (videoId: string, forceRefresh?: boolean) => Promise<any>;
+      resolveStream: (videoId: string, forceRefresh?: boolean, maxBitrateKbps?: number) => Promise<any>;
       fetchLyrics: (title: string, artist: string, durationSec: number) => Promise<DesktopLyricLine[]>;
       getAccountsState: () => Promise<DesktopAccountsState>;
       cloudSignIn: (
         email: string,
         password: string
       ) => Promise<{ ok: boolean; error?: string; accounts?: DesktopAccountsState }>;
+      cloudSignInGoogle: () => Promise<{ ok: boolean; error?: string; accounts?: DesktopAccountsState }>;
       cloudSignUp: (
         email: string,
         password: string,
@@ -210,7 +328,47 @@ declare global {
         accounts?: DesktopAccountsState;
       }>;
       cloudSignOut: () => Promise<DesktopAccountsState>;
-      cloudUpdateProfile: (displayName: string, favoriteArtists: string[]) => Promise<DesktopAccountsState>;
+      cloudUpdateProfile: (
+        displayName: string,
+        favoriteArtists: string[],
+        avatarColor?: string,
+        avatarUrl?: string | null
+      ) => Promise<{ ok: boolean; error?: string; accounts: DesktopAccountsState }>;
+      cloudUploadAvatar: (
+        base64Jpeg: string
+      ) => Promise<{ ok: boolean; avatarUrl?: string; sizeBytes?: number; error?: string }>;
+      cloudRemoveAvatar: () => Promise<{ ok: boolean }>;
+      clearImageCache: () => Promise<{ ok: boolean; error?: string }>;
+      clearSongCache: () => Promise<{ ok: boolean; freedMb?: number }>;
+      setSongCacheLimit: (limitMb: number) => Promise<{ ok: boolean; limitMb: number }>;
+      getCachedSongs: () => Promise<{
+        items: Array<{ videoId: string; filePath: string; sizeBytes: number; codec: string; bitrateKbps: number }>;
+        totalMb: number;
+        folderPath: string;
+      }>;
+      openCacheFolder: () => Promise<{ ok: boolean }>;
+      cloudClearRecents: () => Promise<{ ok: boolean }>;
+      downloadTrack: (
+        track: DesktopTrack,
+        opts?: {
+          quality?: "LOSSLESS" | "HIGH" | "NORMAL";
+          fileFolderTemplate?: string;
+          playlistTemplate?: string;
+          playlistName?: string;
+          trackNumber?: number;
+        }
+      ) => Promise<{ ok: boolean; filePath?: string; sizeBytes?: number; error?: string }>;
+      listDownloads: () => Promise<DesktopTrack[]>;
+      openDownloadsFolder: () => Promise<{ ok: boolean; folderPath: string }>;
+      exportDataJson: (
+        jsonContent: string,
+        defaultName?: string
+      ) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>;
+      importDataJson: () => Promise<{ ok: boolean; canceled?: boolean; content?: string; error?: string }>;
+      exportDiagnosticLog: (
+        logText: string,
+        defaultName?: string
+      ) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>;
       cloudPullLibrary: () => Promise<{ liked: any[]; playlists: any[]; recents: any[] } | null>;
       requestPhoneSignIn: () => Promise<{ ok: boolean; connectState?: AudraConnectSnapshot; error?: string }>;
       createLocalProfile: (
@@ -229,7 +387,10 @@ declare global {
       fetchSpotifyPlaylistTracks: (playlistId: string) => Promise<DesktopTrack[]>;
       importSpotifyLink: (rawUrl: string) => Promise<{ summary: SpotifyPlaylistSummary; tracks: DesktopTrack[] } | null>;
       pickLocalFolder: () => Promise<string | null>;
-      scanLocalFolders: (folders: string[]) => Promise<DesktopTrack[]>;
+      scanLocalFolders: (
+        folders: string[],
+        options?: { filterNonMusicAudio?: boolean; ignoreShortAudioSec?: number; skipNomediaFolders?: boolean }
+      ) => Promise<DesktopTrack[]>;
       getConnectState: () => Promise<AudraConnectSnapshot | null>;
       pairConnect: (code: string) => Promise<AudraConnectSnapshot>;
       regenerateConnectCode: () => Promise<AudraConnectSnapshot>;
@@ -247,6 +408,7 @@ declare global {
       syncFullLibrary: (liked: any[], playlists: any[], recents: any[]) => Promise<void>;
       requestFullLibrarySync: () => Promise<void>;
       onConnectState: (cb: (state: AudraConnectSnapshot) => void) => () => void;
+      onMaximizeChanged: (cb: (isMax: boolean) => void) => () => void;
       onRemoteStateUpdate: (cb: (payload: any) => void) => () => void;
       onTransferReceived: (cb: (payload: any) => void) => () => void;
       onPullRequested: (cb: (payload: { requesterId: string; requesterName: string }) => void) => () => void;

@@ -11,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,12 +51,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.audra.music.data.history.RecapPeriod
 import com.audra.music.data.model.AppThemeSurface
+import com.audra.music.data.model.DownloadNetworkPolicy
 import com.audra.music.data.model.KeepScreenOnMode
 import com.audra.music.data.model.LibraryCategoryTab
 import com.audra.music.data.model.MusicCollection
@@ -104,8 +108,10 @@ import com.audra.music.ui.screens.CustomizeHomeSheet
 import com.audra.music.ui.screens.DeletePlaylistConfirmDialog
 import com.audra.music.ui.screens.DiscordRpcConnectDialog
 import com.audra.music.ui.screens.DiscordSettingsScreen
+import com.audra.music.ui.screens.DownloadNetworkPickerScreen
 import com.audra.music.ui.screens.DownloadPermissionDialog
 import com.audra.music.ui.screens.DownloadsScreen
+import com.audra.music.ui.screens.EditProfileDialog
 import com.audra.music.ui.screens.ExploreScreen
 import com.audra.music.ui.screens.HistoryScreen
 import com.audra.music.ui.screens.HomeScreen
@@ -122,6 +128,8 @@ import com.audra.music.ui.screens.QueueBottomSheet
 import com.audra.music.ui.screens.RecapScreen
 import com.audra.music.ui.screens.SearchScreen
 import com.audra.music.ui.screens.SettingsScreen
+import com.audra.music.ui.screens.SettingsSubPage
+import com.audra.music.ui.screens.SettingsSubPageHost
 import com.audra.music.ui.screens.SleepTimerSheet
 import com.audra.music.ui.screens.SpotifyImportPlaylistDialog
 import com.audra.music.ui.screens.SpotifySettingsScreen
@@ -138,6 +146,7 @@ import com.audra.music.ui.theme.AudraSurfaceElevated
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
 import com.audra.music.ui.theme.AudraTheme
+import com.audra.music.ui.theme.AudraStrings
 import com.audra.music.ui.theme.LocalAudraLayout
 import com.audra.music.ui.theme.LocalAudraPalette
 
@@ -189,6 +198,9 @@ fun AudraApp(
     var showMoodsAndGenres by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<MusicCollection?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var activeSettingsSubPage by remember { mutableStateOf<SettingsSubPage?>(null) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showDownloadNetworkPicker by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var appearanceInitialCategory by remember { mutableStateOf<com.audra.music.ui.screens.PersonalizeCategory?>(null) }
@@ -197,7 +209,6 @@ fun AudraApp(
     var showAccountIntegrations by remember { mutableStateOf(false) }
     var showDiscordSettings by remember { mutableStateOf(false) }
     var showSpotifySettings by remember { mutableStateOf(false) }
-    var showDesktopSync by remember { mutableStateOf(false) }
     var showListenTogether by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
@@ -270,7 +281,8 @@ fun AudraApp(
     BackHandler(
         enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
-            showDesktopSync || showListenTogether || showAccountIntegrations || showDownloads || showAppearance || showPatchNotes ||
+            showListenTogether || showAccountIntegrations || showDownloads || showAppearance ||
+            showDownloadNetworkPicker || activeSettingsSubPage != null || showPatchNotes ||
             showAbout || showSettings || showSearch || showHistory || showRecap || activeCollection != null ||
             uiState.activeArtistProfile != null ||
             uiState.activeMoodCategory != null || showMoodsAndGenres ||
@@ -282,11 +294,12 @@ fun AudraApp(
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
             showDiscordSettings -> showDiscordSettings = false
             showSpotifySettings -> showSpotifySettings = false
-            showDesktopSync -> showDesktopSync = false
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
             showDownloads -> showDownloads = false
             showAppearance -> showAppearance = false
+            showDownloadNetworkPicker -> showDownloadNetworkPicker = false
+            activeSettingsSubPage != null -> activeSettingsSubPage = null
             showPatchNotes -> showPatchNotes = false
             showAbout -> showAbout = false
             showSettings -> showSettings = false
@@ -355,11 +368,25 @@ fun AudraApp(
         onDispose { hostView.keepScreenOn = false }
     }
     val useLightSystemBars = isLightTheme && !showYouTubeLogin
+    val hideStatusBarNow = uiState.isNowPlayingExpanded && uiState.settings.extended.hideStatusBarInPlayer
+    val highPerf = uiState.settings.extended.highPerformanceMode
     SideEffect {
         val window = (hostView.context as? Activity)?.window ?: return@SideEffect
         val insets = WindowInsetsControllerCompat(window, hostView)
         insets.isAppearanceLightStatusBars = useLightSystemBars
         insets.isAppearanceLightNavigationBars = useLightSystemBars
+        if (hideStatusBarNow) {
+            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insets.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            insets.show(WindowInsetsCompat.Type.statusBars())
+        }
+        val attrs = window.attributes
+        val desiredHz = if (highPerf) 120f else 0f
+        if (attrs.preferredRefreshRate != desiredHz) {
+            attrs.preferredRefreshRate = desiredHz
+            window.attributes = attrs
+        }
     }
 
     AudraTheme(
@@ -375,6 +402,8 @@ fun AudraApp(
             activeCollection = null
             showSearch = false
             showHistory = false
+            showDownloadNetworkPicker = false
+            activeSettingsSubPage = null
             showSettings = false
             viewModel.openArtist(artistName = name, browseId = browseId, fallbackArtworkUrl = artUrl)
         }
@@ -407,11 +436,12 @@ fun AudraApp(
             val routeKey = when {
                 showDiscordSettings -> "discord"
                 showSpotifySettings -> "spotify"
-                showDesktopSync -> "desktop_sync"
                 showListenTogether -> "listen"
                 showAccountIntegrations -> "account"
                 showDownloads -> "downloads"
                 showAppearance -> "appearance"
+                showDownloadNetworkPicker -> "downloadNetwork"
+                activeSettingsSubPage != null -> "settingsSub:${activeSettingsSubPage!!.name}"
                 showPatchNotes -> "patch"
                 showAbout -> "about"
                 showSettings -> "settings"
@@ -498,21 +528,6 @@ fun AudraApp(
                     )
                 }
 
-                targetRoute == "desktop_sync" -> {
-                    com.audra.music.ui.screens.DesktopSyncScreen(
-                        uiState = uiState,
-                        bottomContentPadding = bottomListInset,
-                        onBack = { showDesktopSync = false },
-                        onCloudSignIn = viewModel::signInAudraCloud,
-                        onCloudSignUp = viewModel::signUpAudraCloud,
-                        onCloudSignOut = viewModel::signOutAudraCloud,
-                        onSyncLibraryNow = viewModel::syncFavoritesWithConnect,
-                        onTransferToDevice = viewModel::transferPlaybackToConnectDevice,
-                        onPullToPhone = viewModel::pullPlaybackToThisPhone,
-                        onSetRemoteVolume = viewModel::setRemoteConnectVolume
-                    )
-                }
-
                 targetRoute == "listen" -> {
                     ListenTogetherScreen(
                         state = uiState.listenTogether,
@@ -530,6 +545,10 @@ fun AudraApp(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
                         onBack = { showAccountIntegrations = false },
+                        onSignInGoogleCloud = viewModel::startGoogleCloudSignIn,
+                        onOpenEditProfile = { showEditProfileDialog = true },
+                        onSyncCloudNow = viewModel::syncFavoritesWithConnect,
+                        onSignOutGoogleCloud = viewModel::signOutAudraCloud,
                         onSignInYouTube = { showYouTubeLogin = true },
                         onSyncYouTube = viewModel::syncYouTubeLibrary,
                         onSignOutYouTube = viewModel::signOutYouTubeMusic,
@@ -617,28 +636,66 @@ fun AudraApp(
                     )
                 }
 
+                targetRoute == "downloadNetwork" -> {
+                    DownloadNetworkPickerScreen(
+                        selectedPolicy = uiState.settings.downloadNetworkPolicy,
+                        bottomContentPadding = bottomListInset,
+                        onSelect = { policy ->
+                            viewModel.updateSettings { it.copy(downloadNetworkPolicy = policy) }
+                        },
+                        onBack = { showDownloadNetworkPicker = false }
+                    )
+                }
+
+                targetRoute.startsWith("settingsSub:") -> {
+                    val page = activeSettingsSubPage
+                        ?: runCatching { SettingsSubPage.valueOf(targetRoute.removePrefix("settingsSub:")) }.getOrNull()
+                        ?: SettingsSubPage.PLAYBACK
+                    SettingsSubPageHost(
+                        page = page,
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { activeSettingsSubPage = null },
+                        onUpdateSettings = viewModel::updateSettings,
+                        onToggleBitPerfect = viewModel::toggleBitPerfect,
+                        onToggleGapless = viewModel::toggleGapless,
+                        onToggleLoudness = viewModel::toggleLoudnessNormalization,
+                        onSetCrossfadeSeconds = viewModel::setCrossfadeSeconds,
+                        onOpenAudioEngine = { showAudioEngineSheet = true },
+                        onOpenDownloadNetwork = { showDownloadNetworkPicker = true },
+                        onOpenDownloadsQueue = { showDownloads = true },
+                        onRescanLocal = {
+                            if (uiState.hasAudioPermission) viewModel.rescanLocalLibrary()
+                            else permissionLauncher.launch(requiredPermissions)
+                        },
+                        onClearSongCache = viewModel::clearSongCache,
+                        onClearImageCache = viewModel::clearImageCache,
+                        onOpenRecap = {
+                            recapInitialPeriod = RecapPeriod.ALL_TIME
+                            showRecap = true
+                        },
+                        onExportDataJson = viewModel::exportAppDataJson,
+                        onImportDataJson = viewModel::importAppDataJson,
+                        onResetListeningStats = viewModel::resetListeningStats,
+                        onBuildDiagnosticLog = viewModel::buildDiagnosticLog,
+                        onShowToast = viewModel::showToast
+                    )
+                }
+
                 targetRoute == "settings" -> {
                     SettingsScreen(
                         uiState = uiState,
                         bottomContentPadding = bottomListInset,
                         onBack = { showSettings = false },
                         onOpenAccountIntegrations = { showAccountIntegrations = true },
-                        onOpenDesktopSync = { showDesktopSync = true },
                         onOpenListenTogether = { showListenTogether = true },
-                        onOpenAudioEngine = { showAudioEngineSheet = true },
-                        onToggleBitPerfect = viewModel::toggleBitPerfect,
-                        onToggleGapless = viewModel::toggleGapless,
-                        onToggleLoudness = viewModel::toggleLoudnessNormalization,
-                        onRescanLibrary = {
-                            if (uiState.hasAudioPermission) viewModel.rescanLocalLibrary()
-                            else permissionLauncher.launch(requiredPermissions)
-                        },
                         onUpdateSettings = viewModel::updateSettings,
-                        onOpenDownloads = { showDownloads = true },
                         onOpenAppearance = { cat ->
                             appearanceInitialCategory = cat
                             showAppearance = true
                         },
+                        onOpenEditProfile = { showEditProfileDialog = true },
+                        onOpenSubPage = { activeSettingsSubPage = it },
                         onOpenAbout = { showAbout = true }
                     )
                 }
@@ -853,6 +910,7 @@ fun AudraApp(
                             onSignInYouTube = { showYouTubeLogin = true },
                             onOpenSettings = { showSettings = true },
                             onOpenSearch = { showSearch = true },
+                            onOpenOutput = { showOutputSheet = true },
                             onOpenDownloads = { showDownloads = true },
                             onOpenRecap = { period ->
                                 recapInitialPeriod = period
@@ -986,6 +1044,7 @@ fun AudraApp(
                     visibleTabs = visibleTabs,
                     accentColor = animatedPrimary,
                     navBarStyle = uiState.settings.navBarStyle,
+                    appLanguage = uiState.settings.extended.appLanguage,
                     onSelectTab = { tab ->
                         activeTab = tab
                         showSearch = false
@@ -997,11 +1056,12 @@ fun AudraApp(
                         activeCollection = null
                         showDiscordSettings = false
                         showSpotifySettings = false
-                        showDesktopSync = false
                         showListenTogether = false
                         showAccountIntegrations = false
                         showDownloads = false
                         showAppearance = false
+                        showDownloadNetworkPicker = false
+                        activeSettingsSubPage = null
                         showPatchNotes = false
                         showAbout = false
                         showSettings = false
@@ -1223,7 +1283,7 @@ fun AudraApp(
                 onOpenAudraAccount = {
                     showOutputSheet = false
                     viewModel.setNowPlayingExpanded(false)
-                    showDesktopSync = true
+                    showAccountIntegrations = true
                 },
                 onTransferToConnectDevice = viewModel::transferPlaybackToConnectDevice,
                 onPullToThisPhone = viewModel::pullPlaybackToThisPhone,
@@ -1425,6 +1485,18 @@ fun AudraApp(
             )
         }
 
+        // Edit Profile Dialog (Free Tier 256x256 JPEG <= 65KB synced live across Phone & Windows PC)
+        val cloudAcctForEdit = uiState.settings.audraCloudAccount
+        if (showEditProfileDialog && cloudAcctForEdit != null) {
+            EditProfileDialog(
+                account = cloudAcctForEdit,
+                onDismiss = { showEditProfileDialog = false },
+                onSave = { name, color, bytes, removePhoto, onDone ->
+                    viewModel.updateAudraCloudProfile(name, color, bytes, removePhoto, onDone)
+                }
+            )
+        }
+
         // In-App Update Popup (auto-pops when newer GitHub Release exists, supports Minimize)
         AppUpdateDialog(
             state = uiState.appUpdate,
@@ -1444,6 +1516,7 @@ private fun AudraGlassBottomNav(
     visibleTabs: List<AudraTab> = AudraTab.entries,
     accentColor: Color,
     navBarStyle: NavBarStyle = NavBarStyle.FLOATING_GLASS,
+    appLanguage: String = "English",
     onSelectTab: (AudraTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1531,8 +1604,13 @@ private fun AudraGlassBottomNav(
                     }
                 } else {
                     Spacer(modifier = Modifier.height(2.dp))
+                    val tabText = when (tab) {
+                        AudraTab.HOME -> AudraStrings.tr(appLanguage, "home")
+                        AudraTab.EXPLORE -> AudraStrings.tr(appLanguage, "explore")
+                        AudraTab.LIBRARY -> AudraStrings.tr(appLanguage, "library")
+                    }
                     Text(
-                        text = tab.label,
+                        text = tabText,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         ),

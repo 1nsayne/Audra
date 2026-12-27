@@ -4,11 +4,15 @@ export const audraApi = {
   // Window controls
   minimize: () => ipcRenderer.invoke("window:minimize"),
   maximizeToggle: () => ipcRenderer.invoke("window:maximize"),
+  isMaximized: (): Promise<boolean> => ipcRenderer.invoke("window:isMaximized"),
   close: () => ipcRenderer.invoke("window:close"),
+  setTheme: (mode: string) => ipcRenderer.invoke("window:setTheme", mode),
+  getAppVersion: (): Promise<string> => ipcRenderer.invoke("app:getVersion"),
   getProxyBaseUrl: (): Promise<string> => ipcRenderer.invoke("audio:proxyBase"),
 
   // YouTube Music & Lyrics
-  searchMusic: (query: string) => ipcRenderer.invoke("ytm:search", query),
+  searchMusic: (query: string, preferMusicOnly = true) =>
+    ipcRenderer.invoke("ytm:search", query, preferMusicOnly),
   findVerifiedTrack: (title: string, artist: string, durationSec: number) =>
     ipcRenderer.invoke("ytm:findVerified", title, artist, durationSec),
   fetchTopCharts: () => ipcRenderer.invoke("ytm:charts"),
@@ -16,19 +20,40 @@ export const audraApi = {
   fetchCollectionTracks: (browseId: string) => ipcRenderer.invoke("ytm:collection", browseId),
   fetchArtistSpotlight: (artistName: string) => ipcRenderer.invoke("ytm:artistSpotlight", artistName),
   fetchSongRadio: (videoId: string) => ipcRenderer.invoke("ytm:radio", videoId),
-  resolveStream: (videoId: string, forceRefresh = false) =>
-    ipcRenderer.invoke("ytm:resolveStream", videoId, forceRefresh),
+  resolveStream: (videoId: string, forceRefresh = false, maxBitrateKbps = 99999) =>
+    ipcRenderer.invoke("ytm:resolveStream", videoId, forceRefresh, maxBitrateKbps),
   fetchLyrics: (title: string, artist: string, durationSec: number) =>
     ipcRenderer.invoke("ytm:lyrics", title, artist, durationSec),
 
   // Accounts & Personalized Feeds (Spotify-Style Audra Cloud Account + Optional Spotify)
   getAccountsState: () => ipcRenderer.invoke("auth:getState"),
   cloudSignIn: (email: string, password: string) => ipcRenderer.invoke("auth:cloudSignIn", email, password),
+  cloudSignInGoogle: () => ipcRenderer.invoke("auth:cloudSignInGoogle"),
   cloudSignUp: (email: string, password: string, displayName: string, favoriteArtists: string[] = []) =>
     ipcRenderer.invoke("auth:cloudSignUp", email, password, displayName, favoriteArtists),
   cloudSignOut: () => ipcRenderer.invoke("auth:cloudSignOut"),
-  cloudUpdateProfile: (displayName: string, favoriteArtists: string[]) =>
-    ipcRenderer.invoke("auth:cloudUpdateProfile", displayName, favoriteArtists),
+  cloudUpdateProfile: (
+    displayName: string,
+    favoriteArtists: string[],
+    avatarColor?: string,
+    avatarUrl?: string | null
+  ) => ipcRenderer.invoke("auth:cloudUpdateProfile", displayName, favoriteArtists, avatarColor, avatarUrl),
+  cloudUploadAvatar: (base64Jpeg: string) => ipcRenderer.invoke("auth:cloudUploadAvatar", base64Jpeg),
+  cloudRemoveAvatar: () => ipcRenderer.invoke("auth:cloudRemoveAvatar"),
+  clearImageCache: () => ipcRenderer.invoke("storage:clearImageCache"),
+  clearSongCache: () => ipcRenderer.invoke("storage:clearSongCache"),
+  setSongCacheLimit: (limitMb: number) => ipcRenderer.invoke("storage:setSongCacheLimit", limitMb),
+  getCachedSongs: () => ipcRenderer.invoke("storage:getCachedSongs"),
+  openCacheFolder: () => ipcRenderer.invoke("storage:openCacheFolder"),
+  cloudClearRecents: () => ipcRenderer.invoke("cloud:clearRecents"),
+  downloadTrack: (track: any, opts?: any) => ipcRenderer.invoke("downloads:downloadTrack", track, opts),
+  listDownloads: () => ipcRenderer.invoke("downloads:list"),
+  openDownloadsFolder: () => ipcRenderer.invoke("downloads:openFolder"),
+  exportDataJson: (jsonContent: string, defaultName?: string) =>
+    ipcRenderer.invoke("data:exportJson", jsonContent, defaultName),
+  importDataJson: () => ipcRenderer.invoke("data:importJson"),
+  exportDiagnosticLog: (logText: string, defaultName?: string) =>
+    ipcRenderer.invoke("data:exportDiagnosticLog", logText, defaultName),
   cloudPullLibrary: () => ipcRenderer.invoke("auth:cloudPullLibrary"),
   requestPhoneSignIn: () => ipcRenderer.invoke("auth:requestPhoneSignIn"),
   createLocalProfile: (name: string, favoriteArtists: string[], avatarColor?: string) =>
@@ -47,7 +72,7 @@ export const audraApi = {
 
   // Local Hi-Res Music
   pickLocalFolder: (): Promise<string | null> => ipcRenderer.invoke("local:pickFolder"),
-  scanLocalFolders: (folders: string[]) => ipcRenderer.invoke("local:scan", folders),
+  scanLocalFolders: (folders: string[], options?: any) => ipcRenderer.invoke("local:scan", folders, options),
 
   // Audra Connect (Spotify Connect–style Phone <-> PC Sync)
   getConnectState: () => ipcRenderer.invoke("connect:getState"),
@@ -76,6 +101,11 @@ export const audraApi = {
     const handler = (_: any, payload: any) => cb(payload);
     ipcRenderer.on("connect:state", handler);
     return () => ipcRenderer.removeListener("connect:state", handler);
+  },
+  onMaximizeChanged: (cb: (isMax: boolean) => void) => {
+    const handler = (_: any, isMax: boolean) => cb(isMax);
+    ipcRenderer.on("window:maximizeChanged", handler);
+    return () => ipcRenderer.removeListener("window:maximizeChanged", handler);
   },
   onRemoteStateUpdate: (cb: (payload: any) => void) => {
     const handler = (_: any, payload: any) => cb(payload);

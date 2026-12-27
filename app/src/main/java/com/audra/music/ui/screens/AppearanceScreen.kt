@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MotionPhotosOn
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonChecked
@@ -859,7 +860,34 @@ fun AppearanceScreen(
                                     title = "Show Source Pill in Player",
                                     subtitle = "Show YOUTUBE MUSIC / LOCAL HI-RES label at the top",
                                     checked = settings.showSourcePillInPlayer,
-                                    onCheckedChange = { v -> onUpdateSettings { it.copy(showSourcePillInPlayer = v) } }
+                                    onCheckedChange = { v ->
+                                        onUpdateSettings {
+                                            it.copy(
+                                                showSourcePillInPlayer = v,
+                                                extended = it.extended.copy(hideSongStatus = !v)
+                                            )
+                                        }
+                                    }
+                                )
+                                HorizontalDivider(color = dividerColor, thickness = 0.7.dp, modifier = Modifier.padding(start = 52.dp))
+                                AppearanceSwitchRow(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "Reduce Dynamic Blur",
+                                    subtitle = "Replaces heavy blurred artwork backdrops with clean gradients",
+                                    checked = settings.extended.reduceDynamicBlur,
+                                    onCheckedChange = { v ->
+                                        onUpdateSettings { it.copy(extended = it.extended.copy(reduceDynamicBlur = v)) }
+                                    }
+                                )
+                                HorizontalDivider(color = dividerColor, thickness = 0.7.dp, modifier = Modifier.padding(start = 52.dp))
+                                AppearanceSwitchRow(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "Disable Blend Effects",
+                                    subtitle = "Turns off ambient artwork washes and particle layers",
+                                    checked = settings.extended.disableBlendEffects,
+                                    onCheckedChange = { v ->
+                                        onUpdateSettings { it.copy(extended = it.extended.copy(disableBlendEffects = v)) }
+                                    }
                                 )
                             }
                         }
@@ -1328,6 +1356,26 @@ fun AppearanceScreen(
                                     subtitle = "Display the timestamp under the active lyric line",
                                     checked = settings.lyricsShowTimestamps,
                                     onCheckedChange = { v -> onUpdateSettings { it.copy(lyricsShowTimestamps = v) } }
+                                )
+                                HorizontalDivider(color = dividerColor, thickness = 0.7.dp, modifier = Modifier.padding(start = 52.dp))
+                                AppearanceSwitchRow(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "Blur Unfocused Lyrics",
+                                    subtitle = "Softly blurs inactive lyric lines so the active line stands out",
+                                    checked = settings.extended.blurUnfocusedLyrics,
+                                    onCheckedChange = { v ->
+                                        onUpdateSettings { it.copy(extended = it.extended.copy(blurUnfocusedLyrics = v)) }
+                                    }
+                                )
+                                HorizontalDivider(color = dividerColor, thickness = 0.7.dp, modifier = Modifier.padding(start = 52.dp))
+                                AppearanceSwitchRow(
+                                    icon = Icons.Rounded.Translate,
+                                    title = "Auto-Romanize Lyrics",
+                                    subtitle = "Shows offline Latin pronunciation under Korean, Japanese & Cyrillic lines",
+                                    checked = settings.extended.autoRomanizeLyrics,
+                                    onCheckedChange = { v ->
+                                        onUpdateSettings { it.copy(extended = it.extended.copy(autoRomanizeLyrics = v)) }
+                                    }
                                 )
                             }
                         }

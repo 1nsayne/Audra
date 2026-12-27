@@ -12,21 +12,27 @@ import {
   Smartphone,
   Disc3,
   Trash2,
+  Download,
   LogIn,
   LogOut,
   Link2,
+  X,
 } from "lucide-react";
 import { AudraDesktopAudioEngine } from "./audio/audioEngine";
 import { ConnectPanel } from "./components/ConnectPanel";
+import { EditProfileModal } from "./components/EditProfileModal";
 import { EqualizerModal } from "./components/EqualizerModal";
 import { NowPlayingStudio } from "./components/NowPlayingStudio";
 import { PlayerBar } from "./components/PlayerBar";
 import { RightPanel } from "./components/RightPanel";
+import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
 import { SignInModal } from "./components/SignInModal";
 import { TitleBar } from "./components/TitleBar";
+import { ArtworkImg, HorizontalShelf } from "./components/UiPrimitives";
 import {
   AUDRA_MOODS,
+  DEFAULT_DESKTOP_SETTINGS,
   DESKTOP_ACCENTS,
   type ActiveCollectionView,
   type AudraConnectSnapshot,
@@ -37,6 +43,7 @@ import {
   type DesktopArtistSpotlight,
   type DesktopLyricLine,
   type DesktopReleaseCard,
+  type DesktopSettings,
   type DesktopTrack,
   type NavTab,
   type RepeatMode,
@@ -50,6 +57,15 @@ const STORAGE_FOLDERS_KEY = "audra_desktop_folders_v1";
 const STORAGE_PLAYLISTS_KEY = "audra_desktop_playlists_v1";
 const STORAGE_RECENTS_KEY = "audra_desktop_recents_v1";
 const STORAGE_ACCENT_KEY = "audra_desktop_accent_v1";
+const STORAGE_SETTINGS_KEY = "audra_desktop_settings_v1";
+const STORAGE_AUDIO_KEY = "audra_desktop_audio_v1";
+
+function streamingMaxBitrate(q: DesktopSettings["streamingQuality"]): number {
+  if (q === "LOW") return 96;
+  if (q === "MEDIUM") return 160;
+  if (q === "HIGH") return 256;
+  return 99999;
+}
 
 const MIX_PALETTES = [
   { bg: "#22D3EE", text: "#000000" },
@@ -114,37 +130,67 @@ export default function App() {
   const engine = audioRef.current;
 
   const [proxyBase, setProxyBase] = useState("");
-  const [navStack, setNavStack] = useState<NavTab[]>(["HOME"]);
-  const [navIdx, setNavIdx] = useState(0);
-  const activeTab = navStack[navIdx] || "HOME";
+  type NavEntry = { tab: NavTab; collection?: ActiveCollectionView | null };
+  const [navState, setNavState] = useState<{ stack: NavEntry[]; idx: number }>({
+    stack: [{ tab: "HOME" }],
+    idx: 0,
+  });
+  const activeEntry = navState.stack[navState.idx] || { tab: "HOME" as NavTab };
+  const activeTab = activeEntry.tab;
 
-  const navigateTo = useCallback(
-    (tab: NavTab) => {
-      setStudioOpen(false);
-      setNavStack((prev) => {
-        if (prev[navIdx] === tab) return prev;
-        const sliced = prev.slice(0, navIdx + 1);
-        return [...sliced, tab].slice(-30);
-      });
-      setNavIdx((prev) => Math.min(prev + 1, 29));
-    },
-    [navIdx]
-  );
+  const navigateTo = useCallback((tab: NavTab, collection?: ActiveCollectionView | null) => {
+    setStudioOpen(false);
+    setConfirmDeletePlaylistId(null);
+    if (collection !== undefined) {
+      setActiveCollection(collection);
+    }
+    setNavState((prev) => {
+      const cur = prev.stack[prev.idx];
+      if (tab === "COLLECTION") {
+        if (cur?.tab === "COLLECTION" && cur.collection?.id === collection?.id) {
+          return prev;
+        }
+      } else if (cur?.tab === tab) {
+        return prev;
+      }
+      const nextStack = [...prev.stack.slice(0, prev.idx + 1), { tab, collection: tab === "COLLECTION" ? collection ?? null : undefined }].slice(-30);
+      return { stack: nextStack, idx: nextStack.length - 1 };
+    });
+  }, []);
 
   const goBack = () => {
     setStudioOpen(false);
-    setNavIdx((i) => Math.max(0, i - 1));
+    setConfirmDeletePlaylistId(null);
+    setNavState((prev) => {
+      if (prev.idx <= 0) return prev;
+      const nextIdx = prev.idx - 1;
+      const target = prev.stack[nextIdx];
+      if (target?.tab === "COLLECTION") setActiveCollection(target.collection || null);
+      return { ...prev, idx: nextIdx };
+    });
   };
   const goForward = () => {
     setStudioOpen(false);
-    setNavIdx((i) => Math.min(navStack.length - 1, i + 1));
+    setConfirmDeletePlaylistId(null);
+    setNavState((prev) => {
+      if (prev.idx >= prev.stack.length - 1) return prev;
+      const nextIdx = prev.idx + 1;
+      const target = prev.stack[nextIdx];
+      if (target?.tab === "COLLECTION") setActiveCollection(target.collection || null);
+      return { ...prev, idx: nextIdx };
+    });
   };
 
   // Layout & Personalization
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [rightPanelOpen, setRightPanelOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1160 : true
+  );
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>("NOW_PLAYING");
   const [homeChip, setHomeChip] = useState<"ALL" | "MUSIC" | "LOCAL" | "CHARTS">("ALL");
+  const [confirmDeletePlaylistId, setConfirmDeletePlaylistId] = useState<string | null>(null);
+  const [importingSpotify, setImportingSpotify] = useState(false);
+  const [hasSearchedOnce, setHasSearchedOnce] = useState(false);
   const [accentKey, setAccentKey] = useState<DesktopAccentKey>(() => {
     const saved = localStorage.getItem(STORAGE_ACCENT_KEY) as DesktopAccentKey | null;
     return saved && saved in DESKTOP_ACCENTS ? saved : "EMERALD";
@@ -166,7 +212,18 @@ export default function App() {
     activeLocalProfile: null,
   });
   const [signInModalOpen, setSignInModalOpen] = useState(false);
-  const [waitingPhoneApproval, setWaitingPhoneApproval] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [desktopSettings, setDesktopSettings] = useState<DesktopSettings>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_SETTINGS_KEY) || "{}");
+      return { ...DEFAULT_DESKTOP_SETTINGS, ...parsed };
+    } catch {
+      return DEFAULT_DESKTOP_SETTINGS;
+    }
+  });
+  const updateDesktopSettings = useCallback((patch: Partial<DesktopSettings>) => {
+    setDesktopSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
   const [ytQuickPicks, setYtQuickPicks] = useState<DesktopTrack[]>([]);
   const [ytPersonalMixes, setYtPersonalMixes] = useState<DesktopReleaseCard[]>([]);
   const [ytPlaylists, setYtPlaylists] = useState<DesktopReleaseCard[]>([]);
@@ -228,13 +285,42 @@ export default function App() {
   const [lyrics, setLyrics] = useState<DesktopLyricLine[]>([]);
   const [artistSpotlight, setArtistSpotlight] = useState<DesktopArtistSpotlight | null>(null);
 
-  // Studio, EQ & Toast
+  // Studio, EQ, Sleep Timer, Downloads, Cache & Toast
+  const [appVersion, setAppVersion] = useState("1.3.2");
   const [studioOpen, setStudioOpen] = useState(false);
-  const [visualMode, setVisualMode] = useState<VisualMode>("VINYL");
+  const [studioFocus, setStudioFocus] = useState<"VISUAL" | "LYRICS">("VISUAL");
+  const [savedAudioPrefs] = useState<{
+    visualMode?: VisualMode;
+    eqEnabled?: boolean;
+    eqBands?: number[];
+    normalizationEnabled?: boolean;
+  }>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_AUDIO_KEY) || "{}");
+    } catch {
+      return {};
+    }
+  });
+  const [visualMode, setVisualMode] = useState<VisualMode>(savedAudioPrefs.visualMode || "VINYL");
   const [eqOpen, setEqOpen] = useState(false);
-  const [eqEnabled, setEqEnabled] = useState(true);
-  const [eqBands, setEqBands] = useState<number[]>([1.5, 1.0, 0.4, 0, -0.3, 0.2, 1.0, 1.8, 2.2, 1.6]);
-  const [normalizationEnabled, setNormalizationEnabled] = useState(true);
+  const [eqEnabled, setEqEnabled] = useState(savedAudioPrefs.eqEnabled ?? true);
+  const [eqBands, setEqBands] = useState<number[]>(
+    Array.isArray(savedAudioPrefs.eqBands) && savedAudioPrefs.eqBands.length === 10
+      ? savedAudioPrefs.eqBands
+      : [1.5, 1.0, 0.4, 0, -0.3, 0.2, 1.0, 1.8, 2.2, 1.6]
+  );
+  const [normalizationEnabled, setNormalizationEnabled] = useState(savedAudioPrefs.normalizationEnabled ?? true);
+  const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState<number | null>(null);
+  const [downloadedTracks, setDownloadedTracks] = useState<DesktopTrack[]>([]);
+  const [cachedSongsInfo, setCachedSongsInfo] = useState<{ count: number; totalMb: number }>({
+    count: 0,
+    totalMb: 0,
+  });
+  const sessionPlayedIdsRef = useRef<Set<string>>(new Set());
+  const preloadedNextVidRef = useRef<string | null>(null);
+  const crossfadeFiredForTrackRef = useRef<string | null>(null);
+  const desktopSettingsRef = useRef(desktopSettings);
+  desktopSettingsRef.current = desktopSettings;
   const [toast, setToast] = useState<string | null>(null);
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState<DesktopTrack | null>(null);
 
@@ -284,10 +370,36 @@ export default function App() {
   };
   const lastAutoSyncAtRef = useRef(0);
   const lastVolBroadcastAtRef = useRef(0);
+  const lastRemoteVolThrottleRef = useRef(0);
+  const remoteVolTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pullFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+  }, []);
+
+  const sendRemoteVolumeThrottled = useCallback((vol: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(vol)));
+    const targetId = stateRef.current.connectState?.activeDeviceId;
+    if (!targetId || targetId === stateRef.current.connectState?.myDeviceId) return;
+    // Update UI optimistically right away
+    setConnectState((prev) => (prev ? { ...prev, remoteVolume: clamped } : prev));
+    const now = Date.now();
+    if (now - lastRemoteVolThrottleRef.current >= 120) {
+      lastRemoteVolThrottleRef.current = now;
+      void window.audra.sendRemoteCommand(targetId, "SET_VOLUME", { volume: clamped });
+    } else {
+      if (remoteVolTimerRef.current) clearTimeout(remoteVolTimerRef.current);
+      remoteVolTimerRef.current = setTimeout(() => {
+        lastRemoteVolThrottleRef.current = Date.now();
+        const latestId = stateRef.current.connectState?.activeDeviceId;
+        if (latestId && latestId !== stateRef.current.connectState?.myDeviceId) {
+          void window.audra.sendRemoteCommand(latestId, "SET_VOLUME", { volume: clamped });
+        }
+      }, 120);
+    }
   }, []);
 
   const buildLocalWireState = useCallback(
@@ -341,10 +453,17 @@ export default function App() {
       const s = stateRef.current;
       const bypass = opts?.bypassRemoteForward ?? false;
 
-      // Record in Recents
-      setRecentTracks((prev) => [track, ...prev.filter((x) => x.id !== track.id)].slice(0, 24));
+      // Record in Recents & session played set (for "Don't repeat songs in current session")
+      sessionPlayedIdsRef.current.add(track.id);
+      if (track.youtubeVideoId) sessionPlayedIdsRef.current.add(track.youtubeVideoId);
+      setRecentTracks((prev) => [track, ...prev.filter((x) => x.id !== track.id)].slice(0, 50));
 
-      if (!bypass && s.isControllingRemote && s.connectState?.activeDeviceId && track.youtubeVideoId) {
+      const remoteSelectedAndOnline = Boolean(
+        s.isControllingRemote &&
+          s.connectState?.activeDeviceId &&
+          s.connectState.devices.some((d) => d.deviceId === s.connectState?.activeDeviceId)
+      );
+      if (!bypass && remoteSelectedAndOnline && s.connectState?.activeDeviceId && track.youtubeVideoId) {
         const up = (upcomingList || [])
           .filter((x) => x.id !== track.id)
           .slice(0, 35)
@@ -361,7 +480,7 @@ export default function App() {
         return;
       }
 
-      if (!bypass) void window.audra.setLocalActiveDevice();
+      if (!bypass) await window.audra.setLocalActiveDevice();
 
       if (s.currentTrack && s.currentTrack.id !== track.id) {
         setBackStack((prev) => [s.currentTrack!, ...prev.filter((p) => p.id !== s.currentTrack!.id)].slice(0, 40));
@@ -410,7 +529,8 @@ export default function App() {
           showToast(`Could not find stream for "${track.title}"`);
           return;
         }
-        const info = await window.audra.resolveStream(vid, false);
+        const maxBitrate = streamingMaxBitrate(desktopSettingsRef.current.streamingQuality);
+        const info = await window.audra.resolveStream(vid, false, maxBitrate);
         if (!info) {
           setIsLoadingStream(false);
           showToast(`Stream unavailable for "${track.title}"`);
@@ -427,12 +547,25 @@ export default function App() {
         };
         setCurrentTrack(resolvedTrack);
         setDurationSec(resolvedTrack.durationSec || 0);
-        playUrl = `${base}/stream?videoId=${encodeURIComponent(vid)}`;
+        playUrl = `${base}/stream?videoId=${encodeURIComponent(vid)}&maxBitrate=${maxBitrate}`;
       }
 
+      const curSettings = desktopSettingsRef.current;
+      const effectiveCrossfade = curSettings.automixEnabled ? 5 : curSettings.crossfadeSec;
+      crossfadeFiredForTrackRef.current = null;
+      preloadedNextVidRef.current = null;
+
       try {
-        await engine.loadAndPlay(playUrl, opts?.startPosSec || 0, opts?.autoPlay !== false, loudnessDb);
+        await engine.loadAndPlay(playUrl, opts?.startPosSec || 0, opts?.autoPlay !== false, loudnessDb, {
+          crossfadeSec: effectiveCrossfade,
+          replayGainTrackDb: resolvedTrack.replayGainTrackDb ?? null,
+          replayGainAlbumDb: resolvedTrack.replayGainAlbumDb ?? null,
+          isAlbumContext: Boolean(label && !/radio|search|liked/i.test(label)),
+        });
         setIsPlaying(opts?.autoPlay !== false);
+        void window.audra.getCachedSongs?.().then((c) => {
+          if (c) setCachedSongsInfo({ count: c.items.length, totalMb: c.totalMb });
+        });
       } catch {
         setIsPlaying(false);
         showToast(`Playback failed for "${track.title}"`);
@@ -443,7 +576,14 @@ export default function App() {
       if (nextQueue.length === 0 && resolvedTrack.youtubeVideoId) {
         void window.audra.fetchSongRadio(resolvedTrack.youtubeVideoId).then((radio) => {
           if (radio.length > 0 && stateRef.current.currentTrack?.id === resolvedTrack.id) {
-            setQueue(radio);
+            const filtered = desktopSettingsRef.current.dontRepeatSession
+              ? radio.filter(
+                  (r) =>
+                    !sessionPlayedIdsRef.current.has(r.id) &&
+                    (!r.youtubeVideoId || !sessionPlayedIdsRef.current.has(r.youtubeVideoId))
+                )
+              : radio;
+            setQueue(filtered.length > 0 ? filtered : radio);
             setQueueLabel(`${resolvedTrack.title} Radio`);
           }
         });
@@ -479,10 +619,12 @@ export default function App() {
         return;
       }
       if (engine.audio.paused) {
-        void engine.play().then(() => {
-          setIsPlaying(true);
-          broadcastState(true);
-        });
+        void window.audra.setLocalActiveDevice().then(() =>
+          engine.play().then(() => {
+            setIsPlaying(true);
+            broadcastState(true);
+          })
+        );
       } else {
         engine.pause();
         setIsPlaying(false);
@@ -516,10 +658,29 @@ export default function App() {
         void window.audra.sendRemoteCommand(s.connectState.activeDeviceId, "NEXT");
         return;
       }
-      if (s.queue.length === 0) return;
-      const pickIdx = s.shuffle ? Math.floor(Math.random() * s.queue.length) : 0;
-      const next = s.queue[pickIdx];
-      const rest = s.queue.filter((_, idx) => idx !== pickIdx);
+      if (s.queue.length === 0) {
+        // Honor "Continue to next album" before falling back to silence/radio
+        if (desktopSettingsRef.current.continueToNextAlbum && s.customPlaylists.length > 0) {
+          const curIdx = s.customPlaylists.findIndex((p) => p.name === s.queueLabel);
+          const nextPl = s.customPlaylists[(curIdx + 1) % s.customPlaylists.length];
+          if (nextPl && nextPl.tracks.length > 0) {
+            void playTrack(nextPl.tracks[0], nextPl.tracks, nextPl.name, { bypassRemoteForward: bypassRemote });
+            showToast(`Continuing to "${nextPl.name}"`);
+          }
+        }
+        return;
+      }
+      const eligibleQueue = desktopSettingsRef.current.dontRepeatSession
+        ? s.queue.filter(
+            (q) =>
+              !sessionPlayedIdsRef.current.has(q.id) &&
+              (!q.youtubeVideoId || !sessionPlayedIdsRef.current.has(q.youtubeVideoId))
+          )
+        : s.queue;
+      const pool = eligibleQueue.length > 0 ? eligibleQueue : s.queue;
+      const pickIdx = s.shuffle ? Math.floor(Math.random() * pool.length) : 0;
+      const next = pool[pickIdx];
+      const rest = s.queue.filter((item) => item.id !== next.id);
       void playTrack(next, [next, ...rest], s.queueLabel, { bypassRemoteForward: bypassRemote });
     },
     [playTrack]
@@ -555,7 +716,7 @@ export default function App() {
       const clamped = Math.max(0, Math.min(100, Math.round(vol)));
       const s = stateRef.current;
       if (s.isControllingRemote && s.connectState?.activeDeviceId) {
-        void window.audra.sendRemoteCommand(s.connectState.activeDeviceId, "SET_VOLUME", { volume: clamped });
+        sendRemoteVolumeThrottled(clamped);
         return;
       }
       setVolume(clamped);
@@ -566,7 +727,7 @@ export default function App() {
         setTimeout(() => broadcastState(false), 80);
       }
     },
-    [engine, broadcastState]
+    [engine, broadcastState, sendRemoteVolumeThrottled]
   );
 
   const syncPersonalizedFeeds = useCallback(async (acctState: DesktopAccountsState) => {
@@ -624,6 +785,17 @@ export default function App() {
     if (res.ok && res.accounts) {
       setAccounts(res.accounts);
       showToast(`Signed in as ${res.accounts.audra?.displayName || email} — syncing library!`);
+      void syncPersonalizedFeeds(res.accounts);
+      setTimeout(() => pushLocalLibraryToCloud(), 800);
+    }
+    return res;
+  };
+
+  const handleCloudSignInGoogle = async () => {
+    const res = await window.audra.cloudSignInGoogle();
+    if (res.ok && res.accounts) {
+      setAccounts(res.accounts);
+      showToast(`Signed in as ${res.accounts.audra?.displayName || "Google User"} — syncing library!`);
       void syncPersonalizedFeeds(res.accounts);
       setTimeout(() => pushLocalLibraryToCloud(), 800);
     }
@@ -690,33 +862,38 @@ export default function App() {
 
   const handleImportSpotifyLink = async () => {
     const url = spotifyLinkInput.trim();
-    if (!url) return;
-    const imported = await window.audra.importSpotifyLink(url);
-    if (!imported) {
-      showToast("Paste a valid public Spotify playlist or album link");
-      return;
+    if (!url || importingSpotify) return;
+    setImportingSpotify(true);
+    try {
+      const imported = await window.audra.importSpotifyLink(url);
+      if (!imported) {
+        showToast("Paste a valid public Spotify playlist or album link");
+        return;
+      }
+      setSpotifyLinkInput("");
+      setImportedSpotifyTracks((prev) => ({ ...prev, [imported.summary.id]: imported.tracks }));
+      setSpotifyPlaylists((prev) => [
+        imported.summary,
+        ...prev.filter((x) => x.spotifyPlaylistId !== imported.summary.spotifyPlaylistId),
+      ]);
+      const col: ActiveCollectionView = {
+        id: imported.summary.id,
+        title: imported.summary.title,
+        subtitle: imported.summary.subtitle,
+        type: "PLAYLIST",
+        artworkUrl: imported.summary.artworkUrl,
+        tracks: imported.tracks,
+      };
+      navigateTo("COLLECTION", col);
+      showToast(`Imported "${imported.summary.title}" (${imported.tracks.length} songs)`);
+    } finally {
+      setImportingSpotify(false);
     }
-    setSpotifyLinkInput("");
-    setImportedSpotifyTracks((prev) => ({ ...prev, [imported.summary.id]: imported.tracks }));
-    setSpotifyPlaylists((prev) => [
-      imported.summary,
-      ...prev.filter((x) => x.spotifyPlaylistId !== imported.summary.spotifyPlaylistId),
-    ]);
-    setActiveCollection({
-      id: imported.summary.id,
-      title: imported.summary.title,
-      subtitle: imported.summary.subtitle,
-      type: "PLAYLIST",
-      artworkUrl: imported.summary.artworkUrl,
-      tracks: imported.tracks,
-    });
-    navigateTo("COLLECTION");
-    showToast(`Imported "${imported.summary.title}" (${imported.tracks.length} songs)`);
   };
 
   const openSpotifyPlaylistCollection = async (pl: SpotifyPlaylistSummary) => {
     const preloaded = importedSpotifyTracks[pl.id];
-    setActiveCollection({
+    const col: ActiveCollectionView = {
       id: pl.id,
       title: pl.title,
       subtitle: `${pl.subtitle} · Audio matched via Audra`,
@@ -724,8 +901,8 @@ export default function App() {
       artworkUrl: pl.artworkUrl,
       tracks: preloaded || [],
       loading: !preloaded,
-    });
-    navigateTo("COLLECTION");
+    };
+    navigateTo("COLLECTION", col);
     if (preloaded) return;
     const tracks = await window.audra.fetchSpotifyPlaylistTracks(pl.spotifyPlaylistId);
     setActiveCollection((cur) => (cur && cur.id === pl.id ? { ...cur, tracks, loading: false } : cur));
@@ -746,28 +923,145 @@ export default function App() {
       })
       .finally(() => setLoadingCharts(false));
 
+    void window.audra.getAppVersion?.().then((v) => v && setAppVersion(v)).catch(() => {});
+    void window.audra.listDownloads?.().then((d) => Array.isArray(d) && setDownloadedTracks(d)).catch(() => {});
+    void window.audra.getCachedSongs?.().then((c) => {
+      if (c) setCachedSongsInfo({ count: c.items.length, totalMb: c.totalMb });
+    }).catch(() => {});
+
+    // Apply persisted EQ & Normalization on startup
+    engine.setEq(eqEnabled, eqBands);
+    engine.setNormalization(normalizationEnabled);
+
     if (localFolders.length > 0) {
-      void window.audra.scanLocalFolders(localFolders).then(setLocalTracks);
+      void window.audra
+        .scanLocalFolders(localFolders, {
+          filterNonMusicAudio: desktopSettingsRef.current.filterNonMusicAudio,
+          ignoreShortAudioSec: desktopSettingsRef.current.ignoreShortAudioSec,
+          skipNomediaFolders: desktopSettingsRef.current.skipNomediaFolders,
+        })
+        .then(setLocalTracks);
     }
   }, [syncPersonalizedFeeds]);
 
-  // Persistence
+  // Persistence (including EQ, Normalization & Visualizer!)
   useEffect(() => localStorage.setItem(STORAGE_LIKED_KEY, JSON.stringify(likedTracks)), [likedTracks]);
   useEffect(() => localStorage.setItem(STORAGE_FOLDERS_KEY, JSON.stringify(localFolders)), [localFolders]);
   useEffect(() => localStorage.setItem(STORAGE_PLAYLISTS_KEY, JSON.stringify(customPlaylists)), [customPlaylists]);
   useEffect(() => localStorage.setItem(STORAGE_RECENTS_KEY, JSON.stringify(recentTracks)), [recentTracks]);
   useEffect(() => {
+    localStorage.setItem(
+      STORAGE_AUDIO_KEY,
+      JSON.stringify({ visualMode, eqEnabled, eqBands, normalizationEnabled })
+    );
+  }, [visualMode, eqEnabled, eqBands, normalizationEnabled]);
+  useEffect(() => {
     localStorage.setItem(STORAGE_ACCENT_KEY, accentKey);
     document.documentElement.style.setProperty("--audra-accent", DESKTOP_ACCENTS[accentKey].hex);
   }, [accentKey]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(desktopSettings));
+    // Theme surface tokens + native Electron window background
+    document.documentElement.dataset.theme = desktopSettings.themeMode.toLowerCase();
+    document.documentElement.dataset.reduceMotion = String(desktopSettings.reduceAnimation);
+    document.documentElement.dataset.reduceBlur = String(desktopSettings.reduceDynamicBlur);
+    void window.audra.setTheme?.(desktopSettings.themeMode);
+    // Live DSP Engine controls
+    engine.setFadeMs(desktopSettings.fadeOnPlayPauseMs);
+    engine.setSpatialAudio(desktopSettings.spatialAudio);
+    engine.setSkipSilence(desktopSettings.skipSilence);
+    engine.setReplayGainMode(desktopSettings.replayGainMode);
+    void engine.setOutputDevice(desktopSettings.audioOutputDeviceId);
+    void window.audra.setSongCacheLimit?.(desktopSettings.songCacheLimitMb);
+  }, [desktopSettings, engine]);
 
-  // Audio Element Listeners
+  // Auto-rescan local music whenever local scan filter settings change
+  useEffect(() => {
+    if (localFolders.length === 0) return;
+    void window.audra
+      .scanLocalFolders(localFolders, {
+        filterNonMusicAudio: desktopSettings.filterNonMusicAudio,
+        ignoreShortAudioSec: desktopSettings.ignoreShortAudioSec,
+        skipNomediaFolders: desktopSettings.skipNomediaFolders,
+      })
+      .then(setLocalTracks);
+  }, [
+    localFolders,
+    desktopSettings.filterNonMusicAudio,
+    desktopSettings.ignoreShortAudioSec,
+    desktopSettings.skipNomediaFolders,
+  ]);
+
+  // Sleep Timer countdown with smooth 30-second fade-out when fadeOutBeforePausing is ON
+  useEffect(() => {
+    if (sleepTimerRemainingSec === null) {
+      engine.setSleepFadeMultiplier(1.0);
+      return;
+    }
+    const id = setInterval(() => {
+      setSleepTimerRemainingSec((prev) => {
+        if (prev === null) return null;
+        const next = prev - 1;
+        if (next <= 0) {
+          engine.pause();
+          setIsPlaying(false);
+          engine.setSleepFadeMultiplier(1.0);
+          showToast("Sleep timer ended — playback paused");
+          return null;
+        }
+        if (desktopSettingsRef.current.fadeOutBeforePausing && next <= 30) {
+          engine.setSleepFadeMultiplier(Math.max(0.05, next / 30));
+        } else {
+          engine.setSleepFadeMultiplier(1.0);
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [sleepTimerRemainingSec !== null, engine, showToast]);
+
+  // Audio Element Listeners (with Gapless pre-resolve & Dual-Deck Crossfade/Automix trigger!)
   useEffect(() => {
     const a = engine.audio;
     const onTime = () => {
       if (stateRef.current.isControllingRemote) return;
-      setPositionSec(a.currentTime || 0);
-      if (Number.isFinite(a.duration) && a.duration > 0) setDurationSec(a.duration);
+      const cur = a.currentTime || 0;
+      const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+      setPositionSec(cur);
+      if (dur > 0) setDurationSec(dur);
+
+      const s = stateRef.current;
+      const cfg = desktopSettingsRef.current;
+      if (dur > 15 && s.queue.length > 0 && s.repeatMode !== "ONE") {
+        const remaining = dur - cur;
+        const nextTrack = s.queue[0];
+        // Gapless: pre-resolve next track stream URL 12s before end for 0ms start
+        if (
+          cfg.gaplessPlayback &&
+          remaining <= 12 &&
+          nextTrack?.youtubeVideoId &&
+          preloadedNextVidRef.current !== nextTrack.youtubeVideoId
+        ) {
+          preloadedNextVidRef.current = nextTrack.youtubeVideoId;
+          void window.audra.resolveStream(
+            nextTrack.youtubeVideoId,
+            false,
+            streamingMaxBitrate(cfg.streamingQuality)
+          );
+        }
+        // Dual-Deck Crossfade / Automix overlap trigger
+        const cfSec = cfg.automixEnabled ? 5 : cfg.crossfadeSec;
+        if (
+          cfSec > 0 &&
+          remaining <= cfSec + 0.35 &&
+          remaining > 0.4 &&
+          s.currentTrack &&
+          crossfadeFiredForTrackRef.current !== s.currentTrack.id
+        ) {
+          crossfadeFiredForTrackRef.current = s.currentTrack.id;
+          skipNext(true);
+        }
+      }
     };
     const onEnded = () => {
       if (stateRef.current.isControllingRemote) return;
@@ -832,6 +1126,10 @@ export default function App() {
         }
       }),
       window.audra.onTransferReceived((ev) => {
+        if (pullFallbackTimerRef.current) {
+          clearTimeout(pullFallbackTimerRef.current);
+          pullFallbackTimerRef.current = null;
+        }
         const myId = stateRef.current.connectState?.myDeviceId;
         if (ev.targetDeviceId !== myId) {
           engine.pause();
@@ -858,8 +1156,8 @@ export default function App() {
       }),
       window.audra.onPullRequested(({ requesterId, requesterName }) => {
         const snap = buildLocalWireState(true);
-        engine.pause();
         void window.audra.transferPlaybackTo(requesterId, snap);
+        engine.pause();
         showToast(`Switched playback to ${requesterName}`);
       }),
       window.audra.onRemoteCommand((cmd) => {
@@ -1056,7 +1354,6 @@ export default function App() {
         }
       }),
       window.audra.onAccountSynced(({ accounts: nextAccounts, fromDeviceName }) => {
-        setWaitingPhoneApproval(false);
         setSignInModalOpen(false);
         setAccounts(nextAccounts);
         const who = nextAccounts.youtube?.name || nextAccounts.spotify?.name || "your account";
@@ -1064,7 +1361,6 @@ export default function App() {
         void syncPersonalizedFeeds(nextAccounts);
       }),
       window.audra.onAccountLoginDenied(({ fromDeviceName }) => {
-        setWaitingPhoneApproval(false);
         showToast(`Sign-in request declined on ${fromDeviceName}`);
       }),
       window.audra.onMediaKey((key) => {
@@ -1088,11 +1384,17 @@ export default function App() {
     showToast,
   ]);
 
-  // Global Space shortcut
+  // Global Space shortcut (ignored inside modals/inputs/buttons) + Escape for Add-to-Playlist modal
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAddToPlaylistTrack(null);
+        setConfirmDeletePlaylistId(null);
+        return;
+      }
+      if (signInModalOpen || editProfileOpen || eqOpen || Boolean(addToPlaylistTrack)) return;
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON" || tag === "A" || tag === "SELECT") return;
       if (e.code === "Space") {
         e.preventDefault();
         togglePlayPause();
@@ -1100,10 +1402,28 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePlayPause]);
+  }, [togglePlayPause, signInModalOpen, editProfileOpen, eqOpen, addToPlaylistTrack]);
+
+  // Auto-collapse RightPanel if user shrinks window near 1020px minimum so center track table stays roomy
+  useEffect(() => {
+    let wasWide = window.innerWidth >= 1160;
+    const onResize = () => {
+      const nowWide = window.innerWidth >= 1160;
+      if (wasWide && !nowWide) setRightPanelOpen(false);
+      wasWide = nowWide;
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const isVideoTrack = (t: DesktopTrack) =>
+    Boolean(t.isVideo || /youtube video|official video|music video|\bmv\b/i.test(`${t.album} ${t.title}`));
 
   // Derived Spotify-style Audra Daily Mixes & Popular Radios built from real chart/library tracks!
-  const allChartTracks = useMemo(() => charts.flatMap((c) => c.tracks), [charts]);
+  const allChartTracks = useMemo(() => {
+    const raw = charts.flatMap((c) => c.tracks);
+    return desktopSettings.hideVideosFromHome ? raw.filter((t) => !isVideoTrack(t)) : raw;
+  }, [charts, desktopSettings.hideVideosFromHome]);
   const signedInDisplayName =
     accounts.audra?.displayName ||
     accounts.activeLocalProfile?.name ||
@@ -1112,7 +1432,8 @@ export default function App() {
     null;
 
   const dailyMixes = useMemo(() => {
-    const pool = [...ytQuickPicks, ...ytLikedSongs, ...recentTracks, ...likedTracks, ...allChartTracks];
+    const rawPool = [...ytQuickPicks, ...ytLikedSongs, ...recentTracks, ...likedTracks, ...allChartTracks];
+    const pool = desktopSettings.hideVideosFromHome ? rawPool.filter((t) => !isVideoTrack(t)) : rawPool;
     const unique = Array.from(new Map(pool.map((t) => [t.id, t])).values());
     if (unique.length === 0) return [];
     const mixes: { id: string; num: string; title: string; subtitle: string; tracks: DesktopTrack[]; palette: (typeof MIX_PALETTES)[0] }[] = [];
@@ -1201,7 +1522,7 @@ export default function App() {
         title: c.title,
         artworkUrl: c.tracks[0]?.artworkUrl,
         onOpen: () => {
-          setActiveCollection({
+          navigateTo("COLLECTION", {
             id: `chart_${c.title}`,
             title: c.title,
             subtitle: `Audra Charts · ${c.tracks.length} songs`,
@@ -1209,7 +1530,6 @@ export default function App() {
             artworkUrl: c.tracks[0]?.artworkUrl,
             tracks: c.tracks,
           });
-          navigateTo("COLLECTION");
         },
         onPlay: () => c.tracks[0] && void playTrack(c.tracks[0], c.tracks, c.title),
       });
@@ -1221,7 +1541,7 @@ export default function App() {
         title: pl.name,
         artworkUrl: pl.tracks[0]?.artworkUrl,
         onOpen: () => {
-          setActiveCollection({
+          navigateTo("COLLECTION", {
             id: pl.id,
             title: pl.name,
             subtitle: `Playlist · ${pl.tracks.length} songs`,
@@ -1230,7 +1550,6 @@ export default function App() {
             tracks: pl.tracks,
             isEditable: true,
           });
-          navigateTo("COLLECTION");
         },
         onPlay: () => pl.tracks[0] && void playTrack(pl.tracks[0], pl.tracks, pl.name),
       });
@@ -1253,12 +1572,14 @@ export default function App() {
     setSearchQuery(q);
     if (!q.trim()) {
       setSearchResults([]);
+      setHasSearchedOnce(false);
       return;
     }
     navigateTo("SEARCH");
     setSearching(true);
+    setHasSearchedOnce(true);
     try {
-      const res = await window.audra.searchMusic(q.trim());
+      const res = await window.audra.searchMusic(q.trim(), desktopSettingsRef.current.preferMusicOnly);
       setSearchResults(res);
     } finally {
       setSearching(false);
@@ -1266,7 +1587,7 @@ export default function App() {
   };
 
   const openReleaseCollection = async (rel: DesktopReleaseCard) => {
-    setActiveCollection({
+    const col: ActiveCollectionView = {
       id: rel.id,
       title: rel.title,
       subtitle: rel.subtitle,
@@ -1274,8 +1595,8 @@ export default function App() {
       artworkUrl: rel.artworkUrl,
       tracks: [],
       loading: true,
-    });
-    navigateTo("COLLECTION");
+    };
+    navigateTo("COLLECTION", col);
     const tracks = await window.audra.fetchCollectionTracks(rel.browseId);
     setActiveCollection((cur) =>
       cur && cur.id === rel.id ? { ...cur, tracks, loading: false } : cur
@@ -1284,7 +1605,7 @@ export default function App() {
 
   const openRadioCollection = async (artist: string, seed: DesktopTrack) => {
     const id = `radio_${artist}`;
-    setActiveCollection({
+    const col: ActiveCollectionView = {
       id,
       title: `${artist} Radio`,
       subtitle: `Made for you by Audra · Based on ${artist}`,
@@ -1292,8 +1613,8 @@ export default function App() {
       artworkUrl: seed.artworkUrl,
       tracks: [seed],
       loading: true,
-    });
-    navigateTo("COLLECTION");
+    };
+    navigateTo("COLLECTION", col);
     const radio = seed.youtubeVideoId ? await window.audra.fetchSongRadio(seed.youtubeVideoId) : [];
     const combined = [seed, ...radio.filter((x) => x.id !== seed.id)];
     setActiveCollection((cur) => (cur && cur.id === id ? { ...cur, tracks: combined, loading: false } : cur));
@@ -1301,7 +1622,7 @@ export default function App() {
 
   const openMoodCollection = async (mood: (typeof AUDRA_MOODS)[number]) => {
     const id = `mood_${mood.id}`;
-    setActiveCollection({
+    const col: ActiveCollectionView = {
       id,
       title: mood.label,
       subtitle: "Audra Mood Mix · Curated live",
@@ -1309,8 +1630,8 @@ export default function App() {
       accentColor: mood.color,
       tracks: [],
       loading: true,
-    });
-    navigateTo("COLLECTION");
+    };
+    navigateTo("COLLECTION", col);
     const found = await window.audra.searchMusic(mood.query);
     setActiveCollection((cur) =>
       cur && cur.id === id
@@ -1366,6 +1687,25 @@ export default function App() {
   };
 
   const likedIdSet = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
+  const downloadSingleTrack = async (track: DesktopTrack, playlistName?: string, trackNumber?: number) => {
+    if (!track.youtubeVideoId) return;
+    showToast(`Downloading "${track.title}" to Music\\Audra…`);
+    const res = await window.audra.downloadTrack(track, {
+      quality: desktopSettingsRef.current.downloadQuality,
+      fileFolderTemplate: desktopSettingsRef.current.fileFolderTemplate,
+      playlistTemplate: desktopSettingsRef.current.playlistTemplate,
+      playlistName,
+      trackNumber,
+    });
+    if (res.ok) {
+      const list = await window.audra.listDownloads();
+      setDownloadedTracks(list);
+      showToast(`Saved "${track.title}" to Music\\Audra`);
+    } else {
+      showToast(res.error || `Could not download "${track.title}"`);
+    }
+  };
+
   const toggleFavorite = (track: DesktopTrack) => {
     const alreadyLiked = likedTracks.some(
       (t) => t.id === track.id || (Boolean(track.youtubeVideoId) && t.youtubeVideoId === track.youtubeVideoId)
@@ -1381,6 +1721,56 @@ export default function App() {
     if (stateRef.current.connectState?.isPaired && track.youtubeVideoId) {
       void window.audra.sendLikeDelta(toWireTrack(track), nextLiked);
     }
+    if (nextLiked && desktopSettingsRef.current.downloadLikedSongs && track.youtubeVideoId) {
+      void downloadSingleTrack(track);
+    }
+  };
+
+  const removeTrackFromPlaylist = (playlistId: string, trackId: string) => {
+    let updatedPl: CustomPlaylist | null = null;
+    setCustomPlaylists((prev) =>
+      prev.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        updatedPl = { ...pl, tracks: pl.tracks.filter((x) => x.id !== trackId) };
+        return updatedPl;
+      })
+    );
+    setActiveCollection((cur) =>
+      cur && cur.id === playlistId
+        ? {
+            ...cur,
+            tracks: cur.tracks.filter((x) => x.id !== trackId),
+            subtitle: `Playlist · ${Math.max(0, cur.tracks.length - 1)} songs`,
+          }
+        : cur
+    );
+    if (updatedPl && stateRef.current.connectState?.isPaired) {
+      const p: CustomPlaylist = updatedPl;
+      void window.audra.sendPlaylistUpsert({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        createdAtMs: p.createdAt,
+        tracks: p.tracks.filter((t) => t.youtubeVideoId).map(toWireTrack),
+      });
+    }
+    showToast("Removed from playlist");
+  };
+
+  const removeLocalFolder = async (folder: string) => {
+    const next = localFolders.filter((f) => f !== folder);
+    setLocalFolders(next);
+    if (next.length === 0) {
+      setLocalTracks([]);
+    } else {
+      const scanned = await window.audra.scanLocalFolders(next, {
+        filterNonMusicAudio: desktopSettingsRef.current.filterNonMusicAudio,
+        ignoreShortAudioSec: desktopSettingsRef.current.ignoreShortAudioSec,
+        skipNomediaFolders: desktopSettingsRef.current.skipNomediaFolders,
+      });
+      setLocalTracks(scanned);
+    }
+    showToast("Removed local folder");
   };
 
   const addLocalFolder = async () => {
@@ -1388,32 +1778,80 @@ export default function App() {
     if (!folder) return;
     const next = localFolders.includes(folder) ? localFolders : [...localFolders, folder];
     setLocalFolders(next);
-    const scanned = await window.audra.scanLocalFolders(next);
+    const scanned = await window.audra.scanLocalFolders(next, {
+      filterNonMusicAudio: desktopSettingsRef.current.filterNonMusicAudio,
+      ignoreShortAudioSec: desktopSettingsRef.current.ignoreShortAudioSec,
+      skipNomediaFolders: desktopSettingsRef.current.skipNomediaFolders,
+    });
     setLocalTracks(scanned);
     showToast(`Imported ${scanned.length} local audio files`);
   };
 
   const handleTransferToDevice = async (deviceId: string) => {
+    const s = stateRef.current;
+    if (s.connectState?.activeDeviceId === deviceId) return;
+    if (s.currentTrack && s.currentTrack.source === "LOCAL" && !s.currentTrack.youtubeVideoId) {
+      showToast("Local PC files can't stream to mobile — play an online track to switch output");
+      return;
+    }
     const snap = buildLocalWireState(true);
-    engine.pause();
     await window.audra.transferPlaybackTo(deviceId, snap);
-    const peerName = connectState?.devices.find((d) => d.deviceId === deviceId)?.name || "Phone";
-    showToast(`Switched playback to ${peerName}`);
+    engine.pause();
+    const peerName = s.connectState?.devices.find((d) => d.deviceId === deviceId)?.name || "Mobile";
+    showToast(snap.track ? `Switched playback to ${peerName}` : `Output set to ${peerName}`);
   };
 
   const handlePullToPc = async () => {
+    const s = stateRef.current;
+    if (!s.isControllingRemote) return;
+    if (pullFallbackTimerRef.current) clearTimeout(pullFallbackTimerRef.current);
+
+    // If no track is loaded or remote is paused/offline, switch locally immediately instead of getting stuck!
+    const peerOnline = Boolean(
+      s.connectState?.activeDeviceId &&
+        s.connectState.devices.some((d) => d.deviceId === s.connectState?.activeDeviceId)
+    );
+    if (!s.currentTrack || !peerOnline) {
+      await window.audra.setLocalActiveDevice();
+      showToast("Output switched to This PC");
+      return;
+    }
+
     await window.audra.pullPlaybackToPc();
-    showToast("Switching playback to this Windows PC...");
+    showToast("Switching playback to This PC…");
+
+    // Safety fallback: if phone is backgrounded/locked and doesn't answer in 2.5s, take over cleanly on PC!
+    pullFallbackTimerRef.current = setTimeout(() => {
+      pullFallbackTimerRef.current = null;
+      const latest = stateRef.current;
+      if (latest.isControllingRemote) {
+        void window.audra.setLocalActiveDevice();
+        if (latest.currentTrack) {
+          void playTrack(latest.currentTrack, [latest.currentTrack, ...latest.queue], latest.queueLabel, {
+            startPosSec: latest.positionSec,
+            autoPlay: latest.isPlaying,
+            bypassRemoteForward: true,
+          });
+        }
+        showToast("Switched playback to This PC");
+      }
+    }, 2500);
   };
 
-  // Spotify-style Table Track Row
-  const renderTableRow = (track: DesktopTrack, list: DesktopTrack[], label: string, idx: number) => {
+  // Spotify-style Responsive Container-Query Track Row (never crushes titles at 1020px!)
+  const renderTableRow = (
+    track: DesktopTrack,
+    list: DesktopTrack[],
+    label: string,
+    idx: number,
+    removeFromPlaylistId?: string
+  ) => {
     const active = currentTrack?.id === track.id;
     const liked = likedIdSet.has(track.id);
     return (
       <div
         key={`${track.id}-${idx}`}
-        className={`group grid grid-cols-[36px_1.6fr_1fr_92px_72px] items-center gap-3 px-3 py-2 rounded-md transition ${
+        className={`group grid grid-cols-[32px_minmax(0,1fr)_auto] @md:grid-cols-[32px_minmax(0,1fr)_88px_auto] @lg:grid-cols-[36px_minmax(0,1.6fr)_minmax(0,1fr)_88px_auto] items-center gap-3 px-3 py-2 rounded-md transition ${
           active ? "bg-white/[0.1]" : "hover:bg-white/[0.07]"
         }`}
       >
@@ -1431,12 +1869,12 @@ export default function App() {
           onClick={() => void playTrack(track, list, label)}
           className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
         >
-          <img
-            src={track.artworkUrl || "./audra-logo.jpg"}
+          <ArtworkImg
+            src={track.artworkUrl}
             alt=""
             className="w-10 h-10 rounded object-cover shrink-0 bg-[#242424]"
           />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div
               className="text-[14px] font-medium truncate"
               style={{ color: active ? accent.hex : "#FFFFFF" }}
@@ -1447,13 +1885,26 @@ export default function App() {
           </div>
         </button>
 
-        <div className="text-xs text-[#A7A7A7] truncate hidden md:block">{track.album}</div>
+        <div className="text-xs text-[#A7A7A7] truncate hidden @lg:block">{track.album}</div>
 
-        <div className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/[0.07] text-zinc-300 text-center truncate">
-          {track.codecLabel}
-        </div>
+        {desktopSettings.showStatsForNerds ? (
+          <div className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/[0.07] text-zinc-300 text-center truncate hidden @md:block">
+            {track.codecLabel}
+          </div>
+        ) : (
+          <div className="hidden @md:block" />
+        )}
 
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-2 shrink-0">
+          {track.youtubeVideoId && (
+            <button
+              onClick={() => void downloadSingleTrack(track)}
+              className="opacity-0 group-hover:opacity-100 text-[#A7A7A7] hover:text-white transition cursor-pointer"
+              title="Download offline to Music\Audra"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             onClick={() => toggleFavorite(track)}
             className={`transition cursor-pointer ${
@@ -1464,19 +1915,41 @@ export default function App() {
           >
             {liked ? <Check className="w-4 h-4" strokeWidth={3} /> : <Heart className="w-4 h-4" />}
           </button>
-          <button
-            onClick={() =>
-              customPlaylists.length > 0
-                ? setAddToPlaylistTrack(track)
-                : (setQueue((q) => (q.some((x) => x.id === track.id) ? q : [...q, track])),
-                  showToast(`Added "${track.title}" to queue`))
-            }
-            className="opacity-0 group-hover:opacity-100 text-[#A7A7A7] hover:text-white transition cursor-pointer"
-            title={customPlaylists.length > 0 ? "Add to playlist or queue" : "Add to queue"}
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-          <span className="text-xs tabular-nums text-[#A7A7A7] w-9 text-right">
+          {removeFromPlaylistId ? (
+            <button
+              onClick={() => removeTrackFromPlaylist(removeFromPlaylistId, track.id)}
+              className="opacity-0 group-hover:opacity-100 text-[#A7A7A7] hover:text-red-400 transition cursor-pointer"
+              title="Remove from playlist"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                if (customPlaylists.length > 0) {
+                  setAddToPlaylistTrack(track);
+                } else {
+                  const playNext = desktopSettingsRef.current.playNextOnSwipe;
+                  setQueue((q) => {
+                    const dedup = q.filter((x) => x.id !== track.id);
+                    return playNext ? [track, ...dedup] : [...dedup, track];
+                  });
+                  showToast(playNext ? `Playing "${track.title}" next` : `Added "${track.title}" to queue`);
+                }
+              }}
+              className="opacity-0 group-hover:opacity-100 text-[#A7A7A7] hover:text-white transition cursor-pointer"
+              title={
+                customPlaylists.length > 0
+                  ? "Add to playlist or queue"
+                  : desktopSettings.playNextOnSwipe
+                    ? "Play next"
+                    : "Add to queue"
+              }
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          )}
+          <span className="text-xs tabular-nums text-[#A7A7A7] w-10 text-right">
             {formatDuration(track.durationSec)}
           </span>
         </div>
@@ -1490,24 +1963,40 @@ export default function App() {
       <TitleBar
         activeTab={activeTab}
         searchQuery={searchQuery}
-        canGoBack={navIdx > 0}
-        canGoForward={navIdx < navStack.length - 1}
+        canGoBack={navState.idx > 0}
+        canGoForward={navState.idx < navState.stack.length - 1}
         connectState={connectState}
         accounts={accounts}
-        signingInGoogle={waitingPhoneApproval}
         accentHex={accent.hex}
+        appLanguage={desktopSettings.appLanguage}
         onGoBack={goBack}
         onGoForward={goForward}
         onGoHome={() => navigateTo("HOME")}
         onGoExplore={() => navigateTo("EXPLORE")}
         onSearchChange={(q) => {
           setSearchQuery(q);
-          if (q.trim() && activeTab !== "SEARCH") navigateTo("SEARCH");
+          if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+          if (!q.trim()) {
+            setSearchResults([]);
+            setHasSearchedOnce(false);
+            return;
+          }
+          if (activeTab !== "SEARCH") navigateTo("SEARCH");
+          searchDebounceRef.current = setTimeout(() => {
+            void runSearch(q);
+          }, 380);
         }}
-        onSearchSubmit={(q) => void runSearch(q)}
+        onSearchSubmit={(q) => {
+          if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+          void runSearch(q);
+        }}
         onOpenConnect={() => navigateTo("CONNECT")}
-        onOpenEq={() => setEqOpen(true)}
-        onSignInGoogle={() => void handleOpenSignIn()}
+        onTransferToDevice={(id) => void handleTransferToDevice(id)}
+        onPullToPc={() => void handlePullToPc()}
+        onSetRemoteVolume={sendRemoteVolumeThrottled}
+        onOpenSignIn={() => void handleOpenSignIn()}
+        onOpenEditProfile={() => setEditProfileOpen(true)}
+        onSignOut={() => void handleCloudSignOut()}
         onOpenSettings={() => navigateTo("SETTINGS")}
       />
 
@@ -1531,56 +2020,53 @@ export default function App() {
           connectState={connectState}
           accounts={accounts}
           accentHex={accent.hex}
+          showCachedSongsFolder={desktopSettings.showCachedSongsFolder}
+          cachedSongsCount={cachedSongsInfo.count}
+          appLanguage={desktopSettings.appLanguage}
+          onOpenCachedSongs={() => void window.audra.openCacheFolder()}
           onSelectTab={navigateTo}
-          onOpenCollection={(col) => {
-            setActiveCollection(col);
-            navigateTo("COLLECTION");
-          }}
+          onOpenCollection={(col) => navigateTo("COLLECTION", col)}
           onOpenRelease={(rel) => void openReleaseCollection(rel)}
           onOpenSpotifyPlaylist={(pl) => void openSpotifyPlaylistCollection(pl)}
           onOpenArtistSearch={(artist) => void runSearch(artist)}
           onCreatePlaylist={createPlaylist}
+          onOpenSignIn={() => void handleOpenSignIn()}
         />
 
-        {/* Center Pane: Dynamic Main Stage */}
-        <main className="flex-1 bg-[#121212] rounded-xl overflow-y-auto min-w-0 relative">
-          {/* Dynamic Top Gradient Wash (exact Spotify violet/tinted glow at top of main pane) */}
-          <div
-            className="absolute inset-x-0 top-0 h-72 pointer-events-none"
-            style={{
-              background:
-                activeTab === "HOME"
-                  ? "linear-gradient(180deg, rgba(66, 52, 118, 0.52) 0%, rgba(18, 18, 18, 0) 100%)"
-                  : activeTab === "LIKED"
-                    ? "linear-gradient(180deg, rgba(80, 56, 160, 0.65) 0%, rgba(18, 18, 18, 0) 100%)"
-                    : activeTab === "LOCAL"
-                      ? "linear-gradient(180deg, rgba(16, 120, 82, 0.5) 0%, rgba(18, 18, 18, 0) 100%)"
-                      : `linear-gradient(180deg, ${accent.glow} 0%, rgba(18, 18, 18, 0) 100%)`,
-            }}
-          />
+        {/* Center Pane: Dynamic Main Stage (@container enables responsive track rows!) */}
+        <main className="@container flex-1 bg-[#121212] rounded-xl overflow-y-auto min-w-0 relative">
+          {/* Dynamic Top Gradient Wash (respects artworkMeshBackground & disableBlendEffects + dynamic accent!) */}
+          {!desktopSettings.disableBlendEffects && desktopSettings.artworkMeshBackground && (
+            <div
+              className="absolute inset-x-0 top-0 h-72 pointer-events-none"
+              style={{
+                background:
+                  activeTab === "LIKED"
+                    ? "linear-gradient(180deg, rgba(80, 56, 160, 0.45) 0%, transparent 100%)"
+                    : `linear-gradient(180deg, ${accent.glow} 0%, transparent 100%)`,
+              }}
+            />
+          )}
 
           <div className="relative z-10 px-6 py-4 min-h-full">
             {/* ==================== HOME VIEW ==================== */}
             {activeTab === "HOME" && (
               <div className="space-y-7 pb-8">
-                {/* Filter Pills (All | Music | Local Hi-Res | Top Charts) */}
-                <div className="flex items-center gap-2">
+                {/* Filter Pills (All | Mixes & Radio | Local Hi-Res | Top Charts) */}
+                <div className="flex items-center gap-2 flex-wrap">
                   {(
                     [
                       { id: "ALL", label: "All" },
-                      { id: "MUSIC", label: "Music" },
-                      { id: "LOCAL", label: "Local Hi-Res" },
+                      { id: "MUSIC", label: "Mixes & Radio" },
                       { id: "CHARTS", label: "Top Charts" },
+                      { id: "LOCAL", label: "Local Hi-Res" },
                     ] as const
                   ).map((chip) => {
                     const active = homeChip === chip.id;
                     return (
                       <button
                         key={chip.id}
-                        onClick={() => {
-                          setHomeChip(chip.id);
-                          if (chip.id === "LOCAL") navigateTo("LOCAL");
-                        }}
+                        onClick={() => setHomeChip(chip.id)}
                         className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                           active
                             ? "bg-white text-black"
@@ -1635,7 +2121,69 @@ export default function App() {
                 </div>
 
                 {loadingCharts ? (
-                  <div className="text-sm text-[#A7A7A7] py-12 text-center">Loading your Audra mixes & charts...</div>
+                  <div className="space-y-6 pt-2">
+                    <div className="flex gap-4 overflow-hidden">
+                      {[0, 1, 2, 3, 4].map((n) => (
+                        <div key={n} className="w-[176px] shrink-0 p-3 rounded-lg bg-white/[0.04] animate-pulse space-y-3">
+                          <div className="w-full aspect-square rounded-md bg-white/[0.08]" />
+                          <div className="h-3.5 w-3/4 rounded bg-white/[0.08]" />
+                          <div className="h-3 w-1/2 rounded bg-white/[0.06]" />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : homeChip === "LOCAL" ? (
+                  <section className="space-y-4">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div>
+                        <h2 className="text-2xl font-extrabold tracking-tight text-white">Local Hi-Res Audio</h2>
+                        <p className="text-xs text-[#A7A7A7] mt-0.5">{localTracks.length} local files on this PC</p>
+                      </div>
+                      <button
+                        onClick={() => navigateTo("LOCAL")}
+                        className="px-3.5 py-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-xs font-bold cursor-pointer"
+                      >
+                        Manage folders
+                      </button>
+                    </div>
+                    {localTracks.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-10 text-center space-y-3">
+                        <div className="text-sm font-bold">No local music folders added yet</div>
+                        <button
+                          onClick={() => void addLocalFolder()}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-black text-xs font-bold cursor-pointer"
+                          style={{ backgroundColor: accent.hex }}
+                        >
+                          <FolderPlus className="w-4 h-4" />
+                          Add Folder
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {localTracks.slice(0, 20).map((t, idx) => renderTableRow(t, localTracks, "Local Hi-Res Audio", idx))}
+                      </div>
+                    )}
+                  </section>
+                ) : homeChip === "CHARTS" ? (
+                  <div className="space-y-7">
+                    {charts.map((sec) => (
+                      <section key={sec.title} className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <h2 className="text-xl font-extrabold tracking-tight text-white">{sec.title}</h2>
+                          <button
+                            onClick={() => sec.tracks[0] && void playTrack(sec.tracks[0], sec.tracks, sec.title)}
+                            className="text-xs font-bold hover:underline cursor-pointer"
+                            style={{ color: accent.hex }}
+                          >
+                            Play all
+                          </button>
+                        </div>
+                        <div className="space-y-0.5">
+                          {sec.tracks.slice(0, 8).map((t, idx) => renderTableRow(t, sec.tracks, sec.title, idx))}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
                 ) : (
                   <>
                     {/* Sign-In Personalization Strip when not logged in yet */}
@@ -1671,7 +2219,7 @@ export default function App() {
                     )}
 
                     {/* Real Per-User Personalized Mixes Shelf (Audra Mobile YT Music OR Local PC Profile!) */}
-                    {homeChip !== "CHARTS" && ytPersonalMixes.length > 0 && (
+                    {ytPersonalMixes.length > 0 && (
                       <section className="space-y-3">
                         <div className="flex items-end justify-between">
                           <div>
@@ -1687,7 +2235,7 @@ export default function App() {
                             Refresh mixes
                           </button>
                         </div>
-                        <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                        <HorizontalShelf>
                           {ytPersonalMixes.slice(0, 10).map((mix, idx) => {
                             const pal = MIX_PALETTES[idx % MIX_PALETTES.length];
                             return (
@@ -1697,8 +2245,8 @@ export default function App() {
                                 className="group w-[176px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
                               >
                                 <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
-                                  <img
-                                    src={mix.artworkUrl || "./audra-logo.jpg"}
+                                  <ArtworkImg
+                                    src={mix.artworkUrl}
                                     alt={mix.title}
                                     className="w-full h-full object-cover"
                                   />
@@ -1729,12 +2277,12 @@ export default function App() {
                               </div>
                             );
                           })}
-                        </div>
+                        </HorizontalShelf>
                       </section>
                     )}
 
                     {/* Real Per-User Spotify Playlists Shelf (when signed into Spotify!) */}
-                    {homeChip !== "CHARTS" && spotifyPlaylists.length > 0 && (
+                    {spotifyPlaylists.length > 0 && (
                       <section className="space-y-3">
                         <div className="flex items-end justify-between">
                           <div>
@@ -1744,7 +2292,7 @@ export default function App() {
                             </h2>
                           </div>
                         </div>
-                        <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                        <HorizontalShelf>
                           {spotifyPlaylists.slice(0, 10).map((pl) => (
                             <div
                               key={pl.id}
@@ -1752,8 +2300,8 @@ export default function App() {
                               className="group w-[176px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
                             >
                               <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
-                                <img
-                                  src={pl.artworkUrl || "./audra-logo.jpg"}
+                                <ArtworkImg
+                                  src={pl.artworkUrl}
                                   alt={pl.title}
                                   className="w-full h-full object-cover"
                                 />
@@ -1772,12 +2320,12 @@ export default function App() {
                               <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{pl.subtitle}</div>
                             </div>
                           ))}
-                        </div>
+                        </HorizontalShelf>
                       </section>
                     )}
 
                     {/* Shelf 1: Made For You — Audra Daily Mixes (EXACTLY like Spotify Daily Mix 01..06 with Audra Logo!) */}
-                    {homeChip !== "CHARTS" && dailyMixes.length > 0 && (
+                    {dailyMixes.length > 0 && (
                       <section className="space-y-3">
                         <div className="flex items-end justify-between">
                           <div>
@@ -1794,12 +2342,12 @@ export default function App() {
                           </button>
                         </div>
 
-                        <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                        <HorizontalShelf>
                           {dailyMixes.map((mix) => (
                             <div
                               key={mix.id}
                               onClick={() => {
-                                setActiveCollection({
+                                navigateTo("COLLECTION", {
                                   id: mix.id,
                                   title: mix.title,
                                   subtitle: mix.subtitle,
@@ -1808,13 +2356,12 @@ export default function App() {
                                   accentColor: mix.palette.bg,
                                   tracks: mix.tracks,
                                 });
-                                navigateTo("COLLECTION");
                               }}
                               className="group w-[176px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
                             >
                               <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
-                                <img
-                                  src={mix.tracks[0]?.artworkUrl || "./audra-logo.jpg"}
+                                <ArtworkImg
+                                  src={mix.tracks[0]?.artworkUrl}
                                   alt={mix.title}
                                   className="w-full h-full object-cover"
                                 />
@@ -1858,7 +2405,7 @@ export default function App() {
                               <div className="text-[13px] text-[#A7A7A7] line-clamp-2 leading-snug">{mix.subtitle}</div>
                             </div>
                           ))}
-                        </div>
+                        </HorizontalShelf>
                       </section>
                     )}
 
@@ -1875,7 +2422,7 @@ export default function App() {
                           </button>
                         </div>
 
-                        <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                        <HorizontalShelf>
                           {popularRadios.map((rad) => (
                             <div
                               key={rad.artist}
@@ -1898,19 +2445,19 @@ export default function App() {
                                 {/* Overlapping circular artist collage */}
                                 <div className="relative h-20 flex items-center justify-center my-0.5">
                                   {rad.relatedArts[0] && (
-                                    <img
+                                    <ArtworkImg
                                       src={rad.relatedArts[0]}
                                       alt=""
                                       className="w-12 h-12 rounded-full object-cover border-2 border-black/15 -mr-3 opacity-90"
                                     />
                                   )}
-                                  <img
-                                    src={rad.seed.artworkUrl || "./audra-logo.jpg"}
+                                  <ArtworkImg
+                                    src={rad.seed.artworkUrl}
                                     alt={rad.artist}
                                     className="w-17 h-17 rounded-full object-cover border-2 border-black/20 z-10 shadow-md"
                                   />
                                   {rad.relatedArts[1] && (
-                                    <img
+                                    <ArtworkImg
                                       src={rad.relatedArts[1]}
                                       alt=""
                                       className="w-12 h-12 rounded-full object-cover border-2 border-black/15 -ml-3 opacity-90"
@@ -1938,12 +2485,12 @@ export default function App() {
                               <div className="text-[13px] text-[#A7A7A7] line-clamp-2 leading-snug">{rad.subtitle}</div>
                             </div>
                           ))}
-                        </div>
+                        </HorizontalShelf>
                       </section>
                     )}
 
                     {/* Shelf 3: New Releases */}
-                    {newReleases.length > 0 && (
+                    {homeChip === "ALL" && newReleases.length > 0 && (
                       <section className="space-y-3">
                         <div className="flex items-end justify-between">
                           <h2 className="text-2xl font-extrabold tracking-tight text-white">New releases</h2>
@@ -1955,7 +2502,7 @@ export default function App() {
                           </button>
                         </div>
 
-                        <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                        <HorizontalShelf>
                           {newReleases.slice(0, 8).map((rel) => (
                             <div
                               key={rel.id}
@@ -1963,8 +2510,8 @@ export default function App() {
                               className="group w-[176px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
                             >
                               <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
-                                <img
-                                  src={rel.artworkUrl || "./audra-logo.jpg"}
+                                <ArtworkImg
+                                  src={rel.artworkUrl}
                                   alt={rel.title}
                                   className="w-full h-full object-cover"
                                 />
@@ -1983,15 +2530,15 @@ export default function App() {
                               <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{rel.subtitle}</div>
                             </div>
                           ))}
-                        </div>
+                        </HorizontalShelf>
                       </section>
                     )}
 
                     {/* Shelf 4: Recents / Listen Again */}
-                    {recentTracks.length > 0 && (
+                    {homeChip === "ALL" && recentTracks.length > 0 && (
                       <section className="space-y-3">
                         <h2 className="text-2xl font-extrabold tracking-tight text-white">Recents</h2>
-                        <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                        <HorizontalShelf>
                           {recentTracks.slice(0, 8).map((t) => (
                             <div
                               key={t.id}
@@ -1999,8 +2546,8 @@ export default function App() {
                               className="group w-[166px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
                             >
                               <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
-                                <img
-                                  src={t.artworkUrl || "./audra-logo.jpg"}
+                                <ArtworkImg
+                                  src={t.artworkUrl}
                                   alt={t.title}
                                   className="w-full h-full object-cover"
                                 />
@@ -2015,7 +2562,7 @@ export default function App() {
                               <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{t.artist}</div>
                             </div>
                           ))}
-                        </div>
+                        </HorizontalShelf>
                       </section>
                     )}
                   </>
@@ -2078,9 +2625,22 @@ export default function App() {
             {activeTab === "SEARCH" && (
               <div className="space-y-6 pb-8">
                 {searching ? (
-                  <div className="text-sm text-[#A7A7A7] py-16 text-center">Searching Audra catalog...</div>
+                  <div className="flex items-center justify-center gap-2.5 text-sm text-[#A7A7A7] py-16">
+                    <div className="w-4 h-4 border-2 border-white/25 border-t-white rounded-full animate-spin" />
+                    <span>Searching for &ldquo;{searchQuery}&rdquo;…</span>
+                  </div>
                 ) : searchResults.length === 0 ? (
-                  <div className="space-y-4 pt-4">
+                  <div className="space-y-5 pt-4">
+                    {hasSearchedOnce && searchQuery.trim() && (
+                      <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] px-5 py-6 text-center space-y-1.5">
+                        <div className="text-base font-bold text-white">
+                          No results found for &ldquo;{searchQuery.trim()}&rdquo;
+                        </div>
+                        <div className="text-xs text-[#A7A7A7]">
+                          Check spelling or try searching by artist name, song title, or mood below.
+                        </div>
+                      </div>
+                    )}
                     <h2 className="text-2xl font-extrabold">Browse all</h2>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {AUDRA_MOODS.map((m) => (
@@ -2112,20 +2672,26 @@ export default function App() {
                           }
                           className="group relative rounded-xl bg-[#181818] hover:bg-[#282828] p-5 transition cursor-pointer space-y-3"
                         >
-                          <img
-                            src={searchResults[0].artworkUrl || "./audra-logo.jpg"}
+                          <ArtworkImg
+                            src={searchResults[0].artworkUrl}
                             alt=""
-                            className="w-24 h-24 rounded-lg object-cover shadow-xl"
+                            className={`${
+                              searchResults[0].isVideo && !desktopSettings.squareVideoThumbnails
+                                ? "w-40 aspect-video"
+                                : "w-24 h-24"
+                            } rounded-lg object-cover shadow-xl`}
                           />
                           <div>
                             <div className="text-2xl font-extrabold text-white truncate">
                               {searchResults[0].title}
                             </div>
                             <div className="text-sm text-[#B3B3B3] mt-1 flex items-center gap-2">
-                              <span>Song · {searchResults[0].artist}</span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-zinc-200">
-                                {searchResults[0].codecLabel}
-                              </span>
+                              <span>{searchResults[0].isVideo ? "Video" : "Song"} · {searchResults[0].artist}</span>
+                              {desktopSettings.showStatsForNerds && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-zinc-200">
+                                  {searchResults[0].codecLabel}
+                                </span>
+                              )}
                             </div>
                           </div>
                           <button
@@ -2188,13 +2754,28 @@ export default function App() {
             {/* ==================== COLLECTION / PLAYLIST VIEW ==================== */}
             {activeTab === "COLLECTION" && activeCollection && (
               <div className="space-y-6 pb-8">
-                <div className="flex items-end gap-5 pt-2">
-                  <img
-                    src={activeCollection.artworkUrl || "./audra-logo.jpg"}
+                <div
+                  className={`flex items-end gap-5 pt-2 ${
+                    desktopSettings.fullScreenCovers
+                      ? "relative rounded-2xl overflow-hidden p-6 min-h-[220px] border border-white/10"
+                      : ""
+                  }`}
+                >
+                  {desktopSettings.fullScreenCovers && activeCollection.artworkUrl && (
+                    <>
+                      <div
+                        className="absolute inset-0 bg-cover bg-center opacity-45 scale-105 pointer-events-none"
+                        style={{ backgroundImage: `url(${activeCollection.artworkUrl})` }}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
+                    </>
+                  )}
+                  <ArtworkImg
+                    src={activeCollection.artworkUrl}
                     alt=""
-                    className="w-44 h-44 rounded-lg object-cover shadow-2xl bg-[#242424] shrink-0"
+                    className="relative z-10 w-44 h-44 rounded-lg object-cover shadow-2xl bg-[#242424] shrink-0"
                   />
-                  <div className="min-w-0 space-y-2">
+                  <div className="relative z-10 min-w-0 space-y-2">
                     <div className="text-xs font-bold uppercase tracking-wider text-white/80">
                       {activeCollection.type}
                     </div>
@@ -2207,10 +2788,11 @@ export default function App() {
 
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() =>
-                      activeCollection.tracks[0] &&
-                      void playTrack(activeCollection.tracks[0], activeCollection.tracks, activeCollection.title)
-                    }
+                    onClick={() => {
+                      if (!activeCollection.tracks[0]) return;
+                      if (desktopSettings.playResetsShuffle && shuffle) setShuffle(false);
+                      void playTrack(activeCollection.tracks[0], activeCollection.tracks, activeCollection.title);
+                    }}
                     disabled={activeCollection.tracks.length === 0}
                     className="w-13 h-13 rounded-full flex items-center justify-center hover:scale-105 disabled:opacity-40 transition cursor-pointer shadow-xl"
                     style={{ backgroundColor: accent.hex, color: "#000000" }}
@@ -2230,39 +2812,61 @@ export default function App() {
                     <Shuffle className="w-4 h-4" />
                     Shuffle
                   </button>
-                  {activeCollection.isEditable && (
-                    <button
-                      onClick={() => {
-                        const deletingId = activeCollection.id;
-                        setCustomPlaylists((prev) => prev.filter((p) => p.id !== deletingId));
-                        if (stateRef.current.connectState?.isPaired) {
-                          void window.audra.sendPlaylistDelete(deletingId);
-                        }
-                        setActiveCollection(null);
-                        navigateTo("HOME");
-                        showToast(`Deleted "${activeCollection.title}"`);
-                      }}
-                      className="px-3.5 py-2 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete
-                    </button>
-                  )}
+                  {activeCollection.isEditable &&
+                    (confirmDeletePlaylistId === activeCollection.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => {
+                            const deletingId = activeCollection.id;
+                            const deletedTitle = activeCollection.title;
+                            setConfirmDeletePlaylistId(null);
+                            setCustomPlaylists((prev) => prev.filter((p) => p.id !== deletingId));
+                            if (stateRef.current.connectState?.isPaired) {
+                              void window.audra.sendPlaylistDelete(deletingId);
+                            }
+                            setActiveCollection(null);
+                            navigateTo("HOME");
+                            showToast(`Deleted "${deletedTitle}"`);
+                          }}
+                          className="px-3.5 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Confirm Delete
+                        </button>
+                        <button
+                          onClick={() => setConfirmDeletePlaylistId(null)}
+                          className="px-3 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200 text-xs font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDeletePlaylistId(activeCollection.id)}
+                        className="px-3.5 py-2 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                    ))}
                 </div>
 
-                {/* Table Header */}
-                <div className="grid grid-cols-[36px_1.6fr_1fr_92px_72px] gap-3 px-3 pb-2 border-b border-white/10 text-xs font-semibold text-[#A7A7A7]">
+                {/* Responsive Container-Query Table Header */}
+                <div className="grid grid-cols-[32px_minmax(0,1fr)_auto] @md:grid-cols-[32px_minmax(0,1fr)_88px_auto] @lg:grid-cols-[36px_minmax(0,1.6fr)_minmax(0,1fr)_88px_auto] gap-3 px-3 pb-2 border-b border-white/10 text-xs font-semibold text-[#A7A7A7]">
                   <span className="text-center">#</span>
                   <span>Title</span>
-                  <span className="hidden md:block">Album</span>
-                  <span className="text-center">Quality</span>
-                  <span className="flex justify-end">
+                  <span className="hidden @lg:block">Album</span>
+                  <span className="text-center hidden @md:block">Quality</span>
+                  <span className="flex justify-end pr-1">
                     <Clock className="w-3.5 h-3.5" />
                   </span>
                 </div>
 
                 {activeCollection.loading ? (
-                  <div className="text-sm text-[#A7A7A7] py-10 text-center">Loading tracks...</div>
+                  <div className="flex items-center justify-center gap-2 text-sm text-[#A7A7A7] py-10">
+                    <div className="w-4 h-4 border-2 border-white/25 border-t-white rounded-full animate-spin" />
+                    <span>Loading tracks…</span>
+                  </div>
                 ) : activeCollection.tracks.length === 0 ? (
                   <div className="text-sm text-[#A7A7A7] py-10 text-center">
                     No tracks yet. Click + on any song to add it here.
@@ -2270,7 +2874,13 @@ export default function App() {
                 ) : (
                   <div className="space-y-0.5">
                     {activeCollection.tracks.map((t, idx) =>
-                      renderTableRow(t, activeCollection.tracks, activeCollection.title, idx)
+                      renderTableRow(
+                        t,
+                        activeCollection.tracks,
+                        activeCollection.title,
+                        idx,
+                        activeCollection.isEditable ? activeCollection.id : undefined
+                      )
                     )}
                   </div>
                 )}
@@ -2293,7 +2903,11 @@ export default function App() {
 
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => likedTracks[0] && void playTrack(likedTracks[0], likedTracks, "Liked Songs")}
+                    onClick={() => {
+                      if (!likedTracks[0]) return;
+                      if (desktopSettings.playResetsShuffle && shuffle) setShuffle(false);
+                      void playTrack(likedTracks[0], likedTracks, "Liked Songs");
+                    }}
                     disabled={likedTracks.length === 0}
                     className="w-13 h-13 rounded-full flex items-center justify-center hover:scale-105 disabled:opacity-40 transition cursor-pointer shadow-xl"
                     style={{ backgroundColor: accent.hex, color: "#000000" }}
@@ -2305,18 +2919,18 @@ export default function App() {
                       onClick={() => {
                         const online = likedTracks.filter((t) => t.youtubeVideoId).map(toWireTrack);
                         void window.audra.syncFavorites(online);
-                        showToast(`Synced ${online.length} liked songs to Android`);
+                        showToast(`Synced ${online.length} liked songs with Audra Cloud`);
                       }}
                       className="px-4 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-xs font-bold cursor-pointer"
                     >
-                      Sync Likes to Phone
+                      Sync Likes to Cloud
                     </button>
                   )}
                 </div>
 
                 {likedTracks.length === 0 ? (
                   <div className="text-sm text-[#A7A7A7] py-12 text-center">
-                    Save tracks you love here — or tap "Sync likes" in Audra Android to import your mobile favorites.
+                    Save tracks you love here — likes sync automatically across your phone and Windows PC when signed in with Google.
                   </div>
                 ) : (
                   <div className="space-y-0.5">
@@ -2347,7 +2961,11 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     {localFolders.length > 0 && (
                       <button
-                        onClick={() => void window.audra.scanLocalFolders(localFolders).then(setLocalTracks)}
+                        onClick={async () => {
+                          const scanned = await window.audra.scanLocalFolders(localFolders);
+                          setLocalTracks(scanned);
+                          showToast(`Rescanned ${scanned.length} local files`);
+                        }}
                         className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-xs font-bold cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
@@ -2364,6 +2982,28 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+
+                {localFolders.length > 0 && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {localFolders.map((folder) => (
+                      <div
+                        key={folder}
+                        className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-xs text-zinc-300 max-w-xs"
+                      >
+                        <span className="truncate" title={folder}>
+                          {folder}
+                        </span>
+                        <button
+                          onClick={() => void removeLocalFolder(folder)}
+                          className="text-zinc-400 hover:text-red-400 cursor-pointer shrink-0"
+                          title={`Remove ${folder}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {localTracks.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-12 text-center space-y-2">
@@ -2386,15 +3026,12 @@ export default function App() {
                 audraAccount={accounts.audra}
                 connectState={connectState}
                 isControllingRemote={isControllingRemote}
+                accentHex={accent.hex}
                 onOpenSignIn={() => void handleOpenSignIn()}
                 onSignOut={handleCloudSignOut}
                 onTransferToDevice={handleTransferToDevice}
                 onPullToPc={handlePullToPc}
-                onSetRemoteVolume={(vol) => {
-                  if (connectState?.activeDeviceId) {
-                    void window.audra.sendRemoteCommand(connectState.activeDeviceId, "SET_VOLUME", { volume: vol });
-                  }
-                }}
+                onSetRemoteVolume={sendRemoteVolumeThrottled}
                 onSyncFavorites={async () => {
                   pushLocalLibraryToCloud();
                   await window.audra.requestFullLibrarySync();
@@ -2403,246 +3040,191 @@ export default function App() {
               />
             )}
 
-            {/* ==================== PERSONALIZE & SETTINGS VIEW ==================== */}
+            {/* ==================== FULL SETTINGS & EDIT PROFILE VIEW ==================== */}
             {activeTab === "SETTINGS" && (
-              <div className="max-w-3xl mx-auto space-y-6 pb-8 pt-2">
-                <div className="flex items-center gap-3.5">
-                  <img
-                    src="./audra-logo.jpg"
-                    alt="Audra"
-                    className="w-12 h-12 rounded-xl object-cover ring-1 ring-white/15"
-                  />
-                  <div>
-                    <h1 className="text-2xl font-extrabold">Settings & Personalize</h1>
-                    <p className="text-xs text-[#A7A7A7]">Audra Desktop Studio · v1.3.02</p>
-                  </div>
-                </div>
-
-                {/* Connected Accounts (YouTube Music + Spotify) — Per-User Recommendations & Playlists */}
-                <div className="rounded-xl bg-[#181818] p-5 space-y-4 border border-white/[0.06]">
-                  <div>
-                    <div className="text-sm font-bold">Accounts & Personalized Recommendations</div>
-                    <div className="text-xs text-[#A7A7A7] mt-0.5">
-                      Sign in with your YouTube Music or Spotify account so your Home mixes, Quick Picks, Liked Songs, and playlists are unique to you. Credentials are encrypted with Windows DPAPI.
-                    </div>
-                  </div>
-
-                  {/* Audra Cloud Account Row */}
-                  <div className="rounded-xl bg-white/[0.04] p-4 flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-3 min-w-0">
-                      {accounts.audra ? (
-                        <div
-                          className="w-11 h-11 rounded-full flex items-center justify-center font-black text-base text-black shadow"
-                          style={{ backgroundColor: accounts.audra.avatarColor }}
-                        >
-                          {accounts.audra.displayName.slice(0, 1).toUpperCase()}
-                        </div>
-                      ) : (
-                        <img
-                          src="./audra-logo.jpg"
-                          alt="Audra"
-                          className="w-11 h-11 rounded-full object-cover ring-1 ring-white/20"
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-white truncate">
-                          {accounts.audra ? accounts.audra.displayName : "Audra Account"}
-                        </div>
-                        <div className="text-xs text-[#A7A7A7] truncate">
-                          {accounts.audra
-                            ? `${accounts.audra.email} · Cloud sync & live Phone ↔ PC playback active`
-                            : "Log in with your email & password to sync Likes, Playlists & live playback across Phone & PC"}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {accounts.audra ? (
-                        <>
-                          <button
-                            onClick={async () => {
-                              pushLocalLibraryToCloud();
-                              await window.audra.requestFullLibrarySync();
-                              void syncPersonalizedFeeds(accounts);
-                              showToast("Synced library & refreshed mixes!");
-                            }}
-                            className="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold cursor-pointer"
-                          >
-                            Sync now
-                          </button>
-                          <button
-                            onClick={() => void handleCloudSignOut()}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
-                          >
-                            <LogOut className="w-3.5 h-3.5" />
-                            Sign out
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          onClick={() => void handleOpenSignIn()}
-                          className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:scale-105 transition cursor-pointer"
-                        >
-                          <LogIn className="w-3.5 h-3.5" />
-                          Log in
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Spotify Account Row */}
-                  <div className="rounded-xl bg-white/[0.04] p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-4 flex-wrap">
-                      <div className="flex items-center gap-3 min-w-0">
-                        {accounts.spotify?.avatarUrl ? (
-                          <img
-                            src={accounts.spotify.avatarUrl}
-                            alt=""
-                            className="w-11 h-11 rounded-full object-cover ring-1 ring-white/20"
-                          />
-                        ) : (
-                          <div className="w-11 h-11 rounded-full bg-[#1ED760]/20 border border-[#1ED760]/40 flex items-center justify-center text-[#1ED760] font-black text-sm">
-                            SP
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-white truncate">
-                            {accounts.spotify?.signedIn ? accounts.spotify.name : "Spotify"}
-                          </div>
-                          <div className="text-xs text-[#A7A7A7] truncate">
-                            {accounts.spotify?.signedIn
-                              ? `Connected · ${spotifyPlaylists.length} playlists synced`
-                              : "Sign in to sync your personal Spotify playlists (Discover Weekly, Daily Mixes)"}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {accounts.spotify?.signedIn ? (
-                          <>
-                            <button
-                              onClick={() => void syncPersonalizedFeeds(accounts)}
-                              className="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold cursor-pointer"
-                            >
-                              Refresh
-                            </button>
-                            <button
-                              onClick={() => void handleSignOutSpotify()}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
-                            >
-                              <LogOut className="w-3.5 h-3.5" />
-                              Sign out
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            onClick={() => void handleSignInSpotify()}
-                            disabled={signingInProvider !== null}
-                            className="flex items-center gap-1.5 px-4 py-2 rounded-full text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
-                            style={{ backgroundColor: "#1ED760" }}
-                          >
-                            <LogIn className="w-3.5 h-3.5" />
-                            {signingInProvider === "SPOTIFY" ? "Signing in..." : "Sign in with Spotify"}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Quick Public Spotify Playlist/Album Import */}
-                    <div className="flex items-center gap-2 pt-2 border-t border-white/[0.07]">
-                      <Link2 className="w-4 h-4 text-[#A7A7A7] shrink-0" />
-                      <input
-                        type="text"
-                        value={spotifyLinkInput}
-                        onChange={(e) => setSpotifyLinkInput(e.target.value)}
-                        placeholder="Or paste any public Spotify playlist / album URL to import..."
-                        className="flex-1 bg-black/35 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40"
-                      />
-                      <button
-                        onClick={() => void handleImportSpotifyLink()}
-                        className="px-3.5 py-1.5 rounded-lg bg-white/[0.12] hover:bg-white/[0.2] text-xs font-bold text-white cursor-pointer"
-                      >
-                        Import
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Accent Color Picker */}
-                <div className="rounded-xl bg-[#181818] p-5 space-y-3 border border-white/[0.06]">
-                  <div className="text-sm font-bold">Accent Color</div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    {(Object.keys(DESKTOP_ACCENTS) as DesktopAccentKey[]).map((key) => {
-                      const opt = DESKTOP_ACCENTS[key];
-                      const active = accentKey === key;
-                      return (
-                        <button
-                          key={key}
-                          onClick={() => setAccentKey(key)}
-                          className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
-                            active ? "bg-white text-black" : "bg-white/[0.07] text-zinc-200 hover:bg-white/[0.12]"
-                          }`}
-                        >
-                          <span className="w-3 h-3 rounded-full" style={{ backgroundColor: opt.hex }} />
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Default Visualizer Mode */}
-                <div className="rounded-xl bg-[#181818] p-5 space-y-3 border border-white/[0.06]">
-                  <div className="text-sm font-bold">Now Playing Studio Visualizer</div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {(["VINYL", "CD", "CASSETTE", "SPECTRUM", "ARTWORK"] as VisualMode[]).map((m) => (
-                      <button
-                        key={m}
-                        onClick={() => setVisualMode(m)}
-                        className={`px-3.5 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
-                          visualMode === m ? "bg-white text-black" : "bg-white/[0.07] text-zinc-200 hover:bg-white/[0.12]"
-                        }`}
-                      >
-                        {m === "VINYL"
-                          ? "Vinyl Turntable"
-                          : m === "CD"
-                            ? "Clear CD / SACD"
-                            : m === "CASSETTE"
-                              ? "Retro Cassette"
-                              : m === "SPECTRUM"
-                                ? "512-pt FFT"
-                                : "Artwork"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Audio Engine & Connect Shortcuts */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    onClick={() => setEqOpen(true)}
-                    className="rounded-xl bg-[#181818] hover:bg-[#232323] p-4 text-left border border-white/[0.06] flex items-center gap-3.5 transition cursor-pointer"
-                  >
-                    <SlidersHorizontal className="w-5 h-5" style={{ color: accent.hex }} />
-                    <div>
-                      <div className="text-sm font-bold">10-Band DSP Equalizer</div>
-                      <div className="text-xs text-[#A7A7A7]">EQ presets, loudness normalization & limiter</div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => navigateTo("CONNECT")}
-                    className="rounded-xl bg-[#181818] hover:bg-[#232323] p-4 text-left border border-white/[0.06] flex items-center gap-3.5 transition cursor-pointer"
-                  >
-                    <Smartphone className="w-5 h-5" style={{ color: accent.hex }} />
-                    <div>
-                      <div className="text-sm font-bold">Audra Connect (Phone ↔ PC)</div>
-                      <div className="text-xs text-[#A7A7A7]">
-                        {connectState?.devices.length
-                          ? `Paired with ${connectState.devices[0].name}`
-                          : "Manage pairing QR & device switching"}
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              </div>
+              <SettingsPanel
+                accounts={accounts}
+                connectState={connectState}
+                settings={desktopSettings}
+                accentKey={accentKey}
+                accentHex={accent.hex}
+                visualMode={visualMode}
+                normalizationEnabled={normalizationEnabled}
+                sleepTimerRemainingSec={sleepTimerRemainingSec}
+                localFolders={localFolders}
+                localTrackCount={localTracks.length}
+                downloadedCount={downloadedTracks.length}
+                cachedSongsInfo={cachedSongsInfo}
+                likedTracks={likedTracks}
+                recentTracks={recentTracks}
+                playlistCount={customPlaylists.length}
+                spotifyPlaylistCount={spotifyPlaylists.length}
+                signingInSpotify={signingInProvider === "SPOTIFY"}
+                spotifyLinkInput={spotifyLinkInput}
+                importingSpotify={importingSpotify}
+                appVersion={appVersion}
+                onUpdateSettings={updateDesktopSettings}
+                onChangeAccent={setAccentKey}
+                onChangeVisualMode={setVisualMode}
+                onToggleNormalization={(enabled) => {
+                  setNormalizationEnabled(enabled);
+                  engine.setNormalization(enabled);
+                }}
+                onSetSleepTimerMinutes={(minutes) => {
+                  if (minutes === null) {
+                    setSleepTimerRemainingSec(null);
+                    engine.setSleepFadeMultiplier(1.0);
+                    showToast("Sleep timer turned off");
+                  } else {
+                    setSleepTimerRemainingSec(minutes * 60);
+                    showToast(`Sleep timer set for ${minutes} min`);
+                  }
+                }}
+                onOpenEq={() => setEqOpen(true)}
+                onOpenConnect={() => navigateTo("CONNECT")}
+                onOpenSignIn={() => void handleOpenSignIn()}
+                onOpenEditProfile={() => setEditProfileOpen(true)}
+                onSyncCloudNow={async () => {
+                  pushLocalLibraryToCloud();
+                  await window.audra.requestFullLibrarySync();
+                  void syncPersonalizedFeeds(accounts);
+                  showToast("Synced library & refreshed mixes!");
+                }}
+                onSignOutCloud={handleCloudSignOut}
+                onSignInSpotify={handleSignInSpotify}
+                onSignOutSpotify={handleSignOutSpotify}
+                onRefreshSpotify={async () => {
+                  await syncPersonalizedFeeds(accounts);
+                  showToast("Refreshed Spotify playlists");
+                }}
+                onChangeSpotifyLink={setSpotifyLinkInput}
+                onImportSpotifyLink={handleImportSpotifyLink}
+                onOpenDownloadsFolder={async () => {
+                  await window.audra.openDownloadsFolder();
+                }}
+                onAddLocalFolder={addLocalFolder}
+                onRemoveLocalFolder={removeLocalFolder}
+                onRescanLocal={async () => {
+                  const scanned = await window.audra.scanLocalFolders(localFolders, {
+                    filterNonMusicAudio: desktopSettings.filterNonMusicAudio,
+                    ignoreShortAudioSec: desktopSettings.ignoreShortAudioSec,
+                    skipNomediaFolders: desktopSettings.skipNomediaFolders,
+                  });
+                  setLocalTracks(scanned);
+                  showToast(`Rescanned ${scanned.length} local files`);
+                }}
+                onClearSongCache={async () => {
+                  const res = await window.audra.clearSongCache();
+                  setCachedSongsInfo({ count: 0, totalMb: 0 });
+                  showToast(
+                    res.freedMb && res.freedMb > 0
+                      ? `Cleared ${res.freedMb} MB of song cache`
+                      : "Cleared song stream cache"
+                  );
+                }}
+                onClearImageCache={async () => {
+                  await window.audra.clearImageCache();
+                  showToast("Cleared cached album artwork");
+                }}
+                onOpenCacheFolder={async () => {
+                  await window.audra.openCacheFolder();
+                }}
+                onExportData={async () => {
+                  const payload = JSON.stringify(
+                    {
+                      app: "Audra Desktop",
+                      version: appVersion,
+                      exportedAt: new Date().toISOString(),
+                      accentKey,
+                      visualMode,
+                      eqEnabled,
+                      eqBands,
+                      normalizationEnabled,
+                      localFolders,
+                      settings: desktopSettings,
+                      likedTracks,
+                      customPlaylists,
+                      recentTracks,
+                    },
+                    null,
+                    2
+                  );
+                  const date = new Date().toISOString().slice(0, 10);
+                  const res = await window.audra.exportDataJson(payload, `audra-backup-${date}.json`);
+                  if (res.ok) showToast("Exported Audra data backup!");
+                }}
+                onImportData={async () => {
+                  const res = await window.audra.importDataJson();
+                  if (!res.ok || !res.content) {
+                    if (res.error) showToast(res.error);
+                    return;
+                  }
+                  try {
+                    const parsed = JSON.parse(res.content);
+                    if (parsed.settings && typeof parsed.settings === "object") {
+                      setDesktopSettings({ ...DEFAULT_DESKTOP_SETTINGS, ...parsed.settings });
+                    }
+                    if (Array.isArray(parsed.likedTracks)) {
+                      setLikedTracks(parsed.likedTracks.filter((t: any) => t && typeof t.id === "string" && typeof t.title === "string"));
+                    }
+                    if (Array.isArray(parsed.customPlaylists)) {
+                      setCustomPlaylists(parsed.customPlaylists.filter((p: any) => p && typeof p.id === "string" && typeof p.name === "string"));
+                    }
+                    if (Array.isArray(parsed.recentTracks)) {
+                      setRecentTracks(parsed.recentTracks.filter((t: any) => t && typeof t.id === "string" && typeof t.title === "string"));
+                    }
+                    if (parsed.accentKey && parsed.accentKey in DESKTOP_ACCENTS) setAccentKey(parsed.accentKey);
+                    if (parsed.visualMode && ["VINYL", "CD", "CASSETTE", "SPECTRUM", "ARTWORK"].includes(parsed.visualMode)) {
+                      setVisualMode(parsed.visualMode);
+                    }
+                    if (typeof parsed.eqEnabled === "boolean") {
+                      setEqEnabled(parsed.eqEnabled);
+                      engine.setEq(parsed.eqEnabled, Array.isArray(parsed.eqBands) && parsed.eqBands.length === 10 ? parsed.eqBands : eqBands);
+                    }
+                    if (Array.isArray(parsed.eqBands) && parsed.eqBands.length === 10) {
+                      setEqBands(parsed.eqBands);
+                      engine.setEq(typeof parsed.eqEnabled === "boolean" ? parsed.eqEnabled : eqEnabled, parsed.eqBands);
+                    }
+                    if (typeof parsed.normalizationEnabled === "boolean") {
+                      setNormalizationEnabled(parsed.normalizationEnabled);
+                      engine.setNormalization(parsed.normalizationEnabled);
+                    }
+                    if (Array.isArray(parsed.localFolders)) {
+                      setLocalFolders(parsed.localFolders.filter((f: any) => typeof f === "string"));
+                    }
+                    setTimeout(() => pushLocalLibraryToCloud(), 400);
+                    showToast("Imported Audra backup & synced!");
+                  } catch {
+                    showToast("Invalid Audra JSON backup file");
+                  }
+                }}
+                onResetListeningStats={() => {
+                  setRecentTracks([]);
+                  sessionPlayedIdsRef.current.clear();
+                  void window.audra.cloudClearRecents?.();
+                  showToast("Cleared listening history & cloud stats");
+                }}
+                onExportDiagnosticLog={async () => {
+                  const report = [
+                    "=== Audra Desktop Diagnostic Report (Privacy-Safe) ===",
+                    `Timestamp: ${new Date().toISOString()}`,
+                    `App Version: ${appVersion}`,
+                    `Theme: ${desktopSettings.themeMode} | Accent: ${accentKey} | Language: ${desktopSettings.appLanguage}`,
+                    `Signed In (Audra Cloud): ${Boolean(accounts.audra)}`,
+                    `Realtime Relay Connected: ${Boolean(connectState?.relayConnected)}`,
+                    `Online Peers: ${connectState?.devices.length || 0}`,
+                    `Active Output: ${isControllingRemote ? "Remote Mobile" : "This Windows PC"}`,
+                    `Current Track Codec: ${currentTrack?.codecLabel || "None"}`,
+                    `EQ Enabled: ${eqEnabled} | Normalization: ${normalizationEnabled} | ReplayGain: ${desktopSettings.replayGainMode} | Spatial: ${desktopSettings.spatialAudio} | Crossfade: ${desktopSettings.crossfadeSec}s | SkipSilence: ${desktopSettings.skipSilence}`,
+                    `Local Folders: ${localFolders.length} (${localTracks.length} files) | Downloads: ${downloadedTracks.length} | Cache: ${cachedSongsInfo.count} (${cachedSongsInfo.totalMb} MB)`,
+                    `Library: ${likedTracks.length} liked, ${customPlaylists.length} playlists, ${recentTracks.length} recents`,
+                  ].join("\n");
+                  const date = new Date().toISOString().slice(0, 10);
+                  const res = await window.audra.exportDiagnosticLog(report, `audra-diagnostics-${date}.txt`);
+                  if (res.ok) showToast("Exported diagnostic log!");
+                }}
+                onPlayTrack={(t, list, lbl) => void playTrack(t, list, lbl)}
+              />
             )}
           </div>
         </main>
@@ -2665,19 +3247,30 @@ export default function App() {
             audioEngine={engine}
             connectState={connectState}
             isControllingRemote={isControllingRemote}
+            hideLyricsPreview={desktopSettings.hideLyricsPreview}
+            hideSongStatus={desktopSettings.hideSongStatus}
+            showStatsForNerds={desktopSettings.showStatsForNerds}
+            showQueueHistory={desktopSettings.showQueueHistory}
+            syncedLyricsEnabled={desktopSettings.syncedLyricsEnabled}
+            autoRomanizeLyrics={desktopSettings.autoRomanizeLyrics}
+            reduceAnimation={desktopSettings.reduceAnimation}
+            highPerformanceMode={desktopSettings.highPerformanceMode}
+            appLanguage={desktopSettings.appLanguage}
+            backStack={backStack}
             onToggleFavorite={() => currentTrack && toggleFavorite(currentTrack)}
             onPlayTrack={(t, list, lbl) => void playTrack(t, list, lbl)}
             onRemoveFromQueue={(id) => setQueue((q) => q.filter((x) => x.id !== id))}
             onSeek={(sec) => handleSeek(sec)}
-            onOpenStudio={() => currentTrack && setStudioOpen(true)}
+            onOpenStudio={() => {
+              if (currentTrack) {
+                setStudioFocus("VISUAL");
+                setStudioOpen(true);
+              }
+            }}
             onOpenConnectFull={() => navigateTo("CONNECT")}
             onTransferToDevice={(id) => void handleTransferToDevice(id)}
             onPullToPc={() => void handlePullToPc()}
-            onSetRemoteVolume={(vol) => {
-              if (connectState?.activeDeviceId) {
-                void window.audra.sendRemoteCommand(connectState.activeDeviceId, "SET_VOLUME", { volume: vol });
-              }
-            }}
+            onSetRemoteVolume={sendRemoteVolumeThrottled}
           />
         )}
 
@@ -2692,7 +3285,18 @@ export default function App() {
             accentHex={accent.hex}
             onChangeVisualMode={setVisualMode}
             audioEngine={engine}
-            remoteDeviceName={isControllingRemote ? connectState?.activeDeviceName || "Android Phone" : null}
+            remoteDeviceName={isControllingRemote ? connectState?.activeDeviceName || "Mobile" : null}
+            syncedLyricsEnabled={desktopSettings.syncedLyricsEnabled}
+            blurUnfocusedLyrics={desktopSettings.blurUnfocusedLyrics}
+            autoRomanizeLyrics={desktopSettings.autoRomanizeLyrics}
+            reduceAnimation={desktopSettings.reduceAnimation}
+            reduceDynamicBlur={desktopSettings.reduceDynamicBlur}
+            disableBlendEffects={desktopSettings.disableBlendEffects}
+            artworkMeshBackground={desktopSettings.artworkMeshBackground}
+            squareVideoThumbnails={desktopSettings.squareVideoThumbnails}
+            highPerformanceMode={desktopSettings.highPerformanceMode}
+            showStatsForNerds={desktopSettings.showStatsForNerds}
+            appLanguage={desktopSettings.appLanguage}
             onClose={() => setStudioOpen(false)}
             onOpenConnect={() => {
               setStudioOpen(false);
@@ -2704,9 +3308,15 @@ export default function App() {
 
         {/* Add-to-Playlist Quick Modal */}
         {addToPlaylistTrack && (
-          <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-[#181818] border border-white/10 p-5 space-y-3">
-              <div className="text-sm font-bold truncate">Add "{addToPlaylistTrack.title}"</div>
+          <div
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setAddToPlaylistTrack(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-2xl bg-[#181818] border border-white/10 p-5 space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="text-sm font-bold truncate">Add &ldquo;{addToPlaylistTrack.title}&rdquo;</div>
               <button
                 onClick={() => {
                   setQueue((q) => (q.some((x) => x.id === addToPlaylistTrack.id) ? q : [...q, addToPlaylistTrack]));
@@ -2738,9 +3348,9 @@ export default function App() {
           </div>
         )}
 
-        {/* Toast Pill */}
+        {/* Toast Pill (positioned relative to workspace so it NEVER overlaps PlayerBar or remote strips!) */}
         {toast && (
-          <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-white text-black text-xs font-bold shadow-2xl">
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-white text-black text-xs font-bold shadow-2xl pointer-events-none">
             {toast}
           </div>
         )}
@@ -2750,12 +3360,22 @@ export default function App() {
       <SignInModal
         open={signInModalOpen}
         accentHex={accent.hex}
-        onClose={() => {
-          setSignInModalOpen(false);
-          setWaitingPhoneApproval(false);
-        }}
+        onClose={() => setSignInModalOpen(false)}
         onCloudSignIn={handleCloudSignIn}
+        onCloudSignInGoogle={handleCloudSignInGoogle}
         onCloudSignUp={handleCloudSignUp}
+      />
+
+      {/* Free Compressed Edit Profile Modal (256x256 <= 65 KB JPEG -> Supabase Storage) */}
+      <EditProfileModal
+        open={editProfileOpen}
+        account={accounts.audra}
+        accentHex={accent.hex}
+        onClose={() => setEditProfileOpen(false)}
+        onSaved={(nextAccounts, msg) => {
+          if (nextAccounts) setAccounts(nextAccounts);
+          showToast(msg);
+        }}
       />
 
       {/* Equalizer Modal */}
@@ -2764,6 +3384,7 @@ export default function App() {
           eqEnabled={eqEnabled}
           eqBands={eqBands}
           normalizationEnabled={normalizationEnabled}
+          accentHex={accent.hex}
           onToggleEq={(enabled) => {
             setEqEnabled(enabled);
             engine.setEq(enabled, eqBands);
@@ -2799,8 +3420,14 @@ export default function App() {
         isFavorite={Boolean(currentTrack && likedIdSet.has(currentTrack.id))}
         accentHex={accent.hex}
         rightPanelOpen={rightPanelOpen}
+        rightPanelTab={rightPanelTab}
+        studioOpen={studioOpen}
+        studioFocus={studioFocus}
+        eqOpen={eqOpen}
+        sleepTimerRemainingSec={sleepTimerRemainingSec}
         connectState={connectState}
         isControllingRemote={isControllingRemote}
+        showTotalDuration={desktopSettings.showTotalDuration}
         onTogglePlay={() => togglePlayPause()}
         onPrev={() => skipPrev()}
         onNext={() => skipNext()}
@@ -2826,22 +3453,56 @@ export default function App() {
         }}
         onToggleFavorite={() => currentTrack && toggleFavorite(currentTrack)}
         onOpenQueue={() => {
-          setRightPanelOpen(true);
-          setRightPanelTab("QUEUE");
+          if (rightPanelOpen && rightPanelTab === "QUEUE") setRightPanelOpen(false);
+          else {
+            setRightPanelOpen(true);
+            setRightPanelTab("QUEUE");
+          }
         }}
         onOpenLyrics={() => {
-          if (currentTrack) setStudioOpen(true);
-          else {
+          if (currentTrack) {
+            if (studioOpen && studioFocus === "LYRICS") setStudioOpen(false);
+            else {
+              setStudioFocus("LYRICS");
+              setStudioOpen(true);
+            }
+          } else {
             setRightPanelOpen(true);
             setRightPanelTab("NOW_PLAYING");
           }
         }}
-        onOpenEq={() => setEqOpen(true)}
+        onOpenEq={() => setEqOpen((v) => !v)}
         onOpenDevices={() => {
-          setRightPanelOpen(true);
-          setRightPanelTab("DEVICES");
+          if (rightPanelOpen && rightPanelTab === "DEVICES") setRightPanelOpen(false);
+          else {
+            setRightPanelOpen(true);
+            setRightPanelTab("DEVICES");
+          }
         }}
-        onOpenStudio={() => currentTrack && setStudioOpen((v) => !v)}
+        onOpenStudio={() => {
+          if (!currentTrack) return;
+          if (studioOpen && studioFocus === "VISUAL") setStudioOpen(false);
+          else {
+            setStudioFocus("VISUAL");
+            setStudioOpen(true);
+          }
+        }}
+        onCycleSleepTimer={() => {
+          const steps = [15, 30, 45, 60, null];
+          const curMin = sleepTimerRemainingSec ? Math.ceil(sleepTimerRemainingSec / 60) : null;
+          const next =
+            curMin === null
+              ? 15
+              : steps.find((m) => m !== null && m > curMin) ?? null;
+          if (next === null) {
+            setSleepTimerRemainingSec(null);
+            engine.setSleepFadeMultiplier(1.0);
+            showToast("Sleep timer turned off");
+          } else {
+            setSleepTimerRemainingSec(next * 60);
+            showToast(`Sleep timer: ${next} min`);
+          }
+        }}
         onToggleRightPanel={() => setRightPanelOpen((v) => !v)}
         onPullToPc={() => void handlePullToPc()}
         onSwitchToPhone={(deviceId) => void handleTransferToDevice(deviceId)}

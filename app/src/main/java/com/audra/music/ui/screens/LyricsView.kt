@@ -1,5 +1,6 @@
 package com.audra.music.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -34,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -56,6 +58,7 @@ import com.audra.music.ui.components.AudraArtwork
 import com.audra.music.ui.components.formatDuration
 import com.audra.music.ui.theme.AudraTextPrimary
 import com.audra.music.ui.theme.AudraTextSecondary
+import com.audra.music.ui.theme.AudraStrings
 import com.audra.music.ui.theme.LocalAudraPalette
 
 @Composable
@@ -68,6 +71,8 @@ fun SyncedLyricsPane(
     highlightStyle: LyricsHighlightStyle = LyricsHighlightStyle.BRIGHT,
     autoScroll: Boolean = true,
     showTimestamps: Boolean = true,
+    blurUnfocused: Boolean = true,
+    autoRomanize: Boolean = true,
     onSeekToSeconds: (Int) -> Unit,
     onRetryLyrics: () -> Unit,
     onBackToPlayer: () -> Unit = {},
@@ -219,11 +224,14 @@ fun SyncedLyricsPane(
                         line = line,
                         isActive = index == activeIndex,
                         isPast = index < activeIndex,
+                        hasActive = activeIndex >= 0,
                         accentColor = palette.primaryGlow,
                         textSize = textSize,
                         alignment = alignment,
                         highlightStyle = highlightStyle,
                         showTimestamps = showTimestamps,
+                        blurUnfocused = blurUnfocused,
+                        autoRomanize = autoRomanize,
                         onClick = { onSeekToSeconds(line.timeSec) }
                     )
                 }
@@ -237,11 +245,14 @@ private fun LyricLineItem(
     line: LyricLine,
     isActive: Boolean,
     isPast: Boolean,
+    hasActive: Boolean = false,
     accentColor: Color,
     textSize: LyricsTextSize,
     alignment: LyricsAlignment,
     highlightStyle: LyricsHighlightStyle,
     showTimestamps: Boolean,
+    blurUnfocused: Boolean = true,
+    autoRomanize: Boolean = true,
     onClick: () -> Unit
 ) {
     val isLight = LocalAudraPalette.current.isLight
@@ -312,6 +323,8 @@ private fun LyricLineItem(
                 )
             }
         } else {
+            val shouldBlur = blurUnfocused && hasActive && !isActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val romanized = if (autoRomanize) AudraStrings.romanizeLyricsLine(line.text) else ""
             Text(
                 text = line.text,
                 style = MaterialTheme.typography.headlineMedium.copy(
@@ -321,8 +334,25 @@ private fun LyricLineItem(
                 ),
                 textAlign = textAlign,
                 color = textColor,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (shouldBlur) Modifier.blur(1.5.dp) else Modifier)
             )
+            if (romanized.isNotBlank()) {
+                Text(
+                    text = romanized,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    textAlign = textAlign,
+                    color = if (isActive) accentColor.copy(alpha = 0.88f) else textColor.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 3.dp)
+                        .then(if (shouldBlur) Modifier.blur(1.dp) else Modifier)
+                )
+            }
             if (isActive && showTimestamps) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

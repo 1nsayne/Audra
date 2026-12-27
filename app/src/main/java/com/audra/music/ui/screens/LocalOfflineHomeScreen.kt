@@ -340,6 +340,7 @@ fun LocalOfflineHomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .height(28.dp)
                             .clip(CircleShape)
                             .background(pillAccent.copy(alpha = if (isLight) 0.12f else 0.15f))

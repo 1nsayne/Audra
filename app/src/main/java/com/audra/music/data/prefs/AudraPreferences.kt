@@ -56,6 +56,7 @@ data class PersistedAudraState(
     val lyricsHighlightStyle: String = "BRIGHT",
     val lyricsAutoScroll: Boolean = true,
     val lyricsShowTimestamps: Boolean = true,
+    val lrclibSyncedLyrics: Boolean = true,
     val nowPlayingAmbientGlow: Boolean = true,
     val vinylTonearmMotion: Boolean = true,
     val homeSectionOrderCsv: String = "",
@@ -104,7 +105,9 @@ data class PersistedAudraState(
     val cloudEmail: String? = null,
     val cloudDisplayName: String? = null,
     val cloudAvatarColor: String = "#1ED760",
+    val cloudAvatarUrl: String? = null,
     val cloudFavoriteArtistsCsv: String = "",
+    val extendedSettingsJson: String = "",
     val recentSearches: List<String> = emptyList()
 )
 
@@ -200,7 +203,10 @@ class AudraPreferences(private val context: Context) {
         val CLOUD_EMAIL = stringPreferencesKey("cloud_email")
         val CLOUD_DISPLAY_NAME = stringPreferencesKey("cloud_display_name")
         val CLOUD_AVATAR_COLOR = stringPreferencesKey("cloud_avatar_color")
+        val CLOUD_AVATAR_URL = stringPreferencesKey("cloud_avatar_url")
         val CLOUD_FAVORITE_ARTISTS = stringPreferencesKey("cloud_favorite_artists")
+        val EXTENDED_SETTINGS_JSON = stringPreferencesKey("extended_settings_json")
+        val LRCLIB_SYNCED_LYRICS = booleanPreferencesKey("lrclib_synced_lyrics")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
     }
 
@@ -255,6 +261,7 @@ class AudraPreferences(private val context: Context) {
             lyricsHighlightStyle = prefs[Keys.LYRICS_HIGHLIGHT_STYLE] ?: "BRIGHT",
             lyricsAutoScroll = prefs[Keys.LYRICS_AUTO_SCROLL] ?: true,
             lyricsShowTimestamps = prefs[Keys.LYRICS_SHOW_TIMESTAMPS] ?: true,
+            lrclibSyncedLyrics = prefs[Keys.LRCLIB_SYNCED_LYRICS] ?: true,
             nowPlayingAmbientGlow = prefs[Keys.NOW_PLAYING_AMBIENT_GLOW] ?: true,
             vinylTonearmMotion = prefs[Keys.VINYL_TONEARM_MOTION] ?: true,
             homeSectionOrderCsv = prefs[Keys.HOME_SECTION_ORDER] ?: "",
@@ -303,7 +310,9 @@ class AudraPreferences(private val context: Context) {
             cloudEmail = prefs[Keys.CLOUD_EMAIL]?.takeIf { it.isNotBlank() },
             cloudDisplayName = prefs[Keys.CLOUD_DISPLAY_NAME]?.takeIf { it.isNotBlank() },
             cloudAvatarColor = prefs[Keys.CLOUD_AVATAR_COLOR]?.takeIf { it.isNotBlank() } ?: "#1ED760",
+            cloudAvatarUrl = prefs[Keys.CLOUD_AVATAR_URL]?.takeIf { it.isNotBlank() },
             cloudFavoriteArtistsCsv = prefs[Keys.CLOUD_FAVORITE_ARTISTS] ?: "",
+            extendedSettingsJson = prefs[Keys.EXTENDED_SETTINGS_JSON] ?: "",
             recentSearches = prefs[Keys.RECENT_SEARCHES]
                 ?.split("\n")
                 ?.map { it.trim() }
@@ -372,10 +381,12 @@ class AudraPreferences(private val context: Context) {
         lyricsHighlightStyle: String = "BRIGHT",
         lyricsAutoScroll: Boolean = true,
         lyricsShowTimestamps: Boolean = true,
+        lrclibSyncedLyrics: Boolean = true,
         nowPlayingAmbientGlow: Boolean,
         vinylTonearmMotion: Boolean
     ) {
         context.audraDataStore.edit {
+            it[Keys.LRCLIB_SYNCED_LYRICS] = lrclibSyncedLyrics
             it[Keys.LOCAL_ONLY_MODE] = localOnly
             it[Keys.AMOLED_BLACK] = amoled
             it[Keys.DYNAMIC_THEME] = dynamicTheme
@@ -418,6 +429,10 @@ class AudraPreferences(private val context: Context) {
             it[Keys.NOW_PLAYING_AMBIENT_GLOW] = nowPlayingAmbientGlow
             it[Keys.VINYL_TONEARM_MOTION] = vinylTonearmMotion
         }
+    }
+
+    suspend fun saveExtendedSettingsJson(json: String) {
+        context.audraDataStore.edit { it[Keys.EXTENDED_SETTINGS_JSON] = json }
     }
 
     suspend fun saveHomeLayout(
@@ -628,6 +643,7 @@ class AudraPreferences(private val context: Context) {
         email: String,
         displayName: String,
         avatarColor: String,
+        avatarUrl: String? = null,
         favoriteArtists: List<String>
     ) {
         context.audraDataStore.edit {
@@ -638,6 +654,7 @@ class AudraPreferences(private val context: Context) {
             it[Keys.CLOUD_EMAIL] = email
             it[Keys.CLOUD_DISPLAY_NAME] = displayName
             it[Keys.CLOUD_AVATAR_COLOR] = avatarColor
+            if (!avatarUrl.isNullOrBlank()) it[Keys.CLOUD_AVATAR_URL] = avatarUrl else it.remove(Keys.CLOUD_AVATAR_URL)
             it[Keys.CLOUD_FAVORITE_ARTISTS] = favoriteArtists.joinToString("\n")
         }
     }
@@ -651,6 +668,7 @@ class AudraPreferences(private val context: Context) {
             it.remove(Keys.CLOUD_EMAIL)
             it.remove(Keys.CLOUD_DISPLAY_NAME)
             it.remove(Keys.CLOUD_AVATAR_COLOR)
+            it.remove(Keys.CLOUD_AVATAR_URL)
             it.remove(Keys.CLOUD_FAVORITE_ARTISTS)
         }
     }

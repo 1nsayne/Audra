@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, Eye, EyeOff, Mail, Lock, User, CheckCircle2, AlertCircle } from "lucide-react";
 
 interface SignInModalProps {
@@ -6,6 +6,7 @@ interface SignInModalProps {
   accentHex: string;
   onClose: () => void;
   onCloudSignIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  onCloudSignInGoogle: () => Promise<{ ok: boolean; error?: string }>;
   onCloudSignUp: (
     email: string,
     password: string,
@@ -32,6 +33,7 @@ export const SignInModal: React.FC<SignInModalProps> = ({
   accentHex,
   onClose,
   onCloudSignIn,
+  onCloudSignInGoogle,
   onCloudSignUp,
 }) => {
   const [mode, setMode] = useState<"LOGIN" | "SIGNUP">("LOGIN");
@@ -41,10 +43,42 @@ export const SignInModal: React.FC<SignInModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [selectedArtists, setSelectedArtists] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) {
+      setErrorMsg(null);
+      setInfoMsg(null);
+      setPassword("");
+      setShowPassword(false);
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy && !googleBusy) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, busy, googleBusy, onClose]);
+
   if (!open) return null;
+
+  const handleGoogleSignIn = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setGoogleBusy(true);
+    try {
+      const res = await onCloudSignInGoogle();
+      if (res.ok) {
+        onClose();
+      } else if (res.error) {
+        setErrorMsg(res.error);
+      }
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
 
   const toggleArtist = (artist: string) => {
     setSelectedArtists((prev) =>
@@ -101,7 +135,9 @@ export const SignInModal: React.FC<SignInModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
-      onClick={onClose}
+      onClick={() => {
+        if (!busy && !googleBusy) onClose();
+      }}
     >
       <div
         className="w-full max-w-[440px] rounded-[24px] bg-[#121215] border border-white/[0.09] shadow-[0_32px_90px_rgba(0,0,0,0.88)] overflow-hidden"
@@ -111,7 +147,8 @@ export const SignInModal: React.FC<SignInModalProps> = ({
         <div className="flex justify-end px-5 pt-4">
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+            title="Close (Esc)"
           >
             <X className="w-4 h-4" />
           </button>
@@ -131,6 +168,40 @@ export const SignInModal: React.FC<SignInModalProps> = ({
             <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed max-w-xs">
               Sign in with the same account on your phone and PC to sync your library and switch playback seamlessly.
             </p>
+          </div>
+
+          {/* Spotify-Style Continue with Google Button */}
+          <button
+            type="button"
+            disabled={busy || googleBusy}
+            onClick={() => void handleGoogleSignIn()}
+            className="w-full mb-4 py-2.5 px-4 rounded-full bg-white text-black hover:bg-zinc-100 active:scale-[0.99] disabled:opacity-55 transition cursor-pointer flex items-center justify-center gap-2.5 text-sm font-bold shadow"
+          >
+            <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 shrink-0" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.29A7.18 7.18 0 0 1 4.9 12c0-.79.14-1.56.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.94 1.19 15.23 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.94 6.72-4.94z"
+              />
+            </svg>
+            {googleBusy ? "Finish signing in in browser…" : "Continue with Google"}
+          </button>
+
+          <div className="flex items-center gap-3 mb-4">
+            <div className="h-px flex-1 bg-white/10" />
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">or with email</span>
+            <div className="h-px flex-1 bg-white/10" />
           </div>
 
           {/* Mode Pill Switcher */}
@@ -264,16 +335,16 @@ export const SignInModal: React.FC<SignInModalProps> = ({
 
             <button
               type="submit"
-              disabled={busy}
-              className="w-full mt-2 py-3 rounded-full text-black font-extrabold text-sm hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 transition cursor-pointer shadow-lg"
-              style={{ backgroundColor: accentHex }}
+              disabled={busy || googleBusy}
+              className="w-full mt-2 py-2.5 rounded-full bg-white/[0.12] hover:bg-white/[0.2] border border-white/15 text-white font-bold text-sm active:scale-[0.99] disabled:opacity-50 transition cursor-pointer"
+              style={{ borderColor: `${accentHex}55` }}
             >
               {busy
                 ? mode === "LOGIN"
                   ? "Signing in…"
                   : "Creating account…"
                 : mode === "LOGIN"
-                  ? "Log in"
+                  ? "Log in with email"
                   : "Create account"}
             </button>
           </form>
