@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowUpRight, Check, Copy, Download } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Download, Monitor } from "lucide-react";
 import { AUDRA_LINKS, AUDRA_META } from "@/lib/audra-data";
 import type { AudraReleaseInfo } from "@/lib/releases";
 
@@ -160,14 +160,15 @@ export function DownloadSection({ release }: DownloadSectionProps) {
         <div className="grid items-start gap-12 lg:grid-cols-[1.08fr_0.92fr] lg:gap-16">
           <div>
             <p className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
-              Download for Android
+              Download for Android &amp; Windows
             </p>
             <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.03em] text-[var(--text-primary)] sm:text-4xl">
               Get Audra {release.tagName}
             </h2>
             <p className="mt-4 max-w-lg text-base leading-relaxed text-[var(--text-secondary)]">
-              Official permanently signed release APK for {AUDRA_META.minAndroid}. Free, ad-free,
-              and open source — takes under a minute to install.
+              Official permanently signed release APK for {AUDRA_META.minAndroid} plus native
+              Audra Desktop for {AUDRA_META.minWindows} with seamless Audra Connect Phone ↔ PC
+              sync. Free, ad-free, and open source.
             </p>
 
             {/* Primary & Secondary Actions */}
@@ -182,6 +183,19 @@ export function DownloadSection({ release }: DownloadSectionProps) {
                 <span>Download {release.apkName}</span>
               </a>
 
+              {release.winSetupUrl && (
+                <a
+                  href={release.winSetupUrl}
+                  className="inline-flex h-11 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+                >
+                  <Monitor className="h-4 w-4 text-[var(--accent)]" />
+                  <span>
+                    Windows Setup (.exe)
+                    {release.winSetupSizeLabel ? ` · ${release.winSetupSizeLabel}` : ""}
+                  </span>
+                </a>
+              )}
+
               <a
                 href={release.htmlUrl}
                 target="_blank"
@@ -192,6 +206,19 @@ export function DownloadSection({ release }: DownloadSectionProps) {
                 <ArrowUpRight className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
               </a>
             </div>
+
+            {release.winPortableUrl && (
+              <p className="mt-3 text-xs text-[var(--text-tertiary)]">
+                Prefer no installation on PC?{" "}
+                <a
+                  href={release.winPortableUrl}
+                  className="font-mono text-[var(--text-secondary)] underline decoration-[var(--border-strong)] underline-offset-4 hover:text-[var(--text-primary)]"
+                >
+                  Download {release.winPortableName || "Windows Portable (.exe)"}
+                  {release.winPortableSizeLabel ? ` (${release.winPortableSizeLabel})` : ""}
+                </a>
+              </p>
+            )}
           </div>
 
           {/* Release Metadata & Verification Table */}
@@ -206,9 +233,9 @@ export function DownloadSection({ release }: DownloadSectionProps) {
               </div>
 
               <div className="flex items-center justify-between gap-4 py-3.5">
-                <dt className="text-[var(--text-tertiary)]">Requirements</dt>
+                <dt className="text-[var(--text-tertiary)]">Platforms</dt>
                 <dd className="text-right font-mono text-[var(--text-primary)]">
-                  {AUDRA_META.minAndroid}
+                  {AUDRA_META.minAndroid} · {AUDRA_META.minWindows}
                 </dd>
               </div>
 

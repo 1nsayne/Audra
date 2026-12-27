@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, Download } from "lucide-react";
+import { ArrowUpRight, Download, Monitor } from "lucide-react";
 import { AUDRA_LINKS, HERO_SHOWCASE_SCREENS } from "@/lib/audra-data";
 import type { AudraReleaseInfo } from "@/lib/releases";
 import { PhoneFrame } from "./PhoneFrame";
@@ -62,9 +62,19 @@ export function HeroSection({ release }: HeroSectionProps) {
                 className="inline-flex h-11 items-center gap-2.5 rounded-full bg-[var(--cta-bg)] px-6 text-sm font-semibold text-[var(--cta-text)] transition-colors hover:bg-[var(--cta-hover)]"
               >
                 <Download className="h-4 w-4" />
-                <span>Download APK</span>
+                <span>Android APK</span>
                 <span className="font-mono text-xs opacity-65">{release.tagName}</span>
               </a>
+
+              {release.winSetupUrl && (
+                <a
+                  href={release.winSetupUrl}
+                  className="inline-flex h-11 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+                >
+                  <Monitor className="h-4 w-4 text-[var(--accent)]" />
+                  <span>Windows (.exe)</span>
+                </a>
+              )}
 
               <a
                 href={AUDRA_LINKS.repo}

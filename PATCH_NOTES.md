@@ -6,6 +6,21 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.3.00 — *Audra Connect (Phone ↔ PC Sync), Windows Desktop App & Chart Match Fix*
+**Date:** December 27, 2026
+
+> **Patch Highlights:** Introducing **Audra Connect** (Spotify Connect–style seamless playback handoff & remote control between your Android phone and Windows PC) and the brand-new **Audra Desktop for Windows** app — complete with a Spotify-inspired 3-pane dark studio UI, external-browser Google Sign-In for per-user mixes & playlists, 10-band DSP EQ, 512-pt FFT visualizers, and local Hi-Res FLAC/WAV playback — plus a hardened chart track matcher fixing multi-artist mismatches like *Weng Weng* in Top 20 Philippines.
+
+### New Features (`NEW`)
+- **Audra Connect (Seamless Phone ↔ Windows PC Sync):** Pair your Android phone and Windows PC once via a 6-character code or QR code and switch active playback between devices in one tap — carrying over the exact song, millisecond timestamp, Up Next queue, Shuffle/Repeat state, and live remote volume/playback controls over encrypted AES-256-GCM LAN Wi-Fi with automatic HTTPS Cloud Relay fallback.
+- **Audra Desktop for Windows (`Setup.exe` & `Portable.exe`):** Native Windows Electron app featuring a Spotify-style 3-pane layout with Audra branding, local Hi-Res FLAC/WAV/MP3/OPUS folder scanning, 10-band Web Audio DSP equalizer, loudness normalization, Vinyl/CD/Cassette/FFT Now Playing Studio, synced lyrics, and hardware media key support.
+- **External-Browser Google Sign-In & Per-User Recommendations (Desktop):** Sign in via your default browser (Chrome/Edge/Firefox) using official Google OAuth 2.0 (PKCE + loopback) with Windows DPAPI encryption to sync your personal YouTube playlists, Liked Songs, and tailored `Made For` mixes — plus public Spotify playlist/album URL import.
+
+### Bugfixes (`BUGFIX`)
+- **Fixed Multi-Artist Chart Track Mismatches (e.g. Top 20 Philippines):** Fixed multi-artist subtitle truncation in `YouTubeMusicClient` and hardened verified track scoring (`scoreYouTubeCandidate`) with strict title/co-artist verification, duration sanity checks, variant penalties, and automatic self-healing for stale cached track links so songs like *Weng Weng* by *Uncle Dags, Gaspari* always play the exact right track.
+
+---
+
 ## Patch 1.2.09 — *Offline Studio, Personalization Hub, Search Overhaul & Audra Recap*
 **Date:** December 25, 2026
 

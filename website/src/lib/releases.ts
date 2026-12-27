@@ -11,6 +11,12 @@ export interface AudraReleaseInfo {
   apkName: string;
   apkSizeBytes: number | null;
   apkSizeLabel: string | null;
+  winSetupUrl: string | null;
+  winSetupName: string | null;
+  winSetupSizeLabel: string | null;
+  winPortableUrl: string | null;
+  winPortableName: string | null;
+  winPortableSizeLabel: string | null;
   downloadCount: number | null;
   sha256Url: string | null;
   sha256Hash: string | null;
@@ -64,7 +70,21 @@ function mapGitHubRelease(payload: GitHubReleasePayload): AudraReleaseInfo {
   const apkAsset =
     payload.assets?.find((a) => a.name.toLowerCase().endsWith(".apk")) ?? null;
   const shaAsset =
-    payload.assets?.find((a) => a.name.toLowerCase().endsWith(".sha256")) ?? null;
+    payload.assets?.find((a) => a.name.toLowerCase().endsWith(".apk.sha256")) ??
+    payload.assets?.find((a) => a.name.toLowerCase().endsWith(".sha256")) ??
+    null;
+  const winSetupAsset =
+    payload.assets?.find(
+      (a) =>
+        a.name.toLowerCase().endsWith(".exe") &&
+        (a.name.toLowerCase().includes("setup") || a.name.toLowerCase().includes("nsis"))
+    ) ??
+    payload.assets?.find((a) => a.name.toLowerCase().endsWith(".exe")) ??
+    null;
+  const winPortableAsset =
+    payload.assets?.find(
+      (a) => a.name.toLowerCase().endsWith(".exe") && a.name.toLowerCase().includes("portable")
+    ) ?? null;
 
   const cleanVersion = payload.tag_name.replace(/^v/i, "");
 
@@ -79,6 +99,12 @@ function mapGitHubRelease(payload: GitHubReleasePayload): AudraReleaseInfo {
     apkName: apkAsset?.name || `Audra-${payload.tag_name}.apk`,
     apkSizeBytes: apkAsset?.size ?? null,
     apkSizeLabel: apkAsset?.size ? formatBytes(apkAsset.size) : null,
+    winSetupUrl: winSetupAsset?.browser_download_url ?? null,
+    winSetupName: winSetupAsset?.name ?? null,
+    winSetupSizeLabel: winSetupAsset?.size ? formatBytes(winSetupAsset.size) : null,
+    winPortableUrl: winPortableAsset?.browser_download_url ?? null,
+    winPortableName: winPortableAsset?.name ?? null,
+    winPortableSizeLabel: winPortableAsset?.size ? formatBytes(winPortableAsset.size) : null,
     downloadCount: apkAsset?.download_count ?? null,
     sha256Url: shaAsset?.browser_download_url ?? null,
     sha256Hash: extractSha256(payload.body),
@@ -98,9 +124,15 @@ export const FALLBACK_RELEASE: AudraReleaseInfo = {
   apkName: `Audra-${AUDRA_META.fallbackTag}.apk`,
   apkSizeBytes: AUDRA_META.fallbackApkSizeBytes,
   apkSizeLabel: AUDRA_META.fallbackApkSizeLabel,
+  winSetupUrl: AUDRA_META.fallbackWinSetupUrl,
+  winSetupName: AUDRA_META.fallbackWinSetupName,
+  winSetupSizeLabel: null,
+  winPortableUrl: AUDRA_META.fallbackWinPortableUrl,
+  winPortableName: AUDRA_META.fallbackWinPortableName,
+  winPortableSizeLabel: null,
   downloadCount: null,
   sha256Url: AUDRA_META.fallbackSha256Url,
-  sha256Hash: AUDRA_META.fallbackSha256Hash,
+  sha256Hash: AUDRA_META.fallbackSha256Hash || null,
   body: null,
   isLive: true,
 };

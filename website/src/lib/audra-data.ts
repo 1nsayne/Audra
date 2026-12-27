@@ -53,21 +53,28 @@ export const AUDRA_LINKS = {
 
 export const AUDRA_META = {
   name: "Audra",
-  tagline: "Native Android audiophile music player",
-  fallbackVersion: "1.2.09",
-  fallbackTag: "v1.2.09",
-  fallbackBuild: 10209,
-  fallbackDate: "December 25, 2026",
-  fallbackPublishedAt: "2026-12-25T01:20:00Z",
+  tagline: "Native Android & Windows audiophile music player",
+  fallbackVersion: "1.3.00",
+  fallbackTag: "v1.3.00",
+  fallbackBuild: 10300,
+  fallbackDate: "December 27, 2026",
+  fallbackPublishedAt: "2026-12-27T07:30:00Z",
   fallbackApkUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.2.09/Audra-v1.2.09.apk",
-  fallbackApkSizeBytes: 19891127,
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.00/Audra-v1.3.00.apk",
+  fallbackApkSizeBytes: 19956686,
   fallbackApkSizeLabel: "19.0 MB",
   fallbackSha256Url:
-    "https://github.com/1nsayne/Audra/releases/download/v1.2.09/Audra-v1.2.09.apk.sha256",
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.00/Audra-v1.3.00.apk.sha256",
   fallbackSha256Hash:
-    "6b77d595e5a779cdb6d597015105c074507c9d9b1836cf2f020dcd345b660a32",
+    "90313ba0bb775819a35b4247582a8b675308c55b61a2c6718e7b85924f0b4e51",
+  fallbackWinSetupUrl:
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.00/Audra-Windows-v1.3.0-Setup.exe",
+  fallbackWinSetupName: "Audra-Windows-v1.3.0-Setup.exe",
+  fallbackWinPortableUrl:
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.00/Audra-Windows-v1.3.0-Portable.exe",
+  fallbackWinPortableName: "Audra-Windows-v1.3.0-Portable.exe",
   minAndroid: "Android 8.0+ (API 26)",
+  minWindows: "Windows 10 / 11 (x64)",
   developer: "Eljan F. Ajento",
   handle: "1nsayne",
   mavenCoordinates: "com.audra.music:audra-android",
@@ -247,12 +254,46 @@ export const EQ_PRESETS: EqPreset[] = [
 
 export const PATCH_NOTES: PatchEntry[] = [
   {
+    version: "1.3.00",
+    title: "Audra Connect (Phone ↔ PC Sync), Windows Desktop & Chart Accuracy",
+    date: "December 27, 2026",
+    highlight:
+      "Seamless Spotify Connect–style playback handoff and remote control between Android and the brand-new Audra Desktop for Windows app, external-browser Google Sign-In for per-user playlists & mixes, and hardened multi-artist chart track verification.",
+    badge: "Latest",
+    items: [
+      {
+        tag: "NEW",
+        label: "Audra Connect (Seamless Phone ↔ Windows PC Sync)",
+        detail:
+          "Pair Android and Windows via a 6-character code or QR code and transfer playback in one tap — carrying over the active track, millisecond timestamp, queue, shuffle/repeat state, and remote volume over encrypted AES-256-GCM LAN Wi-Fi with automatic Cloud Relay fallback.",
+      },
+      {
+        tag: "NEW",
+        label: "Audra Desktop for Windows (Setup & Portable)",
+        detail:
+          "Native Windows desktop player featuring a Spotify-style 3-pane studio layout, local Hi-Res FLAC/WAV/MP3 scanning, 10-band DSP EQ, Vinyl/CD/Cassette/FFT studio visualizers, synced lyrics, and hardware media keys.",
+      },
+      {
+        tag: "NEW",
+        label: "External-Browser Google Sign-In & Per-User Mixes",
+        detail:
+          "Sign in with Google right in Chrome/Edge/Firefox via PKCE OAuth with Windows DPAPI encryption to sync personal YouTube playlists, Liked Songs, and tailored Made For mixes.",
+      },
+      {
+        tag: "FIX",
+        label: "Fixed Multi-Artist Chart Track Mismatches",
+        detail:
+          "Fixed subtitle artist truncation and hardened verified track scoring with strict title/co-artist/duration checks and stale-link self-healing so Top 20 Philippines tracks always play the exact song.",
+      },
+    ],
+  },
+  {
     version: "1.2.09",
     title: "Offline Studio, Personalization Hub, Search Overhaul & Audra Recap",
     date: "December 25, 2026",
     highlight:
       "Dedicated Local & Offline Studio Home, a full 9-category Personalization Hub (tonearm styles & finishes, 5 seek bars, 5 playback time formats, blurred & music-reactive backgrounds, ambient particles, inline Home Screen editor, presets & theme export/import), Spotify Wrapped–style Audra Recap story cards, a multi-layer Search overhaul, and queue/duration/Related playlist fixes.",
-    badge: "Latest",
+    badge: "Feature",
     items: [
       {
         tag: "NEW",

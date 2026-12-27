@@ -161,3 +161,62 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :app:publishAudraApkPublicationToGitHubPackagesRepository --no-daemon
+
+  build-windows-desktop:
+    name: Build Windows Desktop Installer & Attach to Release
+    needs: build-and-release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ github.event.inputs.version }}") {
+            $raw = "${{ github.event.inputs.version }}"
+          } else {
+            $raw = "${{ github.ref_name }}"
+          }
+          $clean = $raw -replace '^v', ''
+          "tag=v$clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "clean=$clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install Audra Desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build Windows Setup & Portable installers
+        working-directory: desktop
+        env:
+          AUDRA_GOOGLE_CLIENT_ID: ${{ secrets.AUDRA_GOOGLE_CLIENT_ID }}
+          AUDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.AUDRA_GOOGLE_CLIENT_SECRET }}
+        run: npm run pack:win
+
+      - name: Generate SHA-256 checksums for Windows installers
+        working-directory: desktop/release
+        shell: pwsh
+        run: |
+          Get-ChildItem -Filter "Audra-Windows-*.exe" | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)" | Out-File -FilePath "$($_.FullName).sha256" -Encoding ascii
+          }
+          Get-ChildItem -Filter "Audra-Windows-*"
+
+      - name: Attach Windows installers to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          files: |
+            desktop/release/Audra-Windows-*.exe
+            desktop/release/Audra-Windows-*.exe.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

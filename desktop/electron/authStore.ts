@@ -86,6 +86,18 @@ export class AudraAuthStore {
     if (envId) {
       return { clientId: envId, clientSecret: envSecret };
     }
+    try {
+      // Optional build-time defaults generated into gitignored dist-electron/oauthDefaults.js
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const bundled = require("./oauthDefaults.js");
+      const cid = String(bundled?.clientId || "").trim();
+      const csec = String(bundled?.clientSecret || "").trim();
+      if (cid && cid.includes(".apps.googleusercontent.com")) {
+        return { clientId: cid, clientSecret: csec };
+      }
+    } catch {
+      // no bundled defaults
+    }
     return null;
   }
 

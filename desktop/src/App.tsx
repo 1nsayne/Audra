@@ -2230,7 +2230,7 @@ export default function App() {
                   />
                   <div>
                     <h1 className="text-2xl font-extrabold">Settings & Personalize</h1>
-                    <p className="text-xs text-[#A7A7A7]">Audra Desktop Studio · v1.2.10</p>
+                    <p className="text-xs text-[#A7A7A7]">Audra Desktop Studio · v1.3.00</p>
                   </div>
                 </div>
 

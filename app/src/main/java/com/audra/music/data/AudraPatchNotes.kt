@@ -38,9 +38,33 @@ object AudraPatchNotes {
         get() = listOf(
             PatchNoteRelease(
                 version = BuildConfig.VERSION_NAME,
+                title = "Audra Connect, Windows Desktop & Chart Accuracy",
+                date = "December 27, 2026",
+                isLatest = true,
+                summary = "Spotify Connect–style Audra Connect Phone ↔ Windows PC playback handoff & remote control, the new Audra Desktop for Windows app with external-browser Google Sign-In, and hardened multi-artist chart track matching.",
+                changes = listOf(
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Audra Connect (Phone ↔ Windows PC Handoff)",
+                        details = "Pair your phone and Windows PC via QR or 6-character code to seamlessly transfer your active track, exact playback position, queue, and remote volume/controls over encrypted AES-256-GCM LAN Wi-Fi with automatic Cloud Relay fallback."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Audra Desktop for Windows",
+                        details = "New native Windows desktop app with a 3-pane studio layout, external-browser Google Sign-In for per-user playlists & mixes, 10-band DSP EQ, local Hi-Res FLAC/WAV playback, and Vinyl/CD/FFT visualizers."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
+                        title = "Fixed multi-artist chart mismatches",
+                        details = "Fixed subtitle artist truncation and hardened track verification scoring (title, co-artists, duration, and stale-link self-healing) so chart songs like Weng Weng in Top 20 Philippines always play the exact right song."
+                    )
+                )
+            ),
+            PatchNoteRelease(
+                version = "1.2.09",
                 title = "Offline Studio, Personalization Hub, Search Overhaul & Audra Recap",
                 date = "December 25, 2026",
-                isLatest = true,
+                isLatest = false,
                 summary = "Dedicated Offline Studio Home, 9-category Personalization Hub (tonearms, seek bars, backgrounds, particles, inline Home Screen editor & presets), Spotify Wrapped–style Audra Recap story cards, multi-layer Search overhaul, and queue/duration/Related playlist fixes.",
                 changes = listOf(
                     PatchChangeItem(
