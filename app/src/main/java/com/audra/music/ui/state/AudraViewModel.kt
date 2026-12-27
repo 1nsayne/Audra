@@ -38,8 +38,12 @@ import java.io.File
 import com.audra.music.data.history.HistoryEntry
 import com.audra.music.data.history.ListeningHistoryStore
 import com.audra.music.data.history.PlayEvent
-import com.audra.music.data.integrations.AudraConnectClient
-import com.audra.music.data.integrations.AudraConnectListener
+import com.audra.music.data.integrations.AudraCloudClient
+import com.audra.music.data.integrations.AudraCloudListener
+import com.audra.music.data.integrations.CloudAuthOutcome
+import com.audra.music.data.integrations.CloudLibrarySnapshot
+import com.audra.music.data.integrations.CloudSessionRecord
+import com.audra.music.data.integrations.ConnectPlaylistWire
 import com.audra.music.data.integrations.ConnectRemoteCommandEvent
 import com.audra.music.data.integrations.ConnectRemoteStateEvent
 import com.audra.music.data.integrations.ConnectTrackWire
@@ -284,13 +288,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val discordRemoteAuth = DiscordRemoteAuthClient()
     private val spotifyOAuth = SpotifyOAuthPkce()
     private val listenTogetherClient = ListenTogetherClient()
-    private val audraConnectClient = AudraConnectClient()
+    private val audraConnectClient = AudraCloudClient()
     @Volatile
     private var pendingTransferSeekMs: Long = -1L
     @Volatile
     private var pendingTransferPlayWhenReady: Boolean = true
+    @Volatile
+    private var latestPlaybackPositionMs: Long = 0L
     private var lastConnectBroadcastAtMs: Long = 0L
     private var lastRemoteStateTickAtMs: Long = 0L
+    private var lastAutoLibrarySyncAtMs: Long = 0L
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val networkMonitor = NetworkStatusMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
@@ -383,7 +390,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             if (st.hasActiveTrack) {
                 discordRpc.updatePlayback(st.currentTrack, isPlaying, st.positionSec)
                 listenTogetherClient.broadcastSync(st.currentTrack, isPlaying, st.positionSec)
-                broadcastLocalConnectState(forceRelay = false)
+                broadcastLocalConnectState(forceRelay = true)
             }
         }
 
@@ -417,7 +424,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             if (shouldPlay) mc.play() else mc.pause()
                         }
                         _uiState.update { it.copy(positionSec = (seekTarget / 1000L).toInt(), isPlaying = shouldPlay) }
-                        broadcastLocalConnectState(forceRelay = false)
+                        broadcastLocalConnectState(forceRelay = true)
                     }
                 }
                 Player.STATE_ENDED -> {
@@ -654,17 +661,26 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
             pushDspToBridge()
 
-            // Restore persistent Audra Connect device ID & pairing
+            // Restore persistent Audra Cloud device ID & session (Spotify-style Email + Password)
             val deviceId = saved.connectDeviceId ?: audraConnectClient.myDeviceId.also { newId ->
                 viewModelScope.launch { preferences.saveConnectDeviceId(newId) }
             }
             audraConnectClient.setPersistentDeviceId(deviceId)
-            if (!saved.connectPairCode.isNullOrBlank()) {
-                audraConnectClient.startPairing(
-                    rawCode = saved.connectPairCode,
-                    lanHostHint = saved.connectLanHost,
-                    lanPortHint = saved.connectLanPort
+            if (!saved.cloudAccessToken.isNullOrBlank() && !saved.cloudUserId.isNullOrBlank()) {
+                val restoredCloud = CloudSessionRecord(
+                    accessToken = saved.cloudAccessToken,
+                    refreshToken = saved.cloudRefreshToken.orEmpty(),
+                    expiresAtMs = saved.cloudExpiresAtMs,
+                    userId = saved.cloudUserId,
+                    email = saved.cloudEmail.orEmpty(),
+                    displayName = saved.cloudDisplayName ?: saved.cloudEmail?.substringBefore("@").orEmpty().ifBlank { "Audra Listener" },
+                    avatarColor = saved.cloudAvatarColor,
+                    favoriteArtists = saved.cloudFavoriteArtistsCsv.split("\n").map { it.trim() }.filter { it.isNotBlank() }
                 )
+                _uiState.update { st ->
+                    st.copy(settings = st.settings.copy(audraCloudAccount = restoredCloud.toAccountInfo()))
+                }
+                audraConnectClient.restoreSession(restoredCloud)
             }
             pushScrobbleCredentials()
             discordRpc.updateOptions(
@@ -1091,10 +1107,15 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    // Custom Playlist CRUD & Reordering
+    // Custom Playlist CRUD & Reordering (with live bidirectional Audra Connect sync!)
     fun createCustomPlaylist(name: String, description: String = "", initialTrack: Track? = null) {
         viewModelScope.launch {
             val created = customPlaylistStore.createPlaylist(name, description, initialTrack)
+            if (_uiState.value.audraConnect.isPaired) {
+                audraConnectClient.sendPlaylistUpsert(
+                    created.id, created.name, created.description, created.createdAtMs, created.tracks
+                )
+            }
             _uiState.update {
                 it.copy(
                     snackbarMessage = if (initialTrack != null)
@@ -1109,6 +1130,12 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     fun renameCustomPlaylist(playlistId: String, newName: String, newDescription: String) {
         viewModelScope.launch {
             customPlaylistStore.renamePlaylist(playlistId, newName, newDescription)
+            val updated = customPlaylistStore.playlists.value.find { it.id == playlistId }
+            if (updated != null && _uiState.value.audraConnect.isPaired) {
+                audraConnectClient.sendPlaylistUpsert(
+                    updated.id, updated.name, updated.description, updated.createdAtMs, updated.tracks
+                )
+            }
             _uiState.update { it.copy(snackbarMessage = "Updated playlist \"$newName\"") }
         }
     }
@@ -1117,6 +1144,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val title = customPlaylistStore.playlists.value.find { it.id == playlistId }?.name ?: "Playlist"
             customPlaylistStore.deletePlaylist(playlistId)
+            if (_uiState.value.audraConnect.isPaired) {
+                audraConnectClient.sendPlaylistDelete(playlistId)
+            }
             _uiState.update { it.copy(snackbarMessage = "Deleted \"$title\"") }
         }
     }
@@ -1131,18 +1161,36 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 customPlaylistStore.addTrack(playlistId, track)
                 _uiState.update { it.copy(snackbarMessage = "Added \"${track.title}\" to \"${pl.name}\"") }
             }
+            val updated = customPlaylistStore.playlists.value.find { it.id == playlistId }
+            if (updated != null && _uiState.value.audraConnect.isPaired) {
+                audraConnectClient.sendPlaylistUpsert(
+                    updated.id, updated.name, updated.description, updated.createdAtMs, updated.tracks
+                )
+            }
         }
     }
 
     fun removeTrackFromCustomPlaylist(playlistId: String, trackId: String) {
         viewModelScope.launch {
             customPlaylistStore.removeTrack(playlistId, trackId)
+            val updated = customPlaylistStore.playlists.value.find { it.id == playlistId }
+            if (updated != null && _uiState.value.audraConnect.isPaired) {
+                audraConnectClient.sendPlaylistUpsert(
+                    updated.id, updated.name, updated.description, updated.createdAtMs, updated.tracks
+                )
+            }
         }
     }
 
     fun moveTrackInCustomPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
         viewModelScope.launch {
             customPlaylistStore.moveTrack(playlistId, fromIndex, toIndex)
+            val updated = customPlaylistStore.playlists.value.find { it.id == playlistId }
+            if (updated != null && _uiState.value.audraConnect.isPaired) {
+                audraConnectClient.sendPlaylistUpsert(
+                    updated.id, updated.name, updated.description, updated.createdAtMs, updated.tracks
+                )
+            }
         }
     }
 
@@ -1652,53 +1700,66 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // =========================================================================
-    // Audra Connect — Spotify Connect–style seamless Phone <-> Windows PC Sync
+    // Audra Cloud Account & Spotify Connect–Style Live Sync (Phone <-> Windows PC)
     // =========================================================================
 
-    fun pairAudraConnect(rawCodeOrUri: String) {
-        val normalized = audraConnectClient.normalizePairCode(rawCodeOrUri)
-        if (normalized.length < 6) {
-            _uiState.update { it.copy(snackbarMessage = "Enter a valid 8-character Audra Connect code") }
-            return
-        }
-        val lanHint = audraConnectClient.extractLanHint(rawCodeOrUri)
-        val started = audraConnectClient.startPairing(
-            rawCode = rawCodeOrUri,
-            lanHostHint = lanHint?.first,
-            lanPortHint = lanHint?.second ?: AudraConnectClient.DEFAULT_LAN_PORT
-        ) ?: return
+    fun signInAudraCloud(email: String, password: String, onResult: (CloudAuthOutcome) -> Unit) {
         viewModelScope.launch {
-            preferences.saveConnectPairing(
-                pairCode = started,
-                lanHost = lanHint?.first,
-                lanPort = lanHint?.second ?: AudraConnectClient.DEFAULT_LAN_PORT,
-                deviceId = audraConnectClient.myDeviceId
-            )
+            val outcome = audraConnectClient.signIn(email, password)
+            if (outcome.ok && outcome.session != null) {
+                _uiState.update {
+                    it.copy(
+                        settings = it.settings.copy(audraCloudAccount = outcome.session.toAccountInfo()),
+                        snackbarMessage = "Signed in as ${outcome.session.displayName} — syncing library!"
+                    )
+                }
+                pushLocalLibraryToAudraCloud()
+            }
+            onResult(outcome)
         }
-        val formatted = if (started.length == 8) "${started.take(4)}-${started.drop(4)}" else started
-        _uiState.update { it.copy(snackbarMessage = "Paired with Audra Connect ($formatted)") }
     }
 
-    fun generateAudraConnectCode(): String {
-        val code = audraConnectClient.generatePairCode()
-        audraConnectClient.startPairing(code)
+    fun signUpAudraCloud(
+        email: String,
+        password: String,
+        displayName: String,
+        favoriteArtists: List<String>,
+        onResult: (CloudAuthOutcome) -> Unit
+    ) {
         viewModelScope.launch {
-            preferences.saveConnectPairing(
-                pairCode = code,
-                lanHost = null,
-                lanPort = AudraConnectClient.DEFAULT_LAN_PORT,
-                deviceId = audraConnectClient.myDeviceId
-            )
+            val outcome = audraConnectClient.signUp(email, password, displayName, favoriteArtists)
+            if (outcome.ok && !outcome.needsEmailConfirm && outcome.session != null) {
+                _uiState.update {
+                    it.copy(
+                        settings = it.settings.copy(audraCloudAccount = outcome.session.toAccountInfo()),
+                        snackbarMessage = "Welcome to Audra, ${outcome.session.displayName}!"
+                    )
+                }
+                pushLocalLibraryToAudraCloud()
+            }
+            onResult(outcome)
         }
-        val formatted = "${code.take(4)}-${code.drop(4)}"
-        _uiState.update { it.copy(snackbarMessage = "Connect code $formatted ready — enter it on Audra PC") }
-        return code
     }
 
-    fun unpairAudraConnect() {
-        audraConnectClient.disconnectAndUnpair()
-        viewModelScope.launch { preferences.clearConnectPairing() }
-        _uiState.update { it.copy(snackbarMessage = "Disconnected from Audra Connect") }
+    fun signOutAudraCloud() {
+        audraConnectClient.signOut()
+        viewModelScope.launch { preferences.clearCloudSession() }
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(audraCloudAccount = null),
+                snackbarMessage = "Signed out of Audra Cloud"
+            )
+        }
+    }
+
+    private fun pushLocalLibraryToAudraCloud() {
+        val st = _uiState.value
+        val favs = st.tracks.filter { it.isFavorite && !it.youtubeVideoId.isNullOrBlank() }
+        val playlists = customPlaylistStore.playlists.value
+        val recents = historyStore.entries.value.map { it.track }
+            .filter { !it.youtubeVideoId.isNullOrBlank() }
+            .take(50)
+        audraConnectClient.pushFullCloudLibrary(favs, playlists, recents)
     }
 
     fun transferPlaybackToConnectDevice(targetDeviceId: String) {
@@ -1747,13 +1808,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     fun syncFavoritesWithConnect() {
         val st = _uiState.value
         if (!st.audraConnect.isPaired) return
-        val favs = st.tracks.filter { it.isFavorite && !it.youtubeVideoId.isNullOrBlank() }
-        if (favs.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "No liked online songs to sync yet") }
-            return
+        pushLocalLibraryToAudraCloud()
+        audraConnectClient.pullCloudLibraryAsync()
+        _uiState.update {
+            it.copy(
+                snackbarMessage = "Synced your Likes, Playlists & History with Audra Cloud!"
+            )
         }
-        audraConnectClient.sendFavoritesSync(favs)
-        _uiState.update { it.copy(snackbarMessage = "Synced ${favs.size} liked songs to Audra PC") }
     }
 
     private fun getLocalVolumePercent(): Int = runCatching {
@@ -1774,18 +1835,22 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun buildLocalConnectSnapshot(forceActive: Boolean = false): LocalConnectSnapshot {
         val st = _uiState.value
-        val mc = controller
+        val onMainThread = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        val mc = if (onMainThread) controller else null
         val posMs = if (mc != null && mc.mediaItemCount > 0 && mc.currentPosition != C.TIME_UNSET && mc.currentPosition >= 0L) {
+            latestPlaybackPositionMs = mc.currentPosition
             mc.currentPosition
         } else {
-            st.positionSec.toLong().coerceAtLeast(0L) * 1000L
+            latestPlaybackPositionMs.takeIf { it > 0L }
+                ?: (st.positionSec.toLong().coerceAtLeast(0L) * 1000L)
         }
         val activeLocal = forceActive || !st.audraConnect.isControllingRemote
+        val localPlaying = if (mc != null) mc.isPlaying else st.isPlaying
         val upcoming = (st.userQueue + st.contextQueue).distinctBy { it.id }.take(35)
         return LocalConnectSnapshot(
             isActivePlayer = activeLocal && st.hasActiveTrack,
             track = if (st.hasActiveTrack) st.currentTrack else null,
-            isPlaying = if (activeLocal) (mc?.isPlaying ?: st.isPlaying) else false,
+            isPlaying = if (activeLocal) localPlaying else false,
             positionMs = posMs,
             volume = getLocalVolumePercent(),
             shuffle = st.shuffleEnabled,
@@ -1931,7 +1996,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 "SET_VOLUME" -> {
                     if (cmd.volume in 0..100) {
                         setLocalVolumePercent(cmd.volume)
-                        broadcastLocalConnectState(forceRelay = false)
+                        broadcastLocalConnectState(forceRelay = true)
                     }
                 }
                 "SET_SHUFFLE" -> {
@@ -3012,7 +3077,71 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(listenTogether = ltState) }
             }
         }
-        audraConnectClient.setListener(object : AudraConnectListener {
+        audraConnectClient.setListener(object : AudraCloudListener {
+            override fun onSessionUpdated(session: CloudSessionRecord?) {
+                viewModelScope.launch {
+                    if (session != null) {
+                        preferences.saveCloudSession(
+                            accessToken = session.accessToken,
+                            refreshToken = session.refreshToken,
+                            expiresAtMs = session.expiresAtMs,
+                            userId = session.userId,
+                            email = session.email,
+                            displayName = session.displayName,
+                            avatarColor = session.avatarColor,
+                            favoriteArtists = session.favoriteArtists
+                        )
+                        _uiState.update { st ->
+                            st.copy(settings = st.settings.copy(audraCloudAccount = session.toAccountInfo()))
+                        }
+                    } else {
+                        preferences.clearCloudSession()
+                        _uiState.update { st ->
+                            st.copy(settings = st.settings.copy(audraCloudAccount = null))
+                        }
+                    }
+                }
+            }
+
+            override fun onCloudLibraryLoaded(bundle: CloudLibrarySnapshot) {
+                viewModelScope.launch {
+                    if (bundle.liked.isNotEmpty()) {
+                        val imported = bundle.liked.map { wireTrackToAudraTrack(it).copy(isFavorite = true) }
+                        val mergedFavIds = (currentFavoriteIds + imported.map { it.id }).toSet()
+                        currentFavoriteIds = mergedFavIds
+                        preferences.saveFavorites(mergedFavIds)
+                        _uiState.update { st ->
+                            val merged = (st.tracks + imported).distinctBy { it.id }
+                                .map { if (it.id in mergedFavIds) it.copy(isFavorite = true) else it }
+                            st.copy(tracks = merged)
+                        }
+                    }
+                    for (pl in bundle.playlists) {
+                        val mappedTracks = pl.tracks.map { wireTrackToAudraTrack(it) }
+                        customPlaylistStore.upsertSyncedPlaylist(
+                            id = pl.id,
+                            name = pl.name,
+                            description = pl.description,
+                            tracks = mappedTracks,
+                            createdAtMs = pl.createdAtMs,
+                            replaceTracks = false
+                        )
+                        if (mappedTracks.isNotEmpty()) {
+                            _uiState.update { st ->
+                                st.copy(tracks = (st.tracks + mappedTracks).distinctBy { it.id })
+                            }
+                        }
+                    }
+                    if (bundle.recents.isNotEmpty()) {
+                        val existingTopIds = historyStore.entries.value.take(20).map { it.track.id }.toSet()
+                        val imported = bundle.recents.map { wireTrackToAudraTrack(it) }
+                        for (t in imported.reversed()) {
+                            if (t.id !in existingTopIds) historyStore.recordPlay(t)
+                        }
+                    }
+                }
+            }
+
             override fun onRemoteStateUpdate(event: ConnectRemoteStateEvent) {
                 handleIncomingConnectRemoteState(event)
             }
@@ -3039,27 +3168,61 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 handleIncomingConnectCommand(cmd)
             }
 
-            override fun onFavoritesSynced(tracks: List<ConnectTrackWire>) {
+            override fun onLikeDelta(track: ConnectTrackWire, isLiked: Boolean) {
                 viewModelScope.launch {
-                    val imported = tracks.map { wireTrackToAudraTrack(it).copy(isFavorite = true) }
-                    if (imported.isEmpty()) return@launch
-                    val mergedFavIds = (currentFavoriteIds + imported.map { it.id }).toSet()
-                    currentFavoriteIds = mergedFavIds
-                    preferences.saveFavorites(mergedFavIds)
+                    val mapped = wireTrackToAudraTrack(track).copy(isFavorite = isLiked)
+                    val updatedSet = currentFavoriteIds.toMutableSet().apply {
+                        if (isLiked) add(mapped.id) else remove(mapped.id)
+                    }
+                    currentFavoriteIds = updatedSet
+                    preferences.saveFavorites(updatedSet)
                     _uiState.update { st ->
-                        val merged = (st.tracks + imported).distinctBy { it.id }
-                            .map { if (it.id in mergedFavIds) it.copy(isFavorite = true) else it }
+                        val hasTrack = st.tracks.any { it.id == mapped.id }
+                        val baseList = if (hasTrack || !isLiked) st.tracks else listOf(mapped) + st.tracks
                         st.copy(
-                            tracks = merged,
-                            snackbarMessage = "Synced ${imported.size} liked songs from Audra PC"
+                            tracks = baseList.map { if (it.id == mapped.id) it.copy(isFavorite = isLiked) else it },
+                            exploreTracks = st.exploreTracks.map { if (it.id == mapped.id) it.copy(isFavorite = isLiked) else it },
+                            ytSearchResults = st.ytSearchResults.map { if (it.id == mapped.id) it.copy(isFavorite = isLiked) else it },
+                            currentTrack = if (st.currentTrack.id == mapped.id) st.currentTrack.copy(isFavorite = isLiked) else st.currentTrack
                         )
                     }
                 }
             }
 
-            override fun onLanHostDiscovered(host: String, port: Int) {
+            override fun onPlaylistSynced(playlist: ConnectPlaylistWire, replaceTracks: Boolean) {
                 viewModelScope.launch {
-                    preferences.saveConnectLanHint(host, port)
+                    val mappedTracks = playlist.tracks.map { wireTrackToAudraTrack(it) }
+                    customPlaylistStore.upsertSyncedPlaylist(
+                        id = playlist.id,
+                        name = playlist.name,
+                        description = playlist.description,
+                        tracks = mappedTracks,
+                        createdAtMs = playlist.createdAtMs,
+                        replaceTracks = replaceTracks
+                    )
+                    if (mappedTracks.isNotEmpty()) {
+                        _uiState.update { st ->
+                            st.copy(tracks = (st.tracks + mappedTracks).distinctBy { it.id })
+                        }
+                    }
+                }
+            }
+
+            override fun onPlaylistDeleted(playlistId: String) {
+                viewModelScope.launch {
+                    customPlaylistStore.deletePlaylist(playlistId)
+                }
+            }
+
+            override fun onRecentsSynced(tracks: List<ConnectTrackWire>) {
+                viewModelScope.launch {
+                    val existingTopIds = historyStore.entries.value.take(15).map { it.track.id }.toSet()
+                    val imported = tracks.map { wireTrackToAudraTrack(it) }
+                    for (t in imported.reversed()) {
+                        if (t.id !in existingTopIds) {
+                            historyStore.recordPlay(t)
+                        }
+                    }
                 }
             }
 
@@ -3306,6 +3469,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 if (mc != null && mc.mediaItemCount > 0) {
                     val activeMediaId = mc.currentMediaItem?.mediaId
                     val rawPosMs = mc.currentPosition
+                    if (rawPosMs != C.TIME_UNSET && rawPosMs in 0L..86_400_000L) {
+                        latestPlaybackPositionMs = rawPosMs
+                    }
                     val rawDurMs = mc.duration
                     val playbackReady = mc.playbackState == Player.STATE_READY || mc.playbackState == Player.STATE_ENDED
                     val validDurSec = if (
@@ -4100,6 +4266,9 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             historyStore.recordPlay(resolvedTrack)
             scrobbleManager.onTrackStarted(resolvedTrack)
+            if (_uiState.value.audraConnect.isPaired && !resolvedTrack.youtubeVideoId.isNullOrBlank()) {
+                audraConnectClient.sendRecentTrack(resolvedTrack)
+            }
         }
         discordRpc.updatePlayback(resolvedTrack, true, 0)
 
@@ -4861,6 +5030,16 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch { preferences.saveFavorites(updatedSet) }
+        if (_uiState.value.audraConnect.isPaired) {
+            val st = _uiState.value
+            val targetTrack = st.tracks.find { it.id == trackId }
+                ?: st.exploreTracks.find { it.id == trackId }
+                ?: st.ytSearchResults.find { it.id == trackId }
+                ?: st.currentTrack.takeIf { it.id == trackId }
+            if (targetTrack != null && !targetTrack.youtubeVideoId.isNullOrBlank()) {
+                audraConnectClient.sendLikeDelta(targetTrack, trackId in updatedSet)
+            }
+        }
     }
 
     fun removeDownloadedTrack(track: Track) {

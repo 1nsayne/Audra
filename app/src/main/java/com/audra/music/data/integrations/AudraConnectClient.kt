@@ -8,6 +8,7 @@ import com.audra.music.data.model.AudraConnectState
 import com.audra.music.data.model.ConnectDeviceType
 import com.audra.music.data.model.ConnectTransportMode
 import com.audra.music.data.model.Track
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,6 +55,14 @@ data class ConnectTrackWire(
     val durationSec: Int,
     val youtubeVideoId: String?,
     val artworkUrl: String?
+)
+
+data class ConnectPlaylistWire(
+    val id: String,
+    val name: String,
+    val description: String,
+    val createdAtMs: Long,
+    val tracks: List<ConnectTrackWire>
 )
 
 data class ConnectRemoteStateEvent(
@@ -103,6 +112,12 @@ interface AudraConnectListener {
     fun onPullRequested(requesterDeviceId: String, requesterName: String)
     fun onRemoteCommand(cmd: ConnectRemoteCommandEvent)
     fun onFavoritesSynced(tracks: List<ConnectTrackWire>)
+    fun onLikeDelta(track: ConnectTrackWire, isLiked: Boolean)
+    fun onPlaylistSynced(playlist: ConnectPlaylistWire, replaceTracks: Boolean)
+    fun onPlaylistDeleted(playlistId: String)
+    fun onRecentsSynced(tracks: List<ConnectTrackWire>)
+    fun onLibrarySyncRequested()
+    fun onAccountLoginRequested(requesterDeviceId: String, requesterName: String)
     fun onLanHostDiscovered(host: String, port: Int)
     fun provideLocalPlaybackSnapshot(): LocalConnectSnapshot
 }
@@ -160,7 +175,10 @@ class AudraConnectClient(
         )
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val coroutineErrorHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "AudraConnect background error: ${throwable.message}", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + coroutineErrorHandler)
     private val secureRandom = SecureRandom()
     private val plainType = "text/plain; charset=utf-8".toMediaType()
 
@@ -185,6 +203,7 @@ class AudraConnectClient(
     val state: StateFlow<AudraConnectState> = _state.asStateFlow()
 
     private val peersById = ConcurrentHashMap<String, AudraConnectDevice>()
+    private val pendingRelayChunks = ConcurrentHashMap<String, MutableMap<Int, String>>()
     private val seenMsgIds: MutableSet<String> = Collections.synchronizedSet(object : LinkedHashSet<String>() {
         override fun add(element: String): Boolean {
             if (size >= 250) {
@@ -418,16 +437,263 @@ class AudraConnectClient(
     fun sendFavoritesSync(tracks: List<Track>) {
         val code = activePairCode
         if (code.isBlank() || tracks.isEmpty()) return
-        val payload = JSONObject().apply {
-            put("tracks", JSONArray().apply {
-                tracks.take(100).forEach { put(trackToJson(it)) }
-            })
+        val online = tracks.filter { !it.youtubeVideoId.isNullOrBlank() }.take(150)
+        val chunkSize = if (isLanSocketHealthy()) 40 else 8
+        scope.launch(Dispatchers.IO) {
+            online.chunked(chunkSize).forEach { chunk ->
+                val payload = JSONObject().apply {
+                    put("tracks", JSONArray().apply { chunk.forEach { put(trackToJson(it)) } })
+                }
+                sendEnvelope(code, "LIBRARY_SYNC", payload, forceRelay = !isLanSocketHealthy())
+                if (!isLanSocketHealthy()) delay(180L)
+            }
         }
-        sendEnvelope(code, "LIBRARY_SYNC", payload, forceRelay = true)
+    }
+
+    fun sendLikeDelta(track: Track, isLiked: Boolean) {
+        val code = activePairCode
+        if (code.isBlank() || track.youtubeVideoId.isNullOrBlank()) return
+        val payload = JSONObject().apply {
+            put("track", trackToJson(track))
+            put("isLiked", isLiked)
+        }
+        sendEnvelope(code, "LIKE_DELTA", payload, forceRelay = true)
+    }
+
+    fun sendPlaylistUpsert(
+        id: String,
+        name: String,
+        description: String,
+        createdAtMs: Long,
+        tracks: List<Track>
+    ) {
+        val code = activePairCode
+        if (code.isBlank()) return
+        val online = tracks.filter { !it.youtubeVideoId.isNullOrBlank() }.take(80)
+        val chunkSize = if (isLanSocketHealthy()) 40 else 8
+        scope.launch(Dispatchers.IO) {
+            if (online.isEmpty()) {
+                val payload = JSONObject().apply {
+                    put("action", "UPSERT")
+                    put("id", id)
+                    put("name", name.take(80))
+                    put("description", description.take(160))
+                    put("createdAtMs", createdAtMs)
+                    put("replaceTracks", true)
+                    put("tracks", JSONArray())
+                }
+                sendEnvelope(code, "PLAYLIST_DELTA", payload, forceRelay = true)
+                return@launch
+            }
+            online.chunked(chunkSize).forEachIndexed { idx, chunk ->
+                val payload = JSONObject().apply {
+                    put("action", "UPSERT")
+                    put("id", id)
+                    put("name", name.take(80))
+                    put("description", description.take(160))
+                    put("createdAtMs", createdAtMs)
+                    put("replaceTracks", idx == 0)
+                    put("tracks", JSONArray().apply { chunk.forEach { put(trackToJson(it)) } })
+                }
+                sendEnvelope(code, "PLAYLIST_DELTA", payload, forceRelay = true)
+                if (!isLanSocketHealthy()) delay(180L)
+            }
+        }
+    }
+
+    fun sendPlaylistDelete(playlistId: String) {
+        val code = activePairCode
+        if (code.isBlank() || playlistId.isBlank()) return
+        val payload = JSONObject().apply {
+            put("action", "DELETE")
+            put("playlistId", playlistId)
+        }
+        sendEnvelope(code, "PLAYLIST_DELTA", payload, forceRelay = true)
+    }
+
+    fun sendRecentTrack(track: Track) {
+        val code = activePairCode
+        if (code.isBlank() || track.youtubeVideoId.isNullOrBlank()) return
+        val payload = JSONObject().apply {
+            put("tracks", JSONArray().apply { put(trackToJson(track)) })
+        }
+        sendEnvelope(code, "RECENTS_SYNC", payload, forceRelay = !isLanSocketHealthy())
+    }
+
+    fun requestFullLibrarySync() {
+        val code = activePairCode
+        if (code.isBlank()) return
+        sendEnvelope(code, "LIBRARY_SYNC_REQUEST", JSONObject(), forceRelay = true)
+    }
+
+    fun sendFullLibrarySync(
+        likedTracks: List<Track>,
+        playlists: List<com.audra.music.data.playlists.CustomPlaylistEntity>,
+        recentTracks: List<Track>
+    ) {
+        val code = activePairCode
+        if (code.isBlank()) return
+        val lan = isLanSocketHealthy()
+        val chunkSize = if (lan) 35 else 8
+        scope.launch(Dispatchers.IO) {
+            // 1) Liked songs (chunked for relay safety)
+            likedTracks.filter { !it.youtubeVideoId.isNullOrBlank() }.take(150).chunked(chunkSize).forEach { chunk ->
+                val payload = JSONObject().apply {
+                    put("tracks", JSONArray().apply { chunk.forEach { put(trackToJson(it)) } })
+                }
+                sendEnvelope(code, "LIBRARY_SYNC", payload, forceRelay = !lan)
+                if (!lan) delay(200L)
+            }
+            // 2) Custom playlists (non-destructive merge on peer)
+            playlists.take(25).forEach { pl ->
+                val online = pl.tracks.filter { !it.youtubeVideoId.isNullOrBlank() }.take(80)
+                if (online.isEmpty()) {
+                    val payload = JSONObject().apply {
+                        put("action", "UPSERT")
+                        put("id", pl.id)
+                        put("name", pl.name.take(80))
+                        put("description", pl.description.take(160))
+                        put("createdAtMs", pl.createdAtMs)
+                        put("replaceTracks", false)
+                        put("tracks", JSONArray())
+                    }
+                    sendEnvelope(code, "PLAYLIST_DELTA", payload, forceRelay = !lan)
+                    if (!lan) delay(160L)
+                } else {
+                    online.chunked(chunkSize).forEach { chunk ->
+                        val payload = JSONObject().apply {
+                            put("action", "UPSERT")
+                            put("id", pl.id)
+                            put("name", pl.name.take(80))
+                            put("description", pl.description.take(160))
+                            put("createdAtMs", pl.createdAtMs)
+                            put("replaceTracks", false)
+                            put("tracks", JSONArray().apply { chunk.forEach { put(trackToJson(it)) } })
+                        }
+                        sendEnvelope(code, "PLAYLIST_DELTA", payload, forceRelay = !lan)
+                        if (!lan) delay(200L)
+                    }
+                }
+            }
+            // 3) Recent history tracks
+            recentTracks.filter { !it.youtubeVideoId.isNullOrBlank() }.take(35).chunked(chunkSize).forEach { chunk ->
+                val payload = JSONObject().apply {
+                    put("tracks", JSONArray().apply { chunk.forEach { put(trackToJson(it)) } })
+                }
+                sendEnvelope(code, "RECENTS_SYNC", payload, forceRelay = !lan)
+                if (!lan) delay(180L)
+            }
+        }
+    }
+
+    /**
+     * Compacts YouTube auth cookies to only the essential SAPISIDHASH + session keys
+     * so the AES-256-GCM encrypted frame fits smoothly over both LAN TCP and HTTPS relay.
+     */
+    private fun compactYouTubeAuthCookie(rawCookie: String): String {
+        val allowedKeys = setOf(
+            "SAPISID",
+            "__Secure-3PAPISID",
+            "__Secure-1PAPISID",
+            "SID",
+            "__Secure-3PSID",
+            "__Secure-1PSID",
+            "__Secure-1PSIDTS",
+            "__Secure-3PSIDTS",
+            "HSID",
+            "SSID",
+            "APISID",
+            "LOGIN_INFO",
+            "SIDCC",
+            "__Secure-1PSIDCC",
+            "__Secure-3PSIDCC",
+            "VISITOR_INFO1_LIVE",
+            "SOCS",
+            "PREF"
+        )
+        val kept = linkedMapOf<String, String>()
+        rawCookie.split(";").forEach { part ->
+            val trimmed = part.trim()
+            val eq = trimmed.indexOf('=')
+            if (eq > 0) {
+                val k = trimmed.substring(0, eq).trim()
+                val v = trimmed.substring(eq + 1).trim()
+                if (k in allowedKeys && v.isNotEmpty()) {
+                    kept[k] = v
+                }
+            }
+        }
+        val hasSapisid = kept.containsKey("SAPISID") ||
+            kept.containsKey("__Secure-3PAPISID") ||
+            kept.containsKey("__Secure-1PAPISID")
+        val hasSession = kept.containsKey("SID") ||
+            kept.containsKey("__Secure-3PSID") ||
+            kept.containsKey("__Secure-1PSID") ||
+            kept.containsKey("LOGIN_INFO")
+        if (!hasSapisid || !hasSession) return rawCookie.trim()
+        return kept.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    fun sendAccountSync(
+        targetDeviceId: String?,
+        ytCookie: String?,
+        ytName: String?,
+        ytEmail: String?,
+        ytAvatarUrl: String?,
+        spotifySpDc: String? = null,
+        spotifyName: String? = null,
+        spotifyAvatarUrl: String? = null
+    ) {
+        val code = activePairCode
+        if (code.isBlank()) return
+        val payload = JSONObject().apply {
+            if (!targetDeviceId.isNullOrBlank()) put("targetDeviceId", targetDeviceId)
+            if (!ytCookie.isNullOrBlank()) {
+                put(
+                    "youtube",
+                    JSONObject().apply {
+                        put("cookie", compactYouTubeAuthCookie(ytCookie))
+                        put("name", (ytName ?: "YouTube Music").take(80))
+                        put("email", (ytEmail ?: "").take(120))
+                        if (!ytAvatarUrl.isNullOrBlank()) put("avatarUrl", ytAvatarUrl.take(400))
+                    }
+                )
+            }
+            if (!spotifySpDc.isNullOrBlank()) {
+                put(
+                    "spotify",
+                    JSONObject().apply {
+                        put("spDc", spotifySpDc.trim())
+                        put("name", (spotifyName ?: "Spotify User").take(80))
+                        if (!spotifyAvatarUrl.isNullOrBlank()) put("avatarUrl", spotifyAvatarUrl.take(400))
+                    }
+                )
+            }
+        }
+        scope.launch {
+            // Give a freshly scanned QR LAN TCP socket up to 1.2s to finish connecting
+            // so ACCOUNT_SYNC lands instantaneously over LAN Wi-Fi as well as Cloud Relay.
+            if (!targetLanHost.isNullOrBlank() && !isLanSocketHealthy()) {
+                repeat(12) {
+                    if (isLanSocketHealthy() || activePairCode != code) return@repeat
+                    delay(100L)
+                }
+            }
+            sendEnvelopeNow(code, "ACCOUNT_SYNC", payload, forceRelay = true)
+        }
+    }
+
+    fun sendAccountLoginDenied(targetDeviceId: String?) {
+        val code = activePairCode
+        if (code.isBlank()) return
+        val payload = JSONObject().apply {
+            if (!targetDeviceId.isNullOrBlank()) put("targetDeviceId", targetDeviceId)
+        }
+        sendEnvelope(code, "ACCOUNT_LOGIN_DENIED", payload, forceRelay = true)
     }
 
     private fun sendHello(code: String) {
-        val snap = listener?.provideLocalPlaybackSnapshot()
+        val snap = runCatching { listener?.provideLocalPlaybackSnapshot() }.getOrNull()
         val payload = JSONObject().apply {
             put("isActivePlayer", snap?.isActivePlayer ?: false)
             put("volume", snap?.volume ?: 80)
@@ -444,18 +710,22 @@ class AudraConnectClient(
         heartbeatJob = scope.launch {
             while (isActive && activePairCode == code) {
                 delay(HEARTBEAT_INTERVAL_MS)
-                pruneStalePeers()
-                val snap = listener?.provideLocalPlaybackSnapshot()
-                val payload = JSONObject().apply {
-                    put("isActivePlayer", snap?.isActivePlayer ?: false)
-                    put("volume", snap?.volume ?: 80)
-                    snap?.track?.let {
-                        put("nowPlayingTitle", it.title.take(120))
-                        put("nowPlayingArtist", it.artist.take(90))
+                runCatching {
+                    pruneStalePeers()
+                    val snap = listener?.provideLocalPlaybackSnapshot()
+                    val payload = JSONObject().apply {
+                        put("isActivePlayer", snap?.isActivePlayer ?: false)
+                        put("volume", snap?.volume ?: 80)
+                        snap?.track?.let {
+                            put("nowPlayingTitle", it.title.take(120))
+                            put("nowPlayingArtist", it.artist.take(90))
+                        }
                     }
+                    // Heartbeats go via LAN when connected, or relay every 20s to stay discoverable anywhere
+                    sendEnvelope(code, "HEARTBEAT", payload, forceRelay = !isLanSocketHealthy())
+                }.onFailure { e ->
+                    Log.w(TAG, "Heartbeat tick error: ${e.message}")
                 }
-                // Heartbeats go via LAN when connected, or relay every 20s to stay discoverable anywhere
-                sendEnvelope(code, "HEARTBEAT", payload, forceRelay = !isLanSocketHealthy())
             }
         }
     }
@@ -631,6 +901,17 @@ class AudraConnectClient(
         forceRelay: Boolean = false
     ) {
         scope.launch {
+            sendEnvelopeNow(code, type, payload, forceRelay)
+        }
+    }
+
+    private suspend fun sendEnvelopeNow(
+        code: String,
+        type: String,
+        payload: JSONObject,
+        forceRelay: Boolean = false
+    ) {
+        runCatching {
             val msgId = UUID.randomUUID().toString().replace("-", "").take(12)
             seenMsgIds.add(msgId)
             val full = JSONObject(payload.toString()).apply {
@@ -642,7 +923,7 @@ class AudraConnectClient(
                 put("deviceType", "ANDROID")
                 put("sentAtMs", System.currentTimeMillis())
             }
-            val encrypted = encryptFrame(code, full.toString()) ?: return@launch
+            val encrypted = encryptFrame(code, full.toString()) ?: return
 
             var sentViaLan = false
             if (isLanSocketHealthy()) {
@@ -658,20 +939,84 @@ class AudraConnectClient(
             }
 
             if (!sentViaLan || forceRelay) {
-                runCatching {
-                    val topic = deriveRelayTopic(code)
-                    val req = Request.Builder()
-                        .url("https://ntfy.sh/$topic")
-                        .header("User-Agent", "AudraConnect/1.0 (Android)")
-                        .post(encrypted.toRequestBody(plainType))
-                        .build()
-                    publishHttpClient.newCall(req).execute().close()
+                val topic = deriveRelayTopic(code)
+                val relayPayloads = if (encrypted.length > 2_600) {
+                    val partId = UUID.randomUUID().toString().replace("-", "").take(8)
+                    val slices = encrypted.chunked(2_200)
+                    slices.mapIndexed { idx, slice -> "ac1p:$partId:${idx + 1}/${slices.size}:$slice" }
+                } else {
+                    listOf(encrypted)
+                }
+                for ((idx, bodyText) in relayPayloads.withIndex()) {
+                    var delivered = false
+                    for (attempt in 0 until 3) {
+                        val statusCode = runCatching {
+                            val req = Request.Builder()
+                                .url("https://ntfy.sh/$topic")
+                                .header("User-Agent", "AudraConnect/1.0 (Android)")
+                                .post(bodyText.toRequestBody(plainType))
+                                .build()
+                            publishHttpClient.newCall(req).execute().use { it.code }
+                        }.getOrDefault(0)
+                        if (statusCode in 200..299) {
+                            delivered = true
+                            break
+                        }
+                        if (attempt < 2) {
+                            delay(if (statusCode == 429) 700L * (attempt + 1) else 350L * (attempt + 1))
+                        }
+                    }
+                    if (!delivered) {
+                        Log.w(TAG, "Relay delivery failed for $type chunk ${idx + 1}/${relayPayloads.size}")
+                    }
+                    if (idx + 1 < relayPayloads.size) delay(150L)
                 }
             }
+        }.onFailure { e ->
+            Log.w(TAG, "sendEnvelopeNow($type) error: ${e.message}")
         }
     }
 
+    private fun reassembleFrameIfNeeded(rawFrame: String): String? {
+        if (!rawFrame.startsWith("ac1p:")) return rawFrame
+        // Format: ac1p:<partId>:<1-based-index>/<total>:<slice>
+        val firstColon = rawFrame.indexOf(':', 5)
+        if (firstColon <= 5) return null
+        val secondColon = rawFrame.indexOf(':', firstColon + 1)
+        if (secondColon <= firstColon + 1) return null
+        val partId = rawFrame.substring(5, firstColon)
+        val frac = rawFrame.substring(firstColon + 1, secondColon).split("/")
+        if (frac.size != 2) return null
+        val idx = frac[0].toIntOrNull() ?: return null
+        val total = frac[1].toIntOrNull() ?: return null
+        if (idx < 1 || total < 1 || total > 24 || idx > total) return null
+        val slice = rawFrame.substring(secondColon + 1)
+        val bucket = pendingRelayChunks.computeIfAbsent(partId) { ConcurrentHashMap() }
+        bucket[idx] = slice
+        if (bucket.size < total) return null
+        pendingRelayChunks.remove(partId)
+        val combined = buildString {
+            for (i in 1..total) {
+                append(bucket[i] ?: return null)
+            }
+        }
+        return combined
+    }
+
     private fun handleEncryptedFrame(
+        code: String,
+        frame: String,
+        transport: ConnectTransportMode
+    ) {
+        runCatching {
+            val assembled = reassembleFrameIfNeeded(frame) ?: return
+            handleEncryptedFrameUnsafe(code, assembled, transport)
+        }.onFailure { e ->
+            Log.w(TAG, "Ignored malformed/failed frame: ${e.message}")
+        }
+    }
+
+    private fun handleEncryptedFrameUnsafe(
         code: String,
         frame: String,
         transport: ConnectTransportMode
@@ -746,9 +1091,12 @@ class AudraConnectClient(
                     }
                     sendEnvelope(code, "HEARTBEAT", reply, forceRelay = !isLanSocketHealthy())
                     if (snap.isActivePlayer && snap.track != null) {
-                        broadcastPlaybackState(snap, forceRelay = !isLanSocketHealthy())
+                        broadcastPlaybackState(snap, forceRelay = true)
                     }
                 }
+                // Auto-converge full library (Likes + Playlists + Recents) when peer comes online
+                listener?.onLibrarySyncRequested()
+                requestFullLibrarySync()
             }
             "STATE_UPDATE" -> {
                 val activeId = msg.optString("activeDeviceId").ifBlank { senderId }
@@ -850,6 +1198,48 @@ class AudraConnectClient(
                 if (tracks.isNotEmpty()) {
                     listener?.onFavoritesSynced(tracks)
                 }
+            }
+            "LIKE_DELTA" -> {
+                val track = parseTrackWire(msg.optJSONObject("track"))
+                if (track != null) {
+                    listener?.onLikeDelta(track, msg.optBoolean("isLiked", true))
+                }
+            }
+            "PLAYLIST_DELTA" -> {
+                val action = msg.optString("action").uppercase()
+                if (action == "DELETE") {
+                    val pid = msg.optString("playlistId").trim()
+                    if (pid.isNotBlank()) listener?.onPlaylistDeleted(pid)
+                } else {
+                    val pid = msg.optString("id").trim()
+                    val name = msg.optString("name").trim()
+                    if (pid.isNotBlank() && name.isNotBlank()) {
+                        listener?.onPlaylistSynced(
+                            playlist = ConnectPlaylistWire(
+                                id = pid,
+                                name = name,
+                                description = msg.optString("description", ""),
+                                createdAtMs = msg.optLong("createdAtMs", System.currentTimeMillis()),
+                                tracks = parseTrackWireArray(msg.optJSONArray("tracks"))
+                            ),
+                            replaceTracks = msg.optBoolean("replaceTracks", false)
+                        )
+                    }
+                }
+            }
+            "RECENTS_SYNC" -> {
+                val tracks = parseTrackWireArray(msg.optJSONArray("tracks"))
+                if (tracks.isNotEmpty()) {
+                    listener?.onRecentsSynced(tracks)
+                }
+            }
+            "LIBRARY_SYNC_REQUEST" -> {
+                listener?.onLibrarySyncRequested()
+            }
+            "ACCOUNT_LOGIN_REQUEST" -> {
+                val reqId = msg.optString("requesterDeviceId").ifBlank { senderId }
+                val reqName = msg.optString("requesterName").ifBlank { senderName }
+                listener?.onAccountLoginRequested(reqId, reqName)
             }
         }
     }

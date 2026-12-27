@@ -43,9 +43,28 @@ export interface SpotifyPlaylistSummary {
   trackCount: number;
 }
 
+export interface LocalUserProfile {
+  id: string;
+  name: string;
+  avatarColor: string;
+  favoriteArtists: string[];
+  createdAt: number;
+}
+
+export interface AudraCloudAccount {
+  userId: string;
+  email: string;
+  displayName: string;
+  avatarColor: string;
+  favoriteArtists: string[];
+}
+
 export interface DesktopAccountsState {
+  audra: AudraCloudAccount | null;
   youtube: { signedIn: boolean; name: string; email: string; avatarUrl: string | null } | null;
   spotify: { signedIn: boolean; name: string; avatarUrl: string | null } | null;
+  localProfiles?: LocalUserProfile[];
+  activeLocalProfile?: LocalUserProfile | null;
 }
 
 export interface DesktopArtistSpotlight {
@@ -174,12 +193,34 @@ declare global {
       resolveStream: (videoId: string, forceRefresh?: boolean) => Promise<any>;
       fetchLyrics: (title: string, artist: string, durationSec: number) => Promise<DesktopLyricLine[]>;
       getAccountsState: () => Promise<DesktopAccountsState>;
-      signInYouTubeMusic: () => Promise<{
+      cloudSignIn: (
+        email: string,
+        password: string
+      ) => Promise<{ ok: boolean; error?: string; accounts?: DesktopAccountsState }>;
+      cloudSignUp: (
+        email: string,
+        password: string,
+        displayName: string,
+        favoriteArtists?: string[]
+      ) => Promise<{
         ok: boolean;
-        accounts?: DesktopAccountsState;
-        canceled?: boolean;
+        needsEmailConfirm?: boolean;
+        message?: string;
         error?: string;
+        accounts?: DesktopAccountsState;
       }>;
+      cloudSignOut: () => Promise<DesktopAccountsState>;
+      cloudUpdateProfile: (displayName: string, favoriteArtists: string[]) => Promise<DesktopAccountsState>;
+      cloudPullLibrary: () => Promise<{ liked: any[]; playlists: any[]; recents: any[] } | null>;
+      requestPhoneSignIn: () => Promise<{ ok: boolean; connectState?: AudraConnectSnapshot; error?: string }>;
+      createLocalProfile: (
+        name: string,
+        favoriteArtists: string[],
+        avatarColor?: string
+      ) => Promise<DesktopAccountsState>;
+      selectLocalProfile: (profileId: string) => Promise<DesktopAccountsState>;
+      deleteLocalProfile: (profileId: string) => Promise<DesktopAccountsState>;
+      signOutLocalProfile: () => Promise<DesktopAccountsState>;
       signOutYouTubeMusic: () => Promise<DesktopAccountsState>;
       fetchPersonalizedYtm: () => Promise<DesktopPersonalizedHome | null>;
       signInSpotify: () => Promise<{ ok: boolean; accounts?: DesktopAccountsState; canceled?: boolean }>;
@@ -199,12 +240,27 @@ declare global {
       pullPlaybackToPc: () => Promise<void>;
       sendRemoteCommand: (targetDeviceId: string, action: string, extra?: any) => Promise<void>;
       syncFavorites: (tracks: any[]) => Promise<void>;
+      sendLikeDelta: (track: any, isLiked: boolean) => Promise<void>;
+      sendPlaylistUpsert: (playlist: any) => Promise<void>;
+      sendPlaylistDelete: (playlistId: string) => Promise<void>;
+      sendRecentTrack: (track: any) => Promise<void>;
+      syncFullLibrary: (liked: any[], playlists: any[], recents: any[]) => Promise<void>;
+      requestFullLibrarySync: () => Promise<void>;
       onConnectState: (cb: (state: AudraConnectSnapshot) => void) => () => void;
       onRemoteStateUpdate: (cb: (payload: any) => void) => () => void;
       onTransferReceived: (cb: (payload: any) => void) => () => void;
       onPullRequested: (cb: (payload: { requesterId: string; requesterName: string }) => void) => () => void;
       onRemoteCommand: (cb: (payload: any) => void) => () => void;
       onFavoritesSynced: (cb: (tracks: any[]) => void) => () => void;
+      onLikeDelta: (cb: (payload: { track: any; isLiked: boolean }) => void) => () => void;
+      onPlaylistSynced: (cb: (payload: { playlist: any; replaceTracks: boolean }) => void) => () => void;
+      onPlaylistDeleted: (cb: (playlistId: string) => void) => () => void;
+      onRecentsSynced: (cb: (tracks: any[]) => void) => () => void;
+      onLibrarySyncRequested: (cb: () => void) => () => void;
+      onAccountSynced: (cb: (payload: { accounts: DesktopAccountsState; fromDeviceName: string }) => void) => () => void;
+      onCloudAccountChanged: (cb: (accounts: DesktopAccountsState) => void) => () => void;
+      onCloudLibraryLoaded: (cb: (bundle: { liked: any[]; playlists: any[]; recents: any[] }) => void) => () => void;
+      onAccountLoginDenied: (cb: (payload: { fromDeviceName: string }) => void) => () => void;
       onMediaKey: (cb: (key: string) => void) => () => void;
     };
   }

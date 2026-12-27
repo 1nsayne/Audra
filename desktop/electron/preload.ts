@@ -21,9 +21,21 @@ export const audraApi = {
   fetchLyrics: (title: string, artist: string, durationSec: number) =>
     ipcRenderer.invoke("ytm:lyrics", title, artist, durationSec),
 
-  // Accounts & Personalized Feeds (Seamless Google / YouTube Music + Spotify)
+  // Accounts & Personalized Feeds (Spotify-Style Audra Cloud Account + Optional Spotify)
   getAccountsState: () => ipcRenderer.invoke("auth:getState"),
-  signInYouTubeMusic: () => ipcRenderer.invoke("auth:signInYtm"),
+  cloudSignIn: (email: string, password: string) => ipcRenderer.invoke("auth:cloudSignIn", email, password),
+  cloudSignUp: (email: string, password: string, displayName: string, favoriteArtists: string[] = []) =>
+    ipcRenderer.invoke("auth:cloudSignUp", email, password, displayName, favoriteArtists),
+  cloudSignOut: () => ipcRenderer.invoke("auth:cloudSignOut"),
+  cloudUpdateProfile: (displayName: string, favoriteArtists: string[]) =>
+    ipcRenderer.invoke("auth:cloudUpdateProfile", displayName, favoriteArtists),
+  cloudPullLibrary: () => ipcRenderer.invoke("auth:cloudPullLibrary"),
+  requestPhoneSignIn: () => ipcRenderer.invoke("auth:requestPhoneSignIn"),
+  createLocalProfile: (name: string, favoriteArtists: string[], avatarColor?: string) =>
+    ipcRenderer.invoke("auth:createLocalProfile", name, favoriteArtists, avatarColor),
+  selectLocalProfile: (profileId: string) => ipcRenderer.invoke("auth:selectLocalProfile", profileId),
+  deleteLocalProfile: (profileId: string) => ipcRenderer.invoke("auth:deleteLocalProfile", profileId),
+  signOutLocalProfile: () => ipcRenderer.invoke("auth:signOutLocalProfile"),
   signOutYouTubeMusic: () => ipcRenderer.invoke("auth:signOutYtm"),
   fetchPersonalizedYtm: () => ipcRenderer.invoke("auth:fetchYtmPersonal"),
   signInSpotify: () => ipcRenderer.invoke("auth:signInSpotify"),
@@ -51,6 +63,13 @@ export const audraApi = {
   sendRemoteCommand: (targetDeviceId: string, action: string, extra?: any) =>
     ipcRenderer.invoke("connect:command", targetDeviceId, action, extra || {}),
   syncFavorites: (tracks: any[]) => ipcRenderer.invoke("connect:syncFavorites", tracks),
+  sendLikeDelta: (track: any, isLiked: boolean) => ipcRenderer.invoke("connect:sendLikeDelta", track, isLiked),
+  sendPlaylistUpsert: (playlist: any) => ipcRenderer.invoke("connect:sendPlaylistUpsert", playlist),
+  sendPlaylistDelete: (playlistId: string) => ipcRenderer.invoke("connect:sendPlaylistDelete", playlistId),
+  sendRecentTrack: (track: any) => ipcRenderer.invoke("connect:sendRecentTrack", track),
+  syncFullLibrary: (liked: any[], playlists: any[], recents: any[]) =>
+    ipcRenderer.invoke("connect:syncFullLibrary", liked, playlists, recents),
+  requestFullLibrarySync: () => ipcRenderer.invoke("connect:requestFullLibrarySync"),
 
   // Event Subscriptions
   onConnectState: (cb: (state: any) => void) => {
@@ -82,6 +101,51 @@ export const audraApi = {
     const handler = (_: any, payload: any) => cb(payload);
     ipcRenderer.on("connect:favoritesSynced", handler);
     return () => ipcRenderer.removeListener("connect:favoritesSynced", handler);
+  },
+  onLikeDelta: (cb: (payload: { track: any; isLiked: boolean }) => void) => {
+    const handler = (_: any, payload: any) => cb(payload);
+    ipcRenderer.on("connect:likeDelta", handler);
+    return () => ipcRenderer.removeListener("connect:likeDelta", handler);
+  },
+  onPlaylistSynced: (cb: (payload: { playlist: any; replaceTracks: boolean }) => void) => {
+    const handler = (_: any, payload: any) => cb(payload);
+    ipcRenderer.on("connect:playlistSynced", handler);
+    return () => ipcRenderer.removeListener("connect:playlistSynced", handler);
+  },
+  onPlaylistDeleted: (cb: (playlistId: string) => void) => {
+    const handler = (_: any, payload: any) => cb(payload);
+    ipcRenderer.on("connect:playlistDeleted", handler);
+    return () => ipcRenderer.removeListener("connect:playlistDeleted", handler);
+  },
+  onRecentsSynced: (cb: (tracks: any[]) => void) => {
+    const handler = (_: any, payload: any) => cb(payload);
+    ipcRenderer.on("connect:recentsSynced", handler);
+    return () => ipcRenderer.removeListener("connect:recentsSynced", handler);
+  },
+  onLibrarySyncRequested: (cb: () => void) => {
+    const handler = () => cb();
+    ipcRenderer.on("connect:librarySyncRequested", handler);
+    return () => ipcRenderer.removeListener("connect:librarySyncRequested", handler);
+  },
+  onAccountSynced: (cb: (payload: { accounts: any; fromDeviceName: string }) => void) => {
+    const handler = (_: any, payload: any) => cb(payload);
+    ipcRenderer.on("auth:accountSynced", handler);
+    return () => ipcRenderer.removeListener("auth:accountSynced", handler);
+  },
+  onCloudAccountChanged: (cb: (accounts: any) => void) => {
+    const handler = (_: any, payload: any) => cb(payload);
+    ipcRenderer.on("auth:cloudAccountChanged", handler);
+    return () => ipcRenderer.removeListener("auth:cloudAccountChanged", handler);
+  },
+  onCloudLibraryLoaded: (cb: (bundle: any) => void) => {
+    const handler = (_: any, payload: any) => cb(payload);
+    ipcRenderer.on("cloud:libraryLoaded", handler);
+    return () => ipcRenderer.removeListener("cloud:libraryLoaded", handler);
+  },
+  onAccountLoginDenied: (cb: (payload: { fromDeviceName: string }) => void) => {
+    const handler = (_: any, payload: any) => cb(payload);
+    ipcRenderer.on("auth:accountDenied", handler);
+    return () => ipcRenderer.removeListener("auth:accountDenied", handler);
   },
   onMediaKey: (cb: (key: string) => void) => {
     const handler = (_: any, key: string) => cb(key);

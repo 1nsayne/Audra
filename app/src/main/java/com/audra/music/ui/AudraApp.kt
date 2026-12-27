@@ -197,6 +197,7 @@ fun AudraApp(
     var showAccountIntegrations by remember { mutableStateOf(false) }
     var showDiscordSettings by remember { mutableStateOf(false) }
     var showSpotifySettings by remember { mutableStateOf(false) }
+    var showDesktopSync by remember { mutableStateOf(false) }
     var showListenTogether by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
@@ -269,7 +270,7 @@ fun AudraApp(
     BackHandler(
         enabled = showYouTubeLogin ||
             uiState.isNowPlayingExpanded || showDiscordSettings || showSpotifySettings ||
-            showListenTogether || showAccountIntegrations || showDownloads || showAppearance || showPatchNotes ||
+            showDesktopSync || showListenTogether || showAccountIntegrations || showDownloads || showAppearance || showPatchNotes ||
             showAbout || showSettings || showSearch || showHistory || showRecap || activeCollection != null ||
             uiState.activeArtistProfile != null ||
             uiState.activeMoodCategory != null || showMoodsAndGenres ||
@@ -281,6 +282,7 @@ fun AudraApp(
             uiState.isNowPlayingExpanded -> viewModel.setNowPlayingExpanded(false)
             showDiscordSettings -> showDiscordSettings = false
             showSpotifySettings -> showSpotifySettings = false
+            showDesktopSync -> showDesktopSync = false
             showListenTogether -> showListenTogether = false
             showAccountIntegrations -> showAccountIntegrations = false
             showDownloads -> showDownloads = false
@@ -405,6 +407,7 @@ fun AudraApp(
             val routeKey = when {
                 showDiscordSettings -> "discord"
                 showSpotifySettings -> "spotify"
+                showDesktopSync -> "desktop_sync"
                 showListenTogether -> "listen"
                 showAccountIntegrations -> "account"
                 showDownloads -> "downloads"
@@ -492,6 +495,21 @@ fun AudraApp(
                             showSettings = false
                             openCollectionAction(col)
                         }
+                    )
+                }
+
+                targetRoute == "desktop_sync" -> {
+                    com.audra.music.ui.screens.DesktopSyncScreen(
+                        uiState = uiState,
+                        bottomContentPadding = bottomListInset,
+                        onBack = { showDesktopSync = false },
+                        onCloudSignIn = viewModel::signInAudraCloud,
+                        onCloudSignUp = viewModel::signUpAudraCloud,
+                        onCloudSignOut = viewModel::signOutAudraCloud,
+                        onSyncLibraryNow = viewModel::syncFavoritesWithConnect,
+                        onTransferToDevice = viewModel::transferPlaybackToConnectDevice,
+                        onPullToPhone = viewModel::pullPlaybackToThisPhone,
+                        onSetRemoteVolume = viewModel::setRemoteConnectVolume
                     )
                 }
 
@@ -605,6 +623,7 @@ fun AudraApp(
                         bottomContentPadding = bottomListInset,
                         onBack = { showSettings = false },
                         onOpenAccountIntegrations = { showAccountIntegrations = true },
+                        onOpenDesktopSync = { showDesktopSync = true },
                         onOpenListenTogether = { showListenTogether = true },
                         onOpenAudioEngine = { showAudioEngineSheet = true },
                         onToggleBitPerfect = viewModel::toggleBitPerfect,
@@ -978,6 +997,7 @@ fun AudraApp(
                         activeCollection = null
                         showDiscordSettings = false
                         showSpotifySettings = false
+                        showDesktopSync = false
                         showListenTogether = false
                         showAccountIntegrations = false
                         showDownloads = false
@@ -1200,9 +1220,11 @@ fun AudraApp(
                         bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                     }
                 },
-                onPairConnect = viewModel::pairAudraConnect,
-                onGenerateConnectCode = viewModel::generateAudraConnectCode,
-                onUnpairConnect = viewModel::unpairAudraConnect,
+                onOpenAudraAccount = {
+                    showOutputSheet = false
+                    viewModel.setNowPlayingExpanded(false)
+                    showDesktopSync = true
+                },
                 onTransferToConnectDevice = viewModel::transferPlaybackToConnectDevice,
                 onPullToThisPhone = viewModel::pullPlaybackToThisPhone,
                 onSetRemoteVolume = viewModel::setRemoteConnectVolume,

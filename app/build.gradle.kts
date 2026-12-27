@@ -386,6 +386,7 @@ dependencies {
     implementation(libs.newpipe.extractor)
     implementation(libs.androidx.palette.ktx)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.play.services.code.scanner)
 
     debugImplementation(libs.androidx.ui.tooling)
 }

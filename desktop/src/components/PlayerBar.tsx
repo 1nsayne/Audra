@@ -51,6 +51,7 @@ interface PlayerBarProps {
   onOpenStudio: () => void;
   onToggleRightPanel: () => void;
   onPullToPc: () => void;
+  onSwitchToPhone?: (deviceId: string) => void;
 }
 
 function fmtTime(sec: number): string {
@@ -89,10 +90,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onOpenStudio,
   onToggleRightPanel,
   onPullToPc,
+  onSwitchToPhone,
 }) => {
   const maxDur = Math.max(1, durationSec || track?.durationSec || 1);
   const pct = Math.min(100, (positionSec / maxDur) * 100);
   const effectiveVolume = isControllingRemote ? connectState?.remoteVolume ?? volume : volume;
+  const connectedPhone = connectState?.devices[0] || null;
 
   return (
     <footer className="shrink-0 bg-black flex flex-col select-none">
@@ -304,7 +307,26 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             onClick={onPullToPc}
             className="px-2.5 py-0.5 rounded-full bg-black/20 hover:bg-black/35 text-black text-[11px] font-bold transition cursor-pointer"
           >
-            Switch to This PC
+            Switch sound to This PC
+          </button>
+        </div>
+      )}
+
+      {/* Subtle 1-Click Sound Switch Strip when PC is Playing and Phone is Paired */}
+      {!isControllingRemote && track && connectedPhone && onSwitchToPhone && (
+        <div className="px-4 py-0.5 bg-[#121212] border-t border-white/[0.06] flex items-center justify-end gap-2.5 text-[11px] text-[#A7A7A7]">
+          <span className="flex items-center gap-1.5">
+            <span
+              className="w-1.5 h-1.5 rounded-full"
+              style={{ backgroundColor: accentHex }}
+            />
+            Playing on This PC · {connectedPhone.name} connected
+          </span>
+          <button
+            onClick={() => onSwitchToPhone(connectedPhone.deviceId)}
+            className="px-2.5 py-0.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white font-semibold transition cursor-pointer"
+          >
+            Switch sound to {connectedPhone.name}
           </button>
         </div>
       )}

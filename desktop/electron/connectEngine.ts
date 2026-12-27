@@ -70,6 +70,14 @@ export interface LocalPlaybackWireState {
   queue: ConnectTrackWire[];
 }
 
+export interface ConnectPlaylistWire {
+  id: string;
+  name: string;
+  description: string;
+  createdAtMs: number;
+  tracks: ConnectTrackWire[];
+}
+
 export interface ConnectEventCallbacks {
   onStateChange: (snapshot: AudraConnectSnapshot) => void;
   onRemoteStateUpdate: (payload: {
@@ -112,6 +120,17 @@ export interface ConnectEventCallbacks {
     queueLabel?: string;
   }) => void;
   onFavoritesSynced: (tracks: ConnectTrackWire[]) => void;
+  onLikeDelta?: (payload: { track: ConnectTrackWire; isLiked: boolean }) => void;
+  onPlaylistSynced?: (payload: { playlist: ConnectPlaylistWire; replaceTracks: boolean }) => void;
+  onPlaylistDeleted?: (playlistId: string) => void;
+  onRecentsSynced?: (tracks: ConnectTrackWire[]) => void;
+  onLibrarySyncRequested?: () => void;
+  onAccountSynced?: (payload: {
+    fromDeviceName: string;
+    youtube?: { cookie: string; name: string; email: string; avatarUrl: string | null } | null;
+    spotify?: { spDc: string; name: string; avatarUrl: string | null } | null;
+  }) => void;
+  onAccountLoginDenied?: (fromDeviceName: string) => void;
 }
 
 interface PersistedConnectConfig {
@@ -135,6 +154,7 @@ export class AudraConnectEngine {
   private relayConnected = false;
 
   private peers = new Map<string, AudraConnectPeer>();
+  private pendingRelayChunks = new Map<string, Map<number, string>>();
   private seenMsgIds = new Set<string>();
   private tcpServer: net.Server | null = null;
   private lanClients = new Set<net.Socket>();
@@ -264,9 +284,10 @@ export class AudraConnectEngine {
     const pairUri = `audra://connect?code=${code}&host=${encodeURIComponent(this.lanHost)}&port=${this.lanPort}`;
     try {
       this.qrDataUrl = await QRCode.toDataURL(pairUri, {
-        width: 240,
-        margin: 2,
-        color: { dark: "#10B981", light: "#090B0E" },
+        width: 320,
+        margin: 1,
+        errorCorrectionLevel: "H",
+        color: { dark: "#09090B", light: "#FFFFFF" },
       });
     } catch {
       this.qrDataUrl = "";
@@ -383,7 +404,147 @@ export class AudraConnectEngine {
 
   public sendFavoritesSync(tracks: ConnectTrackWire[]): void {
     if (!this.pairCode || tracks.length === 0) return;
-    this.sendEnvelope("LIBRARY_SYNC", { tracks: tracks.slice(0, 100) }, true);
+    const online = tracks.filter((t) => Boolean(t.youtubeVideoId)).slice(0, 150);
+    const lan = this.lanClients.size > 0;
+    const chunkSize = lan ? 35 : 8;
+    void (async () => {
+      for (let i = 0; i < online.length; i += chunkSize) {
+        this.sendEnvelope("LIBRARY_SYNC", { tracks: online.slice(i, i + chunkSize) }, !lan);
+        if (!lan) await new Promise((r) => setTimeout(r, 180));
+      }
+    })();
+  }
+
+  public sendLikeDelta(track: ConnectTrackWire, isLiked: boolean): void {
+    if (!this.pairCode || !track.youtubeVideoId) return;
+    this.sendEnvelope("LIKE_DELTA", { track, isLiked }, true);
+  }
+
+  public sendPlaylistUpsert(playlist: ConnectPlaylistWire): void {
+    if (!this.pairCode || !playlist.id || !playlist.name) return;
+    const online = (playlist.tracks || []).filter((t) => Boolean(t.youtubeVideoId)).slice(0, 80);
+    const lan = this.lanClients.size > 0;
+    const chunkSize = lan ? 35 : 8;
+    void (async () => {
+      if (online.length === 0) {
+        this.sendEnvelope(
+          "PLAYLIST_DELTA",
+          {
+            action: "UPSERT",
+            id: playlist.id,
+            name: playlist.name.slice(0, 80),
+            description: (playlist.description || "").slice(0, 160),
+            createdAtMs: playlist.createdAtMs || Date.now(),
+            replaceTracks: true,
+            tracks: [],
+          },
+          true
+        );
+        return;
+      }
+      for (let i = 0; i < online.length; i += chunkSize) {
+        this.sendEnvelope(
+          "PLAYLIST_DELTA",
+          {
+            action: "UPSERT",
+            id: playlist.id,
+            name: playlist.name.slice(0, 80),
+            description: (playlist.description || "").slice(0, 160),
+            createdAtMs: playlist.createdAtMs || Date.now(),
+            replaceTracks: i === 0,
+            tracks: online.slice(i, i + chunkSize),
+          },
+          true
+        );
+        if (!lan) await new Promise((r) => setTimeout(r, 180));
+      }
+    })();
+  }
+
+  public sendPlaylistDelete(playlistId: string): void {
+    if (!this.pairCode || !playlistId) return;
+    this.sendEnvelope("PLAYLIST_DELTA", { action: "DELETE", playlistId }, true);
+  }
+
+  public sendRecentTrack(track: ConnectTrackWire): void {
+    if (!this.pairCode || !track.youtubeVideoId) return;
+    this.sendEnvelope("RECENTS_SYNC", { tracks: [track] }, this.lanClients.size === 0);
+  }
+
+  public requestFullLibrarySync(): void {
+    if (!this.pairCode) return;
+    this.sendEnvelope("LIBRARY_SYNC_REQUEST", {}, true);
+  }
+
+  public sendFullLibrarySync(
+    likedTracks: ConnectTrackWire[],
+    playlists: ConnectPlaylistWire[],
+    recentTracks: ConnectTrackWire[]
+  ): void {
+    if (!this.pairCode) return;
+    const lan = this.lanClients.size > 0;
+    const chunkSize = lan ? 35 : 8;
+    void (async () => {
+      const onlineLikes = likedTracks.filter((t) => Boolean(t.youtubeVideoId)).slice(0, 150);
+      for (let i = 0; i < onlineLikes.length; i += chunkSize) {
+        this.sendEnvelope("LIBRARY_SYNC", { tracks: onlineLikes.slice(i, i + chunkSize) }, !lan);
+        if (!lan) await new Promise((r) => setTimeout(r, 200));
+      }
+      for (const pl of playlists.slice(0, 25)) {
+        const online = (pl.tracks || []).filter((t) => Boolean(t.youtubeVideoId)).slice(0, 80);
+        if (online.length === 0) {
+          this.sendEnvelope(
+            "PLAYLIST_DELTA",
+            {
+              action: "UPSERT",
+              id: pl.id,
+              name: pl.name.slice(0, 80),
+              description: (pl.description || "").slice(0, 160),
+              createdAtMs: pl.createdAtMs || Date.now(),
+              replaceTracks: false,
+              tracks: [],
+            },
+            !lan
+          );
+          if (!lan) await new Promise((r) => setTimeout(r, 160));
+        } else {
+          for (let i = 0; i < online.length; i += chunkSize) {
+            this.sendEnvelope(
+              "PLAYLIST_DELTA",
+              {
+                action: "UPSERT",
+                id: pl.id,
+                name: pl.name.slice(0, 80),
+                description: (pl.description || "").slice(0, 160),
+                createdAtMs: pl.createdAtMs || Date.now(),
+                replaceTracks: false,
+                tracks: online.slice(i, i + chunkSize),
+              },
+              !lan
+            );
+            if (!lan) await new Promise((r) => setTimeout(r, 200));
+          }
+        }
+      }
+      const onlineRecents = recentTracks.filter((t) => Boolean(t.youtubeVideoId)).slice(0, 35);
+      for (let i = 0; i < onlineRecents.length; i += chunkSize) {
+        this.sendEnvelope("RECENTS_SYNC", { tracks: onlineRecents.slice(i, i + chunkSize) }, !lan);
+        if (!lan) await new Promise((r) => setTimeout(r, 180));
+      }
+    })();
+  }
+
+  public requestAccountLoginFromPhone(): boolean {
+    if (!this.pairCode) return false;
+    this.sendEnvelope(
+      "ACCOUNT_LOGIN_REQUEST",
+      {
+        requesterDeviceId: this.myDeviceId,
+        requesterName: this.myDeviceName,
+      },
+      true
+    );
+    return true;
   }
 
   public shutdown(): void {
@@ -521,6 +682,13 @@ export class AudraConnectEngine {
         this.emitSnapshot();
 
         let buf = "";
+        res.setTimeout(90_000, () => {
+          try {
+            req.destroy();
+          } catch {
+            // ignore
+          }
+        });
         res.on("data", (chunk: Buffer) => {
           buf += chunk.toString("utf8");
           let idx = buf.indexOf("\n");
@@ -636,31 +804,97 @@ export class AudraConnectEngine {
 
     if (!sentLan || forceRelay) {
       const topic = this.deriveRelayTopic(code);
-      const body = Buffer.from(encrypted, "utf8");
-      const req = https.request(
-        `https://ntfy.sh/${topic}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "text/plain; charset=utf-8",
-            "Content-Length": body.length,
-            "User-Agent": "AudraConnect/1.0 (Windows)",
-          },
-        },
-        (res) => res.resume()
-      );
-      req.setTimeout(1500, () => req.destroy());
-      req.on("error", () => {
-        // ignore transient relay errors
-      });
-      req.write(body);
-      req.end();
+      const relayPayloads: string[] = [];
+      if (encrypted.length > 2_600) {
+        const partId = crypto.randomBytes(4).toString("hex");
+        const chunkLen = 2_200;
+        const total = Math.ceil(encrypted.length / chunkLen);
+        for (let i = 0; i < total; i++) {
+          relayPayloads.push(
+            `ac1p:${partId}:${i + 1}/${total}:${encrypted.slice(i * chunkLen, (i + 1) * chunkLen)}`
+          );
+        }
+      } else {
+        relayPayloads.push(encrypted);
+      }
+
+      void (async () => {
+        for (let i = 0; i < relayPayloads.length; i++) {
+          const body = Buffer.from(relayPayloads[i], "utf8");
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const status = await new Promise<number>((resolve) => {
+              const req = https.request(
+                `https://ntfy.sh/${topic}`,
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "text/plain; charset=utf-8",
+                    "Content-Length": body.length,
+                    "User-Agent": "AudraConnect/1.0 (Windows)",
+                  },
+                },
+                (res) => {
+                  res.resume();
+                  resolve(res.statusCode || 0);
+                }
+              );
+              req.setTimeout(4000, () => {
+                req.destroy();
+                resolve(0);
+              });
+              req.on("error", () => resolve(0));
+              req.write(body);
+              req.end();
+            });
+            if (status >= 200 && status < 300) break;
+            if (attempt < 2) {
+              await new Promise((r) => setTimeout(r, status === 429 ? 700 * (attempt + 1) : 350 * (attempt + 1)));
+            }
+          }
+          if (i + 1 < relayPayloads.length) {
+            await new Promise((r) => setTimeout(r, 150));
+          }
+        }
+      })();
     }
+  }
+
+  private reassembleFrameIfNeeded(rawFrame: string): string | null {
+    if (!rawFrame.startsWith("ac1p:")) return rawFrame;
+    const firstColon = rawFrame.indexOf(":", 5);
+    if (firstColon <= 5) return null;
+    const secondColon = rawFrame.indexOf(":", firstColon + 1);
+    if (secondColon <= firstColon + 1) return null;
+    const partId = rawFrame.slice(5, firstColon);
+    const [idxStr, totalStr] = rawFrame.slice(firstColon + 1, secondColon).split("/");
+    const idx = Number.parseInt(idxStr || "", 10);
+    const total = Number.parseInt(totalStr || "", 10);
+    if (!Number.isFinite(idx) || !Number.isFinite(total) || idx < 1 || total < 1 || total > 24 || idx > total) {
+      return null;
+    }
+    const slice = rawFrame.slice(secondColon + 1);
+    let bucket = this.pendingRelayChunks.get(partId);
+    if (!bucket) {
+      bucket = new Map<number, string>();
+      this.pendingRelayChunks.set(partId, bucket);
+    }
+    bucket.set(idx, slice);
+    if (bucket.size < total) return null;
+    this.pendingRelayChunks.delete(partId);
+    let combined = "";
+    for (let i = 1; i <= total; i++) {
+      const part = bucket.get(i);
+      if (part === undefined) return null;
+      combined += part;
+    }
+    return combined;
   }
 
   private handleEncryptedFrame(frame: string, transport: "LAN_WIFI" | "RELAY"): void {
     if (!this.pairCode) return;
-    const plaintext = this.decryptFrame(this.pairCode, frame);
+    const assembled = this.reassembleFrameIfNeeded(frame);
+    if (!assembled) return;
+    const plaintext = this.decryptFrame(this.pairCode, assembled);
     if (!plaintext) return;
 
     let msg: Record<string, any>;
@@ -725,8 +959,11 @@ export class AudraConnectEngine {
           this.lanClients.size === 0
         );
         if (this.latestLocalState.isActivePlayer && this.latestLocalState.track) {
-          this.updateLocalState(this.latestLocalState, true, this.lanClients.size === 0);
+          this.updateLocalState(this.latestLocalState, true, true);
         }
+        // Auto-converge full library (Likes + Playlists + Recents) when phone connects
+        this.callbacks.onLibrarySyncRequested?.();
+        this.requestFullLibrarySync();
         break;
       }
       case "STATE_UPDATE": {
@@ -817,6 +1054,91 @@ export class AudraConnectEngine {
           const parsed = msg.tracks.map((t: any) => this.parseWireTrack(t)).filter(Boolean) as ConnectTrackWire[];
           if (parsed.length > 0) this.callbacks.onFavoritesSynced(parsed);
         }
+        break;
+      }
+      case "LIKE_DELTA": {
+        const track = this.parseWireTrack(msg.track);
+        if (track) {
+          this.callbacks.onLikeDelta?.({ track, isLiked: Boolean(msg.isLiked) });
+        }
+        break;
+      }
+      case "PLAYLIST_DELTA": {
+        const action = String(msg.action || "").toUpperCase();
+        if (action === "DELETE") {
+          const pid = String(msg.playlistId || "").trim();
+          if (pid) this.callbacks.onPlaylistDeleted?.(pid);
+        } else {
+          const id = String(msg.id || "").trim();
+          const name = String(msg.name || "").trim();
+          if (id && name) {
+            const tracks = Array.isArray(msg.tracks)
+              ? (msg.tracks.map((t: any) => this.parseWireTrack(t)).filter(Boolean) as ConnectTrackWire[])
+              : [];
+            this.callbacks.onPlaylistSynced?.({
+              playlist: {
+                id,
+                name,
+                description: String(msg.description || ""),
+                createdAtMs: Number(msg.createdAtMs) || Date.now(),
+                tracks,
+              },
+              replaceTracks: Boolean(msg.replaceTracks),
+            });
+          }
+        }
+        break;
+      }
+      case "RECENTS_SYNC": {
+        if (Array.isArray(msg.tracks)) {
+          const parsed = msg.tracks.map((t: any) => this.parseWireTrack(t)).filter(Boolean) as ConnectTrackWire[];
+          if (parsed.length > 0) this.callbacks.onRecentsSynced?.(parsed);
+        }
+        break;
+      }
+      case "LIBRARY_SYNC_REQUEST": {
+        this.callbacks.onLibrarySyncRequested?.();
+        break;
+      }
+      case "ACCOUNT_SYNC": {
+        const targetId = String(msg.targetDeviceId || "");
+        if (targetId && targetId !== this.myDeviceId) return;
+        const yt =
+          msg.youtube && typeof msg.youtube === "object" && typeof msg.youtube.cookie === "string"
+            ? {
+                cookie: String(msg.youtube.cookie).trim(),
+                name: String(msg.youtube.name || "YouTube Music").trim(),
+                email: String(msg.youtube.email || "").trim(),
+                avatarUrl:
+                  typeof msg.youtube.avatarUrl === "string" && msg.youtube.avatarUrl.startsWith("https://")
+                    ? msg.youtube.avatarUrl
+                    : null,
+              }
+            : null;
+        const sp =
+          msg.spotify && typeof msg.spotify === "object" && typeof msg.spotify.spDc === "string"
+            ? {
+                spDc: String(msg.spotify.spDc).trim(),
+                name: String(msg.spotify.name || "Spotify User").trim(),
+                avatarUrl:
+                  typeof msg.spotify.avatarUrl === "string" && msg.spotify.avatarUrl.startsWith("https://")
+                    ? msg.spotify.avatarUrl
+                    : null,
+              }
+            : null;
+        if (yt || sp) {
+          this.callbacks.onAccountSynced?.({
+            fromDeviceName: senderName,
+            youtube: yt,
+            spotify: sp,
+          });
+        }
+        break;
+      }
+      case "ACCOUNT_LOGIN_DENIED": {
+        const targetId = String(msg.targetDeviceId || "");
+        if (targetId && targetId !== this.myDeviceId) return;
+        this.callbacks.onAccountLoginDenied?.(senderName);
         break;
       }
     }
@@ -965,18 +1287,26 @@ export class AudraConnectEngine {
 
   private detectLocalLanIp(): string {
     const nets = os.networkInterfaces();
+    const virtualRe =
+      /vethernet|wsl|hyper-v|virtual|vmware|vbox|docker|loopback|tailscale|zerotier|hamachi|bluetooth|npcap|radmin|openvpn|wireguard/i;
+    let preferred192: string | null = null;
+    let preferredOther: string | null = null;
     let fallback = "127.0.0.1";
     for (const [name, addrs] of Object.entries(nets)) {
-      if (!addrs) continue;
+      if (!addrs || virtualRe.test(name)) continue;
       for (const a of addrs) {
-        if (a.family !== "IPv4" || a.internal) continue;
-        if (/wi-?fi|ethernet|wlan|eth/i.test(name) && !a.address.startsWith("169.254.")) {
-          return a.address;
+        if (a.family !== "IPv4" || a.internal || a.address.startsWith("169.254.")) continue;
+        if (/wi-?fi|ethernet|wlan|eth/i.test(name)) {
+          if (a.address.startsWith("192.168.")) {
+            preferred192 = preferred192 || a.address;
+          } else if (a.address.startsWith("10.") || /^172\.(1[6-9]|2\d|3[0-1])\./.test(a.address)) {
+            preferredOther = preferredOther || a.address;
+          }
         }
-        if (!a.address.startsWith("169.254.")) fallback = a.address;
+        if (fallback === "127.0.0.1") fallback = a.address;
       }
     }
-    return fallback;
+    return preferred192 || preferredOther || fallback;
   }
 
   private loadConfig(): PersistedConnectConfig | null {

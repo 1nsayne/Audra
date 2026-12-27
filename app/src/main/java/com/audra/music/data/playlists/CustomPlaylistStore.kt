@@ -141,6 +141,52 @@ class CustomPlaylistStore(context: Context) {
         persist(updated)
     }
 
+    /**
+     * Merges a synced custom playlist from Audra Desktop cleanly by ID (or case-insensitive name).
+     * When [replaceTracks] is false (chunked full-library sync), appends unique tracks non-destructively.
+     */
+    suspend fun upsertSyncedPlaylist(
+        id: String,
+        name: String,
+        description: String,
+        tracks: List<Track>,
+        createdAtMs: Long,
+        replaceTracks: Boolean
+    ): CustomPlaylistEntity = withContext(Dispatchers.IO) {
+        val cleanName = name.trim().ifBlank { "Synced Playlist" }
+        val existing = _playlists.value.find {
+            it.id == id || it.name.equals(cleanName, ignoreCase = true)
+        }
+        val mergedEntity = if (existing != null) {
+            val combinedTracks = if (replaceTracks) {
+                tracks.distinctBy { it.youtubeVideoId ?: it.id }
+            } else {
+                (existing.tracks + tracks).distinctBy { it.youtubeVideoId ?: it.id }
+            }
+            existing.copy(
+                name = cleanName,
+                description = description.ifBlank { existing.description },
+                tracks = combinedTracks
+            )
+        } else {
+            CustomPlaylistEntity(
+                id = id.ifBlank { "custom_pl_${UUID.randomUUID().toString().take(8)}" },
+                name = cleanName,
+                description = description.trim(),
+                tracks = tracks.distinctBy { it.youtubeVideoId ?: it.id },
+                createdAtMs = if (createdAtMs > 0L) createdAtMs else System.currentTimeMillis()
+            )
+        }
+        val updated = if (existing != null) {
+            _playlists.value.map { if (it.id == existing.id) mergedEntity else it }
+        } else {
+            listOf(mergedEntity) + _playlists.value
+        }
+        _playlists.value = updated
+        persist(updated)
+        mergedEntity
+    }
+
     suspend fun addTrack(playlistId: String, track: Track): Boolean = withContext(Dispatchers.IO) {
         var added = false
         val updated = _playlists.value.map { pl ->

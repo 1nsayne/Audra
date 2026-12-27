@@ -265,6 +265,15 @@ data class AudioEngineState(
 )
 
 @Immutable
+data class AudraCloudAccountInfo(
+    val userId: String,
+    val email: String,
+    val displayName: String,
+    val avatarColor: String = "#1ED760",
+    val favoriteArtists: List<String> = emptyList()
+)
+
+@Immutable
 data class YouTubeAccountInfo(
     val name: String,
     val email: String = "",
@@ -317,6 +326,13 @@ data class AudraConnectDevice(
 )
 
 @Immutable
+data class PendingPcLoginRequest(
+    val deviceId: String,
+    val deviceName: String,
+    val requestedAtMs: Long = System.currentTimeMillis()
+)
+
+@Immutable
 data class AudraConnectState(
     val isPaired: Boolean = false,
     val pairCode: String = "",
@@ -330,7 +346,8 @@ data class AudraConnectState(
     val activeDeviceName: String? = null,
     val remoteIsPlaying: Boolean = false,
     val remoteVolume: Int = 80,
-    val statusText: String = "Not paired with Audra PC"
+    val statusText: String = "Not paired with Audra PC",
+    val pendingPcLoginRequest: PendingPcLoginRequest? = null
 ) {
     val isControllingRemote: Boolean
         get() = isPaired && !activeDeviceId.isNullOrBlank() && activeDeviceId != myDeviceId
@@ -860,6 +877,7 @@ data class SettingsState(
     val homeSectionOrder: List<HomeSectionId> = HomeSectionId.DEFAULT_ORDER,
     val homeHiddenSections: Set<HomeSectionId> = emptySet(),
     val showHomeMoodPills: Boolean = true,
+    val audraCloudAccount: AudraCloudAccountInfo? = null,
     val ytMusicSignedIn: Boolean = false,
     val ytAccount: YouTubeAccountInfo? = null,
     val spotifyConnected: Boolean = false,

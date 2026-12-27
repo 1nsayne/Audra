@@ -75,7 +75,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenArtistSearch,
   onCreatePlaylist,
 }) => {
-  const isSignedIn = Boolean(accounts.youtube?.signedIn || accounts.spotify?.signedIn);
+  const isSignedIn = Boolean(
+    accounts.activeLocalProfile || accounts.youtube?.signedIn || accounts.spotify?.signedIn
+  );
   const [filter, setFilter] = useState<LibFilter>("ALL");
   const [promoDismissed, setPromoDismissed] = useState(false);
   const [creating, setCreating] = useState(false);

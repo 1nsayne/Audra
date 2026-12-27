@@ -4,7 +4,7 @@ import https from "node:https";
 import path from "node:path";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, session } from "electron";
 import { AudraAuthStore } from "./authStore";
-import { AudraConnectEngine } from "./connectEngine";
+import { AudraSupabaseCloud } from "./supabaseCloud";
 import { scanLocalAudioFolder } from "./localMusic";
 import {
   fetchSpotifyAccessToken,
@@ -28,72 +28,114 @@ import {
   searchYouTubeMusic,
   setYouTubeAuthCookie,
   VISIONOS_UA,
+  type DesktopPersonalizedHome,
+  type DesktopReleaseCard,
+  type DesktopTrack,
 } from "./ytmusic";
 
-const YT_LOGIN_URL =
-  "https://accounts.google.com/AccountChooser?service=youtube&hl=en&continue=https%3A%2F%2Fmusic.youtube.com%2F";
+// Cache for taste-seeded Local PC Profile mixes so clicking any card loads instantaneously
+const localProfileMixCache = new Map<string, DesktopTrack[]>();
 
-/**
- * Strips only the Electron/app wrapper tokens from Electron's real bundled Chromium UA
- * (matching Android YouTubeLoginScreen's `; wv` cleanup) so Client Hints match the real browser engine.
- */
-function buildSeamlessDesktopUserAgent(rawUa: string): string {
-  const cleaned = rawUa
-    .replace(/\s*audra-desktop\/[^\s]+/gi, "")
-    .replace(/\s*Electron\/[^\s]+/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-  return (
-    cleaned ||
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.205 Safari/537.36"
-  );
-}
-
-function isYouTubeDestinationHost(rawUrl: string): boolean {
-  try {
-    const u = new URL(rawUrl);
-    if (u.protocol !== "https:") return false;
-    const h = u.hostname.toLowerCase();
-    return (
-      h === "music.youtube.com" ||
-      h === "m.youtube.com" ||
-      h === "www.youtube.com" ||
-      h === "youtube.com"
-    );
-  } catch {
-    return false;
+async function buildLocalProfilePersonalizedHome(
+  profileName: string,
+  favoriteArtists: string[]
+): Promise<DesktopPersonalizedHome> {
+  localProfileMixCache.clear();
+  const artists = favoriteArtists.map((a) => a.trim()).filter(Boolean).slice(0, 6);
+  if (artists.length === 0) {
+    return { quickPicks: [], mixes: [], playlists: [], likedSongs: [] };
   }
-}
 
-async function collectMergedYouTubeCookies(authSession: Electron.Session): Promise<string> {
-  const origins = [
-    "https://youtube.com",
-    "https://www.youtube.com",
-    "https://m.youtube.com",
-    "https://music.youtube.com",
-  ];
-  const merged = new Map<string, string>();
-  for (const origin of origins) {
-    try {
-      const list = await authSession.cookies.get({ url: origin });
-      for (const c of list) {
-        if (c.name && c.value) merged.set(c.name, c.value);
+  // Search top songs for each chosen artist in parallel
+  const artistBuckets = await Promise.all(
+    artists.map(async (artist) => {
+      const found = await searchYouTubeMusic(artist, "PH", 8);
+      const seed = found.find((t) => t.youtubeVideoId) || null;
+      const radio = seed?.youtubeVideoId ? await fetchSongRadio(seed.youtubeVideoId) : [];
+      const seen = new Set<string>();
+      const merged: DesktopTrack[] = [];
+      for (const t of [...found.slice(0, 4), ...radio]) {
+        const k = t.youtubeVideoId || t.id;
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        merged.push(t);
       }
-    } catch {
-      // ignore
+      return { artist, seed, tracks: merged.slice(0, 24) };
+    })
+  );
+
+  // Interleave into personalized Quick Picks unique to this profile's taste
+  const quickPicks: DesktopTrack[] = [];
+  const seenQp = new Set<string>();
+  for (let i = 0; i < 6; i++) {
+    for (const b of artistBuckets) {
+      const t = b.tracks[i];
+      if (!t) continue;
+      const k = t.youtubeVideoId || t.id;
+      if (seenQp.has(k)) continue;
+      seenQp.add(k);
+      quickPicks.push(t);
     }
   }
-  return Array.from(merged.entries())
-    .map(([k, v]) => `${k}=${v}`)
-    .join("; ");
+
+  const mixes: DesktopReleaseCard[] = [];
+  const firstName = profileName.split(/\s+/)[0] || profileName;
+
+  // 1) Supermix combining all chosen favorite artists
+  if (quickPicks.length >= 3) {
+    const bid = "lmix:supermix";
+    localProfileMixCache.set(bid, quickPicks.slice(0, 30));
+    mixes.push({
+      id: "lmix_supermix",
+      title: `${firstName}'s Supermix`,
+      subtitle: `${artists.slice(0, 3).join(", ")} & more`,
+      artworkUrl: quickPicks[0]?.artworkUrl || null,
+      browseId: bid,
+    });
+  }
+
+  // 2) Individual Daily Mixes for each favorite artist
+  artistBuckets.forEach((b, idx) => {
+    if (b.tracks.length < 3) return;
+    const bid = `lmix:daily_${idx + 1}`;
+    localProfileMixCache.set(bid, b.tracks);
+    const subArtists = [...new Set(b.tracks.map((t) => t.artist))].slice(0, 3).join(", ");
+    mixes.push({
+      id: `lmix_daily_${idx + 1}`,
+      title: `Daily Mix 0${idx + 1}`,
+      subtitle: subArtists || `${b.artist} & similar`,
+      artworkUrl: b.seed?.artworkUrl || b.tracks[0]?.artworkUrl || null,
+      browseId: bid,
+    });
+  });
+
+  return {
+    quickPicks: quickPicks.slice(0, 24),
+    mixes,
+    playlists: [],
+    likedSongs: [],
+  };
 }
 
 let mainWindow: BrowserWindow | null = null;
-let connectEngine: AudraConnectEngine | null = null;
+let cloudClient: AudraSupabaseCloud | null = null;
 let authStore: AudraAuthStore | null = null;
 let cachedSpotifyToken: { token: string; fetchedAt: number } | null = null;
 let proxyServer: http.Server | null = null;
 let proxyPort = 0;
+
+function getFullAccountsState() {
+  const base = authStore?.getPublicState() || {
+    youtube: null,
+    spotify: null,
+    localProfiles: [],
+    activeLocalProfile: null,
+  };
+  return {
+    audra: cloudClient?.getAccount() || null,
+    ...base,
+  };
+}
 
 function mimeForExt(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -270,22 +312,28 @@ async function createWindow(): Promise<void> {
     },
   });
 
-  // Initialize encrypted account store & Connect engine BEFORE loading renderer
-  // so startup IPC calls immediately see restored sessions and pairings.
+  // Initialize encrypted account store & Supabase Cloud Sync + Realtime Connect BEFORE loading renderer
   authStore = new AudraAuthStore(app.getPath("userData"));
   const savedYtCookie = authStore.getYouTubeCookie();
   if (savedYtCookie) {
     setYouTubeAuthCookie(savedYtCookie);
   }
 
-  connectEngine = new AudraConnectEngine(app.getPath("userData"), {
-    onStateChange: (snapshot) => sendToRenderer("connect:state", snapshot),
+  cloudClient = new AudraSupabaseCloud(app.getPath("userData"), {
+    onAccountChanged: () => {
+      sendToRenderer("auth:cloudAccountChanged", getFullAccountsState());
+    },
+    onConnectState: (snapshot) => sendToRenderer("connect:state", snapshot),
+    onCloudLibraryLoaded: (bundle) => sendToRenderer("cloud:libraryLoaded", bundle),
     onRemoteStateUpdate: (payload) => sendToRenderer("connect:remoteState", payload),
     onTransferReceived: (payload) => sendToRenderer("connect:transfer", payload),
     onPullRequested: (requesterId, requesterName) =>
       sendToRenderer("connect:pullRequest", { requesterId, requesterName }),
     onRemoteCommand: (payload) => sendToRenderer("connect:remoteCmd", payload),
-    onFavoritesSynced: (tracks) => sendToRenderer("connect:favoritesSynced", tracks),
+    onLikeDelta: (payload) => sendToRenderer("connect:likeDelta", payload),
+    onPlaylistSynced: (payload) => sendToRenderer("connect:playlistSynced", payload),
+    onPlaylistDeleted: (playlistId) => sendToRenderer("connect:playlistDeleted", playlistId),
+    onRecentsSynced: (tracks) => sendToRenderer("connect:recentsSynced", tracks),
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -321,12 +369,17 @@ ipcMain.handle("ytm:findVerified", (_, title: string, artist: string, durationSe
 );
 ipcMain.handle("ytm:charts", () => fetchTopCharts("PH"));
 ipcMain.handle("ytm:newReleases", () => fetchNewReleases("PH"));
-ipcMain.handle("ytm:collection", (_, browseId: string) => fetchCollectionTracks(browseId, "PH"));
+ipcMain.handle("ytm:collection", (_, browseId: string) => {
+  if (browseId.startsWith("lmix:")) {
+    return localProfileMixCache.get(browseId) || [];
+  }
+  return fetchCollectionTracks(browseId, "PH");
+});
 ipcMain.handle("ytm:artistSpotlight", (_, artistName: string) => fetchArtistSpotlight(artistName, "PH"));
 ipcMain.handle("ytm:radio", (_, videoId: string) => fetchSongRadio(videoId));
 
 // =============================================================================
-// Seamless Account Sign-In (Matches Audra Mobile — Zero Setup / Zero API Keys)
+// 1-Tap Phone Sign-In (Audra Connect) + Local PC Profiles + Spotify Import
 // =============================================================================
 async function ensureSpotifyToken(): Promise<string | null> {
   const spDc = authStore?.getSpotifySpDc();
@@ -341,105 +394,84 @@ async function ensureSpotifyToken(): Promise<string | null> {
   return fresh;
 }
 
-ipcMain.handle("auth:getState", () => authStore?.getPublicState() || { youtube: null, spotify: null });
+ipcMain.handle("auth:getState", () => getFullAccountsState());
 
-ipcMain.handle("auth:signInYtm", async () => {
-  if (!authStore) return { ok: false, error: "Auth store not ready" };
-  const partition = "persist:audra_ytm_auth";
-  const authSession = session.fromPartition(partition);
-  // Clear previous Google cookies so each user can seamlessly pick their own Google account
-  await authSession.clearStorageData({ storages: ["cookies", "localstorage"] });
-  const cleanUa = buildSeamlessDesktopUserAgent(authSession.getUserAgent());
-  authSession.setUserAgent(cleanUa);
+ipcMain.handle("auth:cloudSignIn", async (_, email: string, password: string) => {
+  if (!cloudClient) return { ok: false, error: "Audra Cloud is initializing" };
+  const res = await cloudClient.signIn(email, password);
+  return { ...res, accounts: getFullAccountsState() };
+});
 
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result: any) => {
-      if (settled) return;
-      settled = true;
-      clearInterval(pollTimer);
-      if (!loginWin.isDestroyed()) loginWin.close();
-      resolve(result);
-    };
+ipcMain.handle(
+  "auth:cloudSignUp",
+  async (_, email: string, password: string, displayName: string, favoriteArtists: string[] = []) => {
+    if (!cloudClient) return { ok: false, error: "Audra Cloud is initializing" };
+    const res = await cloudClient.signUp(email, password, displayName, favoriteArtists);
+    return { ...res, accounts: getFullAccountsState() };
+  }
+);
 
-    const loginWin = new BrowserWindow({
-      width: 520,
-      height: 700,
-      parent: mainWindow || undefined,
-      modal: false,
-      title: "Sign in with Google — Audra",
-      backgroundColor: "#0f0f0f",
-      autoHideMenuBar: true,
-      webPreferences: {
-        partition,
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
+ipcMain.handle("auth:cloudSignOut", async () => {
+  localProfileMixCache.clear();
+  if (cloudClient) await cloudClient.signOut();
+  return getFullAccountsState();
+});
 
-    loginWin.webContents.setUserAgent(cleanUa);
+ipcMain.handle("auth:cloudUpdateProfile", async (_, displayName: string, favoriteArtists: string[]) => {
+  if (cloudClient) await cloudClient.updateProfile(displayName, favoriteArtists);
+  return getFullAccountsState();
+});
 
-    // Keep 2FA / account-help popups smoothly inside this same window (mirrors Android YouTubeLoginScreen)
-    loginWin.webContents.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith("https://")) {
-        void loginWin.loadURL(url, { userAgent: cleanUa });
-      }
-      return { action: "deny" };
-    });
+ipcMain.handle("auth:cloudPullLibrary", async () => {
+  if (!cloudClient) return null;
+  return cloudClient.pullFullCloudLibrary();
+});
 
-    let inFlight = false;
-    let pendingDetectTicks = 0;
+ipcMain.handle("auth:requestPhoneSignIn", async () => ({
+  ok: false,
+  error: "Sign in with your Audra email & password to sync automatically.",
+}));
 
-    const checkCookies = async () => {
-      if (settled || inFlight || loginWin.isDestroyed()) return;
-      inFlight = true;
-      try {
-        const currentUrl = loginWin.webContents.getURL();
-        const onYouTube = isYouTubeDestinationHost(currentUrl);
-        const merged = await collectMergedYouTubeCookies(authSession);
-        if (isValidYouTubeAuthCookie(merged) && (onYouTube || pendingDetectTicks >= 2)) {
-          // Brief beat so Set-Cookie headers finish flushing across YouTube subdomains
-          await new Promise((r) => setTimeout(r, 450));
-          const finalCookies = (await collectMergedYouTubeCookies(authSession)) || merged;
-          const profile = (await fetchYouTubeAccountProfile(finalCookies)) || {
-            name: "YouTube Music User",
-            email: "",
-            avatarUrl: null,
-          };
-          setYouTubeAuthCookie(finalCookies);
-          const accounts = authStore!.saveYouTube({
-            cookie: finalCookies,
-            name: profile.name,
-            email: profile.email,
-            avatarUrl: profile.avatarUrl,
-          });
-          finish({ ok: true, accounts });
-        } else if (isValidYouTubeAuthCookie(merged)) {
-          pendingDetectTicks++;
-        }
-      } catch {
-        // retry on next tick
-      } finally {
-        inFlight = false;
-      }
-    };
+ipcMain.handle("auth:createLocalProfile", (_, name: string, favoriteArtists: string[], avatarColor?: string) => {
+  if (authStore) authStore.createLocalProfile(name, favoriteArtists, avatarColor);
+  return getFullAccountsState();
+});
 
-    const pollTimer = setInterval(() => void checkCookies(), 500);
-    loginWin.webContents.on("did-navigate", () => void checkCookies());
-    loginWin.webContents.on("did-navigate-in-page", () => void checkCookies());
-    loginWin.on("closed", () => finish({ ok: false, canceled: true }));
+ipcMain.handle("auth:selectLocalProfile", (_, profileId: string) => {
+  if (authStore) authStore.selectLocalProfile(profileId);
+  return getFullAccountsState();
+});
 
-    void loginWin.loadURL(YT_LOGIN_URL, { userAgent: cleanUa });
-  });
+ipcMain.handle("auth:deleteLocalProfile", (_, profileId: string) => {
+  if (authStore) authStore.deleteLocalProfile(profileId);
+  return getFullAccountsState();
+});
+
+ipcMain.handle("auth:signOutLocalProfile", () => {
+  localProfileMixCache.clear();
+  authStore?.clearActiveLocalProfile();
+  return getFullAccountsState();
 });
 
 ipcMain.handle("auth:signOutYtm", async () => {
   setYouTubeAuthCookie(null);
-  await session.fromPartition("persist:audra_ytm_auth").clearStorageData({ storages: ["cookies", "localstorage"] });
-  return authStore?.clearYouTube() || { youtube: null, spotify: null };
+  authStore?.clearYouTube();
+  return getFullAccountsState();
 });
 
 ipcMain.handle("auth:fetchYtmPersonal", async () => {
+  const cloudAcct = cloudClient?.getAccount();
+  if (cloudAcct) {
+    const seeds =
+      cloudAcct.favoriteArtists.length > 0
+        ? cloudAcct.favoriteArtists
+        : ["Ben&Ben", "Cup of Joe", "Bruno Mars", "The Weeknd"];
+    return buildLocalProfilePersonalizedHome(cloudAcct.displayName, seeds);
+  }
+  const activeLocal = authStore?.getActiveLocalProfile();
+  if (activeLocal) {
+    return buildLocalProfilePersonalizedHome(activeLocal.name, activeLocal.favoriteArtists);
+  }
   const cookie = authStore?.getYouTubeCookie();
   if (!cookie) return null;
   return fetchPersonalizedYouTubeData(cookie, "PH");
@@ -513,12 +545,12 @@ ipcMain.handle("auth:signInSpotify", async () => {
         if (!token) return;
         cachedSpotifyToken = { token, fetchedAt: Date.now() };
         const profile = (await fetchSpotifyProfile(token)) || { name: "Spotify User", avatarUrl: null };
-        const accounts = authStore!.saveSpotify({
+        authStore!.saveSpotify({
           spDc,
           name: profile.name,
           avatarUrl: profile.avatarUrl,
         });
-        finish({ ok: true, accounts });
+        finish({ ok: true, accounts: getFullAccountsState() });
       } catch {
         // retry on next tick
       } finally {
@@ -538,7 +570,8 @@ ipcMain.handle("auth:signInSpotify", async () => {
 ipcMain.handle("auth:signOutSpotify", async () => {
   cachedSpotifyToken = null;
   await session.fromPartition("persist:audra_spotify_auth").clearStorageData({ storages: ["cookies", "localstorage"] });
-  return authStore?.clearSpotify() || { youtube: null, spotify: null };
+  authStore?.clearSpotify();
+  return getFullAccountsState();
 });
 
 ipcMain.handle("auth:fetchSpotifyPlaylists", async () => {
@@ -583,30 +616,52 @@ ipcMain.handle("local:scan", (_, folders: string[]) => {
   return all;
 });
 
-ipcMain.handle("connect:getState", () => connectEngine?.getSnapshot() || null);
-ipcMain.handle("connect:pair", (_, code: string) => connectEngine?.startPairing(code));
-ipcMain.handle("connect:regenerate", () => connectEngine?.regenerateCode());
-ipcMain.handle("connect:unpair", () => connectEngine?.unpair());
+ipcMain.handle("connect:getState", () => cloudClient?.getConnectSnapshot() || null);
+ipcMain.handle("connect:pair", () => cloudClient?.getConnectSnapshot() || null);
+ipcMain.handle("connect:regenerate", () => cloudClient?.getConnectSnapshot() || null);
+ipcMain.handle("connect:unpair", async () => {
+  if (cloudClient) await cloudClient.signOut();
+  return cloudClient?.getConnectSnapshot() || null;
+});
 ipcMain.handle("connect:updateLocalState", (_, state: any, broadcast: boolean, forceRelay: boolean) => {
-  connectEngine?.updateLocalState(state, broadcast, forceRelay);
+  cloudClient?.updateLocalState(state, broadcast, forceRelay);
 });
-ipcMain.handle("connect:setLocalActive", () => connectEngine?.setLocalAsActive());
+ipcMain.handle("connect:setLocalActive", () => cloudClient?.setLocalAsActive());
 ipcMain.handle("connect:transfer", (_, targetDeviceId: string, snapshot: any) => {
-  connectEngine?.transferPlaybackTo(targetDeviceId, snapshot);
+  cloudClient?.transferPlaybackTo(targetDeviceId, snapshot);
 });
-ipcMain.handle("connect:pull", () => connectEngine?.requestPullPlayback());
+ipcMain.handle("connect:pull", () => cloudClient?.requestPullPlayback());
 ipcMain.handle("connect:command", (_, targetDeviceId: string, action: string, extra: any) => {
-  connectEngine?.sendRemoteCommand(targetDeviceId, action, extra);
+  cloudClient?.sendRemoteCommand(targetDeviceId, action, extra);
 });
-ipcMain.handle("connect:syncFavorites", (_, tracks: any[]) => {
-  connectEngine?.sendFavoritesSync(tracks);
+ipcMain.handle("connect:syncFavorites", async (_, tracks: any[]) => {
+  await cloudClient?.pushFullCloudLibrary(tracks || [], [], []);
+});
+ipcMain.handle("connect:sendLikeDelta", (_, track: any, isLiked: boolean) => {
+  cloudClient?.syncLikeDelta(track, isLiked);
+});
+ipcMain.handle("connect:sendPlaylistUpsert", (_, playlist: any) => {
+  cloudClient?.syncPlaylistUpsert(playlist);
+});
+ipcMain.handle("connect:sendPlaylistDelete", (_, playlistId: string) => {
+  cloudClient?.syncPlaylistDelete(playlistId);
+});
+ipcMain.handle("connect:sendRecentTrack", (_, track: any) => {
+  cloudClient?.syncRecentTrack(track);
+});
+ipcMain.handle("connect:syncFullLibrary", async (_, liked: any[], playlists: any[], recents: any[]) => {
+  await cloudClient?.pushFullCloudLibrary(liked || [], playlists || [], recents || []);
+});
+ipcMain.handle("connect:requestFullLibrarySync", async () => {
+  const bundle = await cloudClient?.pullFullCloudLibrary();
+  if (bundle) sendToRenderer("cloud:libraryLoaded", bundle);
 });
 
 app.whenReady().then(createWindow);
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
-  connectEngine?.shutdown();
+  cloudClient?.shutdown();
   proxyServer?.close();
 });
 

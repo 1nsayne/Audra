@@ -6,6 +6,19 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.3.02 — *Camera QR Pairing, Full Bidirectional Library Sync & 1-Click Sound Switching*
+**Date:** December 27, 2026
+
+> **Patch Highlights:** Inspired by SimpMusic's Devices & Library Sync and Spotify Connect — added a native **Camera QR Scanner** & **Devices & Desktop Sync** screen in Android Settings, **automatic bidirectional Full Library Sync** (Liked Songs, Custom Playlists & Recent History in both directions with live deltas), **1-Tap Sign-In via Audra Mobile**, **Multi-User PC Profiles**, and **1-click Phone ↔ PC Sound Switching** with live Play/Pause/Shuffle/Repeat/Volume remote control.
+
+### New Features (`NEW`)
+- **Camera QR Scanner & `Settings → Devices & Desktop Sync` (Android):** Point your phone camera at Audra Desktop's QR code to pair over encrypted LAN Wi-Fi + Cloud Relay in one second, then selectively transfer your **YouTube Music account**, **Spotify account**, and **Full Library** to Windows with one tap.
+- **Automatic Bidirectional Full Library Sync (Phone ↔ PC):** Automatically syncs **Liked Songs** (including live Like & Unlike deltas), **Custom Playlists** (create, rename, add/remove tracks, delete), and **Recent History** in both directions using relay-safe chunking over AES-256-GCM encryption.
+- **1-Tap Sign-In via Audra Mobile & Multi-User PC Profiles (Windows):** Approve Audra Desktop sign-in right from your Android phone (Discord / WhatsApp Web style, zero Google blocks) — or create multi-user **PC Profiles** with a favorite-artists taste picker for instant `Made For <Name>` Daily Mixes even without a phone.
+- **Hardened Live Remote Controls & 1-Click Sound Switching:** Play/Pause/Unpause, Next/Prev, Seek, Shuffle, Repeat, and live Volume now sync bidirectionally between Phone and PC, with one-click **"Switch sound to This PC"** and **"Switch sound to Phone"** bars right in the bottom player.
+
+---
+
 ## Patch 1.3.01 — *Zero-Setup Seamless Google Sign-In on Windows Desktop*
 **Date:** December 27, 2026
 

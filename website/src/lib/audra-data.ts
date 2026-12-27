@@ -54,24 +54,24 @@ export const AUDRA_LINKS = {
 export const AUDRA_META = {
   name: "Audra",
   tagline: "Native Android & Windows audiophile music player",
-  fallbackVersion: "1.3.01",
-  fallbackTag: "v1.3.01",
-  fallbackBuild: 10301,
+  fallbackVersion: "1.3.02",
+  fallbackTag: "v1.3.02",
+  fallbackBuild: 10302,
   fallbackDate: "December 27, 2026",
-  fallbackPublishedAt: "2026-12-27T07:50:00Z",
+  fallbackPublishedAt: "2026-12-27T08:05:00Z",
   fallbackApkUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.3.01/Audra-v1.3.01.apk",
-  fallbackApkSizeBytes: 19956686,
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.02/Audra-v1.3.02.apk",
+  fallbackApkSizeBytes: 19960000,
   fallbackApkSizeLabel: "19.0 MB",
   fallbackSha256Url:
-    "https://github.com/1nsayne/Audra/releases/download/v1.3.01/Audra-v1.3.01.apk.sha256",
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.02/Audra-v1.3.02.apk.sha256",
   fallbackSha256Hash: "",
   fallbackWinSetupUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.3.01/Audra-Windows-v1.3.1-Setup.exe",
-  fallbackWinSetupName: "Audra-Windows-v1.3.1-Setup.exe",
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.02/Audra-Windows-v1.3.2-Setup.exe",
+  fallbackWinSetupName: "Audra-Windows-v1.3.2-Setup.exe",
   fallbackWinPortableUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.3.01/Audra-Windows-v1.3.1-Portable.exe",
-  fallbackWinPortableName: "Audra-Windows-v1.3.1-Portable.exe",
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.02/Audra-Windows-v1.3.2-Portable.exe",
+  fallbackWinPortableName: "Audra-Windows-v1.3.2-Portable.exe",
   minAndroid: "Android 8.0+ (API 26)",
   minWindows: "Windows 10 / 11 (x64)",
   developer: "Eljan F. Ajento",
@@ -253,12 +253,40 @@ export const EQ_PRESETS: EqPreset[] = [
 
 export const PATCH_NOTES: PatchEntry[] = [
   {
+    version: "1.3.02",
+    title: "Camera QR Pairing, Full Bidirectional Library Sync & 1-Click Sound Switching",
+    date: "December 27, 2026",
+    highlight:
+      "SimpMusic-style Camera QR pairing and Devices screen in Android Settings, automatic bidirectional Liked Songs/Playlists/History sync, 1-Tap Sign-In from Mobile + Multi-User PC Profiles, and live Play/Pause/Volume/Sound switching across Phone and PC.",
+    badge: "Latest",
+    items: [
+      {
+        tag: "NEW",
+        label: "Camera QR Scanner & Settings → Devices (Android ↔ Windows)",
+        detail:
+          "Scan your Windows PC's QR code with your phone camera to pair over encrypted LAN Wi-Fi + Cloud Relay and send your YouTube Music sign-in & library in one tap.",
+      },
+      {
+        tag: "NEW",
+        label: "Automatic Bidirectional Full Library Sync",
+        detail:
+          "Likes, Unlikes, Custom Playlists, and Recent History stay synced live in both directions between Android and Windows over AES-256-GCM encryption.",
+      },
+      {
+        tag: "NEW",
+        label: "1-Click Sound Switching & Multi-User PC Profiles",
+        detail:
+          "Play/pause, adjust volume, and switch sound output seamlessly between Phone and PC from either device — plus local PC Profiles with artist taste mixing for PC-only users.",
+      },
+    ],
+  },
+  {
     version: "1.3.01",
     title: "Zero-Setup Seamless Google Sign-In on Windows Desktop",
     date: "December 27, 2026",
     highlight:
       "Replaced Google Cloud OAuth configuration in Audra Desktop with the exact same zero-setup, 1-click Google / YouTube Music sign-in used on Audra Mobile — instant personalized mixes, Quick Picks, Liked Songs, and playlists for every user.",
-    badge: "Latest",
+    badge: "Feature",
     items: [
       {
         tag: "IMPROVED",

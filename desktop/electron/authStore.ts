@@ -15,23 +15,49 @@ export interface StoredSpotifyAccount {
   avatarUrl: string | null;
 }
 
+export interface LocalUserProfile {
+  id: string;
+  name: string;
+  avatarColor: string;
+  favoriteArtists: string[];
+  createdAt: number;
+}
+
 export interface StoredAccountsData {
   youtube: StoredYouTubeAccount | null;
   spotify: StoredSpotifyAccount | null;
+  localProfiles: LocalUserProfile[];
+  activeLocalProfileId: string | null;
 }
 
 export interface PublicAccountsState {
   youtube: { signedIn: boolean; name: string; email: string; avatarUrl: string | null } | null;
   spotify: { signedIn: boolean; name: string; avatarUrl: string | null } | null;
+  localProfiles: LocalUserProfile[];
+  activeLocalProfile: LocalUserProfile | null;
 }
 
+const PROFILE_COLORS = [
+  "#1ED760",
+  "#38BDF8",
+  "#A78BFA",
+  "#FB7185",
+  "#F59E0B",
+  "#2DD4BF",
+];
+
 /**
- * Encrypts YouTube Music & Spotify session credentials using Electron `safeStorage`
- * (Windows DPAPI per-user encryption) so cookies are never stored in plaintext.
+ * Encrypts synced YouTube Music / Spotify credentials using Electron `safeStorage`
+ * (Windows DPAPI per-user encryption) and stores multi-user Local PC Profiles.
  */
 export class AudraAuthStore {
   private readonly filePath: string;
-  private data: StoredAccountsData = { youtube: null, spotify: null };
+  private data: StoredAccountsData = {
+    youtube: null,
+    spotify: null,
+    localProfiles: [],
+    activeLocalProfileId: null,
+  };
 
   constructor(userDataDir: string) {
     this.filePath = path.join(userDataDir, "audra-accounts.enc.json");
@@ -44,6 +70,11 @@ export class AudraAuthStore {
 
   public getSpotifySpDc(): string | null {
     return this.data.spotify?.spDc || null;
+  }
+
+  public getActiveLocalProfile(): LocalUserProfile | null {
+    if (!this.data.activeLocalProfileId) return null;
+    return this.data.localProfiles.find((p) => p.id === this.data.activeLocalProfileId) || null;
   }
 
   public getPublicState(): PublicAccountsState {
@@ -63,11 +94,14 @@ export class AudraAuthStore {
             avatarUrl: this.data.spotify.avatarUrl,
           }
         : null,
+      localProfiles: this.data.localProfiles,
+      activeLocalProfile: this.getActiveLocalProfile(),
     };
   }
 
   public saveYouTube(account: StoredYouTubeAccount): PublicAccountsState {
     this.data.youtube = account;
+    this.data.activeLocalProfileId = null;
     this.persist();
     return this.getPublicState();
   }
@@ -86,6 +120,49 @@ export class AudraAuthStore {
 
   public clearSpotify(): PublicAccountsState {
     this.data.spotify = null;
+    this.persist();
+    return this.getPublicState();
+  }
+
+  public createLocalProfile(name: string, favoriteArtists: string[], avatarColor?: string): PublicAccountsState {
+    const cleanName = name.trim().slice(0, 40);
+    if (!cleanName) return this.getPublicState();
+    const cleanArtists = [...new Set(favoriteArtists.map((a) => a.trim()).filter(Boolean))].slice(0, 10);
+    const color =
+      avatarColor || PROFILE_COLORS[this.data.localProfiles.length % PROFILE_COLORS.length];
+    const profile: LocalUserProfile = {
+      id: `loc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      avatarColor: color,
+      favoriteArtists: cleanArtists,
+      createdAt: Date.now(),
+    };
+    this.data.localProfiles = [profile, ...this.data.localProfiles].slice(0, 12);
+    this.data.activeLocalProfileId = profile.id;
+    this.persist();
+    return this.getPublicState();
+  }
+
+  public selectLocalProfile(profileId: string): PublicAccountsState {
+    const found = this.data.localProfiles.find((p) => p.id === profileId);
+    if (found) {
+      this.data.activeLocalProfileId = found.id;
+      this.persist();
+    }
+    return this.getPublicState();
+  }
+
+  public deleteLocalProfile(profileId: string): PublicAccountsState {
+    this.data.localProfiles = this.data.localProfiles.filter((p) => p.id !== profileId);
+    if (this.data.activeLocalProfileId === profileId) {
+      this.data.activeLocalProfileId = null;
+    }
+    this.persist();
+    return this.getPublicState();
+  }
+
+  public clearActiveLocalProfile(): PublicAccountsState {
+    this.data.activeLocalProfileId = null;
     this.persist();
     return this.getPublicState();
   }
@@ -138,8 +215,24 @@ export class AudraAuthStore {
           };
         }
       }
+      if (Array.isArray(parsed?.localProfiles)) {
+        this.data.localProfiles = parsed.localProfiles
+          .filter((p: any) => p?.id && p?.name)
+          .map((p: any) => ({
+            id: String(p.id),
+            name: String(p.name),
+            avatarColor: String(p.avatarColor || "#1ED760"),
+            favoriteArtists: Array.isArray(p.favoriteArtists)
+              ? p.favoriteArtists.map((a: any) => String(a)).filter(Boolean)
+              : [],
+            createdAt: Number(p.createdAt) || Date.now(),
+          }));
+      }
+      if (typeof parsed?.activeLocalProfileId === "string") {
+        this.data.activeLocalProfileId = parsed.activeLocalProfileId;
+      }
     } catch {
-      this.data = { youtube: null, spotify: null };
+      this.data = { youtube: null, spotify: null, localProfiles: [], activeLocalProfileId: null };
     }
   }
 
@@ -162,6 +255,8 @@ export class AudraAuthStore {
               avatarUrl: this.data.spotify.avatarUrl,
             }
           : null,
+        localProfiles: this.data.localProfiles,
+        activeLocalProfileId: this.data.activeLocalProfileId,
       };
       fs.writeFileSync(this.filePath, JSON.stringify(out, null, 2), "utf8");
     } catch {

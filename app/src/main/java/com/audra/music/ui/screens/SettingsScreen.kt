@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -115,6 +116,7 @@ fun SettingsScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onOpenAccountIntegrations: () -> Unit,
+    onOpenDesktopSync: () -> Unit = {},
     onOpenListenTogether: () -> Unit,
     onOpenAudioEngine: () -> Unit,
     onToggleBitPerfect: (Boolean) -> Unit,
@@ -189,6 +191,9 @@ fun SettingsScreen(
     val showAccountRow = matches(
         "account", "google", "youtube", "spotify", "integrations",
         "last.fm", "listenbrainz", "scrobble", "discord", "rich presence"
+    )
+    val showDesktopSyncRow = matches(
+        "devices", "desktop", "windows", "pc", "connect", "qr", "scan", "sync", "handoff", "switch"
     )
     val showListenTogetherRow = matches("listen together", "room", "code", "share", "sync", "friends")
 
@@ -381,6 +386,7 @@ fun SettingsScreen(
     val nothingMatched = q.isNotEmpty() &&
         !showAppMode &&
         !showAccountRow &&
+        !showDesktopSyncRow &&
         !showListenTogetherRow &&
         !showPersonalizeHubRow &&
         matchedPersonalizeShortcuts.isEmpty() &&
@@ -577,14 +583,24 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Account & Integrations + Listen Together
-        if (showAccountRow || showListenTogetherRow) {
+        // 2. Account & Integrations + Devices & Desktop Sync + Listen Together
+        if (showAccountRow || showDesktopSyncRow || showListenTogetherRow) {
             item {
                 val accountSubtitle = when {
                     settings.ytMusicSignedIn && settings.ytAccount != null -> settings.ytAccount.name
                     settings.spotifyConnected && settings.spotifyAccount != null -> "Spotify • ${settings.spotifyAccount.name}"
                     settings.lastFmUsername != null || settings.listenBrainzUsername != null || settings.discordTokenConfigured -> "Integrations connected"
                     else -> "Not signed in"
+                }
+                val cloudAcct = settings.audraCloudAccount
+                val connectPc = uiState.audraConnect.devices.firstOrNull()
+                val desktopSubtitle = when {
+                    cloudAcct != null && connectPc != null ->
+                        "${cloudAcct.displayName} • Connected to ${connectPc.name}"
+                    cloudAcct != null ->
+                        "${cloudAcct.email} • Cloud sync & live PC playback active"
+                    else ->
+                        "Log in to sync Likes, Playlists & live playback across Phone & PC"
                 }
                 SettingsCardContainer {
                     if (showAccountRow) {
@@ -595,7 +611,23 @@ fun SettingsScreen(
                             onClick = onOpenAccountIntegrations
                         )
                     }
-                    if (showAccountRow && showListenTogetherRow) {
+                    if (showAccountRow && (showDesktopSyncRow || showListenTogetherRow)) {
+                        SettingsRowDivider()
+                    }
+                    if (showDesktopSyncRow) {
+                        SettingsNavRow(
+                            icon = Icons.Rounded.Devices,
+                            title = "Audra Account & Devices",
+                            subtitle = desktopSubtitle,
+                            badgeText = when {
+                                connectPc != null -> "LIVE"
+                                cloudAcct != null -> "SYNCED"
+                                else -> null
+                            },
+                            onClick = onOpenDesktopSync
+                        )
+                    }
+                    if (showDesktopSyncRow && showListenTogetherRow) {
                         SettingsRowDivider()
                     }
                     if (showListenTogetherRow) {

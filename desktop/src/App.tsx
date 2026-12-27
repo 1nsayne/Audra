@@ -23,6 +23,7 @@ import { NowPlayingStudio } from "./components/NowPlayingStudio";
 import { PlayerBar } from "./components/PlayerBar";
 import { RightPanel } from "./components/RightPanel";
 import { Sidebar } from "./components/Sidebar";
+import { SignInModal } from "./components/SignInModal";
 import { TitleBar } from "./components/TitleBar";
 import {
   AUDRA_MOODS,
@@ -156,8 +157,16 @@ export default function App() {
   const [loadingCharts, setLoadingCharts] = useState(true);
   const [activeCollection, setActiveCollection] = useState<ActiveCollectionView | null>(null);
 
-  // Per-User Accounts & Personalized Recommendations (YouTube Music + Spotify)
-  const [accounts, setAccounts] = useState<DesktopAccountsState>({ youtube: null, spotify: null });
+  // Per-User Accounts & Personalized Recommendations (Spotify-Style Audra Cloud Account + Optional Spotify)
+  const [accounts, setAccounts] = useState<DesktopAccountsState>({
+    audra: null,
+    youtube: null,
+    spotify: null,
+    localProfiles: [],
+    activeLocalProfile: null,
+  });
+  const [signInModalOpen, setSignInModalOpen] = useState(false);
+  const [waitingPhoneApproval, setWaitingPhoneApproval] = useState(false);
   const [ytQuickPicks, setYtQuickPicks] = useState<DesktopTrack[]>([]);
   const [ytPersonalMixes, setYtPersonalMixes] = useState<DesktopReleaseCard[]>([]);
   const [ytPlaylists, setYtPlaylists] = useState<DesktopReleaseCard[]>([]);
@@ -251,6 +260,9 @@ export default function App() {
     proxyBase,
     connectState,
     isControllingRemote,
+    likedTracks,
+    customPlaylists,
+    recentTracks,
   });
   stateRef.current = {
     currentTrack,
@@ -266,7 +278,12 @@ export default function App() {
     proxyBase,
     connectState,
     isControllingRemote,
+    likedTracks,
+    customPlaylists,
+    recentTracks,
   };
+  const lastAutoSyncAtRef = useRef(0);
+  const lastVolBroadcastAtRef = useRef(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -443,7 +460,10 @@ export default function App() {
         });
       }
 
-      setTimeout(() => broadcastState(false), 350);
+      setTimeout(() => broadcastState(true), 350);
+      if (stateRef.current.connectState?.isPaired && resolvedTrack.youtubeVideoId) {
+        void window.audra.sendRecentTrack(toWireTrack(resolvedTrack));
+      }
     },
     [engine, broadcastState, hydrateTrackExtras, showToast]
   );
@@ -461,12 +481,12 @@ export default function App() {
       if (engine.audio.paused) {
         void engine.play().then(() => {
           setIsPlaying(true);
-          broadcastState(false);
+          broadcastState(true);
         });
       } else {
         engine.pause();
         setIsPlaying(false);
-        broadcastState(false);
+        broadcastState(true);
       }
     },
     [engine, broadcastState]
@@ -540,12 +560,17 @@ export default function App() {
       }
       setVolume(clamped);
       engine.setVolumePercent(clamped);
+      const now = Date.now();
+      if (s.connectState?.isPaired && now - lastVolBroadcastAtRef.current > 350) {
+        lastVolBroadcastAtRef.current = now;
+        setTimeout(() => broadcastState(false), 80);
+      }
     },
-    [engine]
+    [engine, broadcastState]
   );
 
   const syncPersonalizedFeeds = useCallback(async (acctState: DesktopAccountsState) => {
-    if (acctState.youtube?.signedIn) {
+    if (acctState.audra || acctState.activeLocalProfile || acctState.youtube?.signedIn) {
       const ytm = await window.audra.fetchPersonalizedYtm();
       if (ytm) {
         setYtQuickPicks(ytm.quickPicks || []);
@@ -574,20 +599,65 @@ export default function App() {
     }
   }, []);
 
-  const handleSignInYouTube = async () => {
-    setSigningInProvider("YTM");
-    try {
-      const res = await window.audra.signInYouTubeMusic();
-      if (res.ok && res.accounts) {
-        setAccounts(res.accounts);
-        showToast(`Signed in as ${res.accounts.youtube?.name || "YouTube Music"} — loading your personal mixes!`);
-        await syncPersonalizedFeeds(res.accounts);
-      } else if (res.error && !res.canceled) {
-        showToast(res.error);
-      }
-    } finally {
-      setSigningInProvider(null);
+  const handleOpenSignIn = async () => {
+    setSignInModalOpen(true);
+  };
+
+  const pushLocalLibraryToCloud = useCallback(() => {
+    const s = stateRef.current;
+    const onlineLikes = s.likedTracks.filter((t) => t.youtubeVideoId).map(toWireTrack);
+    const wirePlaylists = s.customPlaylists.map((pl) => ({
+      id: pl.id,
+      name: pl.name,
+      description: pl.description,
+      createdAtMs: pl.createdAt,
+      tracks: pl.tracks.filter((t) => t.youtubeVideoId).map(toWireTrack),
+    }));
+    const wireRecents = s.recentTracks.filter((t) => t.youtubeVideoId).map(toWireTrack);
+    if (onlineLikes.length > 0 || wirePlaylists.length > 0 || wireRecents.length > 0) {
+      void window.audra.syncFullLibrary(onlineLikes, wirePlaylists, wireRecents);
     }
+  }, []);
+
+  const handleCloudSignIn = async (email: string, password: string) => {
+    const res = await window.audra.cloudSignIn(email, password);
+    if (res.ok && res.accounts) {
+      setAccounts(res.accounts);
+      showToast(`Signed in as ${res.accounts.audra?.displayName || email} — syncing library!`);
+      void syncPersonalizedFeeds(res.accounts);
+      setTimeout(() => pushLocalLibraryToCloud(), 800);
+    }
+    return res;
+  };
+
+  const handleCloudSignUp = async (
+    email: string,
+    password: string,
+    displayName: string,
+    favoriteArtists: string[]
+  ) => {
+    const res = await window.audra.cloudSignUp(email, password, displayName, favoriteArtists);
+    if (res.ok && !res.needsEmailConfirm && res.accounts) {
+      setAccounts(res.accounts);
+      showToast(`Welcome to Audra, ${res.accounts.audra?.displayName || displayName}!`);
+      void syncPersonalizedFeeds(res.accounts);
+      setTimeout(() => pushLocalLibraryToCloud(), 800);
+    }
+    return res;
+  };
+
+  const handleCloudSignOut = async () => {
+    const next = await window.audra.cloudSignOut();
+    setAccounts(next);
+    await syncPersonalizedFeeds(next);
+    showToast("Signed out of Audra");
+  };
+
+  const handleSignOutLocalProfile = async () => {
+    const next = await window.audra.signOutLocalProfile();
+    setAccounts(next);
+    await syncPersonalizedFeeds(next);
+    showToast("Switched out of local profile");
   };
 
   const handleSignOutYouTube = async () => {
@@ -842,11 +912,160 @@ export default function App() {
         const imported = tracks.map(fromWireTrack).filter(Boolean) as DesktopTrack[];
         if (imported.length === 0) return;
         setLikedTracks((prev) => {
-          const map = new Map(prev.map((t) => [t.id, t]));
-          imported.forEach((t) => map.set(t.id, t));
+          const map = new Map(prev.map((t) => [t.youtubeVideoId || t.id, t]));
+          imported.forEach((t) => map.set(t.youtubeVideoId || t.id, t));
           return Array.from(map.values());
         });
-        showToast(`Synced ${imported.length} liked songs from phone`);
+      }),
+      window.audra.onLikeDelta(({ track: rawTrack, isLiked }) => {
+        const mapped = fromWireTrack(rawTrack);
+        if (!mapped) return;
+        const key = mapped.youtubeVideoId || mapped.id;
+        setLikedTracks((prev) => {
+          const filtered = prev.filter((t) => (t.youtubeVideoId || t.id) !== key);
+          return isLiked ? [mapped, ...filtered] : filtered;
+        });
+      }),
+      window.audra.onPlaylistSynced(({ playlist, replaceTracks }) => {
+        if (!playlist?.id || !playlist?.name) return;
+        const incomingTracks = (playlist.tracks || [])
+          .map(fromWireTrack)
+          .filter(Boolean) as DesktopTrack[];
+        setCustomPlaylists((prev) => {
+          const idx = prev.findIndex(
+            (p) => p.id === playlist.id || p.name.toLowerCase() === String(playlist.name).toLowerCase()
+          );
+          if (idx >= 0) {
+            const cur = prev[idx];
+            const combined = replaceTracks
+              ? incomingTracks
+              : Array.from(
+                  new Map([...cur.tracks, ...incomingTracks].map((t) => [t.youtubeVideoId || t.id, t])).values()
+                );
+            const updated: CustomPlaylist = {
+              ...cur,
+              name: String(playlist.name),
+              description: String(playlist.description || cur.description || "Synced from Audra Mobile"),
+              tracks: combined,
+            };
+            return prev.map((p, i) => (i === idx ? updated : p));
+          }
+          const created: CustomPlaylist = {
+            id: String(playlist.id),
+            name: String(playlist.name),
+            description: String(playlist.description || "Synced from Audra Mobile"),
+            tracks: incomingTracks,
+            createdAt: Number(playlist.createdAtMs) || Date.now(),
+          };
+          return [created, ...prev];
+        });
+      }),
+      window.audra.onPlaylistDeleted((playlistId) => {
+        if (!playlistId) return;
+        setCustomPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
+      }),
+      window.audra.onRecentsSynced((tracks) => {
+        const incoming = tracks.map(fromWireTrack).filter(Boolean) as DesktopTrack[];
+        if (incoming.length === 0) return;
+        setRecentTracks((prev) => {
+          const merged = [...incoming, ...prev];
+          const seen = new Set<string>();
+          const out: DesktopTrack[] = [];
+          for (const t of merged) {
+            const k = t.youtubeVideoId || t.id;
+            if (!k || seen.has(k)) continue;
+            seen.add(k);
+            out.push(t);
+            if (out.length >= 30) break;
+          }
+          return out;
+        });
+      }),
+      window.audra.onLibrarySyncRequested(() => {
+        const now = Date.now();
+        if (now - lastAutoSyncAtRef.current < 12_000) return;
+        lastAutoSyncAtRef.current = now;
+        const s = stateRef.current;
+        const onlineLikes = s.likedTracks.filter((t) => t.youtubeVideoId).map(toWireTrack);
+        const wirePlaylists = s.customPlaylists.map((pl) => ({
+          id: pl.id,
+          name: pl.name,
+          description: pl.description,
+          createdAtMs: pl.createdAt,
+          tracks: pl.tracks.filter((t) => t.youtubeVideoId).map(toWireTrack),
+        }));
+        const wireRecents = s.recentTracks.filter((t) => t.youtubeVideoId).map(toWireTrack);
+        void window.audra.syncFullLibrary(onlineLikes, wirePlaylists, wireRecents);
+      }),
+      window.audra.onCloudAccountChanged((nextAccounts) => {
+        setAccounts(nextAccounts);
+        void syncPersonalizedFeeds(nextAccounts);
+      }),
+      window.audra.onCloudLibraryLoaded((bundle) => {
+        if (!bundle) return;
+        const incomingLikes = (bundle.liked || []).map(fromWireTrack).filter(Boolean) as DesktopTrack[];
+        if (incomingLikes.length > 0) {
+          setLikedTracks((prev) => {
+            const seen = new Set(prev.map((t) => t.youtubeVideoId || t.id));
+            const merged = [...incomingLikes.filter((t) => !seen.has(t.youtubeVideoId || t.id)), ...prev];
+            return merged;
+          });
+        }
+        const incomingPlaylists = bundle.playlists || [];
+        if (incomingPlaylists.length > 0) {
+          setCustomPlaylists((prev) => {
+            const next = [...prev];
+            for (const pl of incomingPlaylists) {
+              const tracks = (pl.tracks || []).map(fromWireTrack).filter(Boolean) as DesktopTrack[];
+              const idx = next.findIndex(
+                (p) => p.id === pl.id || p.name.toLowerCase() === String(pl.name).toLowerCase()
+              );
+              if (idx >= 0) {
+                const cur = next[idx];
+                const mergedTracks = Array.from(
+                  new Map([...cur.tracks, ...tracks].map((t) => [t.youtubeVideoId || t.id, t])).values()
+                );
+                next[idx] = { ...cur, name: String(pl.name), description: String(pl.description || cur.description), tracks: mergedTracks };
+              } else {
+                next.unshift({
+                  id: String(pl.id),
+                  name: String(pl.name),
+                  description: String(pl.description || "Synced via Audra Cloud"),
+                  tracks,
+                  createdAt: Number(pl.createdAtMs) || Date.now(),
+                });
+              }
+            }
+            return next;
+          });
+        }
+        const incomingRecents = (bundle.recents || []).map(fromWireTrack).filter(Boolean) as DesktopTrack[];
+        if (incomingRecents.length > 0) {
+          setRecentTracks((prev) => {
+            const seen = new Set<string>();
+            const out: DesktopTrack[] = [];
+            for (const t of [...incomingRecents, ...prev]) {
+              const k = t.youtubeVideoId || t.id;
+              if (!k || seen.has(k)) continue;
+              seen.add(k);
+              out.push(t);
+              if (out.length >= 30) break;
+            }
+            return out;
+          });
+        }
+      }),
+      window.audra.onAccountSynced(({ accounts: nextAccounts, fromDeviceName }) => {
+        setWaitingPhoneApproval(false);
+        setSignInModalOpen(false);
+        setAccounts(nextAccounts);
+        const who = nextAccounts.youtube?.name || nextAccounts.spotify?.name || "your account";
+        showToast(`Signed in as ${who} via ${fromDeviceName} — loading your mixes!`);
+        void syncPersonalizedFeeds(nextAccounts);
+      }),
+      window.audra.onAccountLoginDenied(({ fromDeviceName }) => {
+        setWaitingPhoneApproval(false);
+        showToast(`Sign-in request declined on ${fromDeviceName}`);
       }),
       window.audra.onMediaKey((key) => {
         if (key === "MediaPlayPause") togglePlayPause();
@@ -865,6 +1084,7 @@ export default function App() {
     handleSeek,
     broadcastState,
     hydrateTrackExtras,
+    syncPersonalizedFeeds,
     showToast,
   ]);
 
@@ -884,7 +1104,12 @@ export default function App() {
 
   // Derived Spotify-style Audra Daily Mixes & Popular Radios built from real chart/library tracks!
   const allChartTracks = useMemo(() => charts.flatMap((c) => c.tracks), [charts]);
-  const signedInDisplayName = accounts.youtube?.name || accounts.spotify?.name || null;
+  const signedInDisplayName =
+    accounts.audra?.displayName ||
+    accounts.activeLocalProfile?.name ||
+    accounts.youtube?.name ||
+    accounts.spotify?.name ||
+    null;
 
   const dailyMixes = useMemo(() => {
     const pool = [...ytQuickPicks, ...ytLikedSongs, ...recentTracks, ...likedTracks, ...allChartTracks];
@@ -906,7 +1131,7 @@ export default function App() {
       });
     }
     return mixes;
-  }, [recentTracks, likedTracks, allChartTracks]);
+  }, [ytQuickPicks, ytLikedSongs, recentTracks, likedTracks, allChartTracks]);
 
   const popularRadios = useMemo(() => {
     const seenArtists = new Set<string>();
@@ -1103,17 +1328,38 @@ export default function App() {
       createdAt: Date.now(),
     };
     setCustomPlaylists((prev) => [pl, ...prev]);
+    if (stateRef.current.connectState?.isPaired) {
+      void window.audra.sendPlaylistUpsert({
+        id: pl.id,
+        name: pl.name,
+        description: pl.description,
+        createdAtMs: pl.createdAt,
+        tracks: [],
+      });
+    }
     showToast(`Created playlist "${name}"`);
   };
 
   const addTrackToPlaylist = (playlistId: string, track: DesktopTrack) => {
+    let updatedPl: CustomPlaylist | null = null;
     setCustomPlaylists((prev) =>
       prev.map((pl) => {
         if (pl.id !== playlistId) return pl;
         if (pl.tracks.some((x) => x.id === track.id)) return pl;
-        return { ...pl, tracks: [...pl.tracks, track] };
+        updatedPl = { ...pl, tracks: [...pl.tracks, track] };
+        return updatedPl;
       })
     );
+    if (updatedPl && stateRef.current.connectState?.isPaired) {
+      const p: CustomPlaylist = updatedPl;
+      void window.audra.sendPlaylistUpsert({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        createdAtMs: p.createdAt,
+        tracks: p.tracks.filter((t) => t.youtubeVideoId).map(toWireTrack),
+      });
+    }
     const name = customPlaylists.find((p) => p.id === playlistId)?.name || "playlist";
     showToast(`Added "${track.title}" to ${name}`);
     setAddToPlaylistTrack(null);
@@ -1121,9 +1367,20 @@ export default function App() {
 
   const likedIdSet = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
   const toggleFavorite = (track: DesktopTrack) => {
-    setLikedTracks((prev) =>
-      prev.some((t) => t.id === track.id) ? prev.filter((t) => t.id !== track.id) : [track, ...prev]
+    const alreadyLiked = likedTracks.some(
+      (t) => t.id === track.id || (Boolean(track.youtubeVideoId) && t.youtubeVideoId === track.youtubeVideoId)
     );
+    const nextLiked = !alreadyLiked;
+    setLikedTracks((prev) =>
+      alreadyLiked
+        ? prev.filter(
+            (t) => t.id !== track.id && (!track.youtubeVideoId || t.youtubeVideoId !== track.youtubeVideoId)
+          )
+        : [track, ...prev]
+    );
+    if (stateRef.current.connectState?.isPaired && track.youtubeVideoId) {
+      void window.audra.sendLikeDelta(toWireTrack(track), nextLiked);
+    }
   };
 
   const addLocalFolder = async () => {
@@ -1237,7 +1494,7 @@ export default function App() {
         canGoForward={navIdx < navStack.length - 1}
         connectState={connectState}
         accounts={accounts}
-        signingInGoogle={signingInProvider === "YTM"}
+        signingInGoogle={waitingPhoneApproval}
         accentHex={accent.hex}
         onGoBack={goBack}
         onGoForward={goForward}
@@ -1250,7 +1507,7 @@ export default function App() {
         onSearchSubmit={(q) => void runSearch(q)}
         onOpenConnect={() => navigateTo("CONNECT")}
         onOpenEq={() => setEqOpen(true)}
-        onSignInGoogle={() => void handleSignInYouTube()}
+        onSignInGoogle={() => void handleOpenSignIn()}
         onOpenSettings={() => navigateTo("SETTINGS")}
       />
 
@@ -1381,26 +1638,25 @@ export default function App() {
                   <div className="text-sm text-[#A7A7A7] py-12 text-center">Loading your Audra mixes & charts...</div>
                 ) : (
                   <>
-                    {/* Sign-In Personalization Strip when not logged into Google / Spotify yet */}
+                    {/* Sign-In Personalization Strip when not logged in yet */}
                     {!signedInDisplayName && (
                       <div className="rounded-xl bg-white/[0.06] border border-white/[0.08] px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
                         <div className="flex items-center gap-3 min-w-0">
                           <img src="./audra-logo.jpg" alt="" className="w-9 h-9 rounded-lg object-cover shrink-0" />
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-white">Personalize your Home & playlists</div>
+                            <div className="text-sm font-bold text-white">Sync your music across Phone &amp; PC</div>
                             <div className="text-xs text-[#B3B3B3]">
-                              Sign in with your Google account so every user gets their own Daily Mixes, Quick Picks &amp; playlists — just like mobile.
+                              Log in to your Audra account to sync Likes, Playlists, mixes, and switch live playback like Spotify.
                             </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
-                            onClick={() => void handleSignInYouTube()}
-                            disabled={signingInProvider !== null}
-                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
+                            onClick={() => void handleOpenSignIn()}
+                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 transition cursor-pointer"
                           >
                             <LogIn className="w-3.5 h-3.5" />
-                            {signingInProvider === "YTM" ? "Signing in..." : "Sign in with Google"}
+                            Sign in
                           </button>
                           <button
                             onClick={() => void handleSignInSpotify()}
@@ -1414,14 +1670,14 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Real Per-User Personalized YouTube Music Mixes Shelf (when signed into YouTube Music!) */}
+                    {/* Real Per-User Personalized Mixes Shelf (Audra Mobile YT Music OR Local PC Profile!) */}
                     {homeChip !== "CHARTS" && ytPersonalMixes.length > 0 && (
                       <section className="space-y-3">
                         <div className="flex items-end justify-between">
                           <div>
                             <div className="text-xs font-medium text-[#A7A7A7]">Made For</div>
                             <h2 className="text-2xl font-extrabold tracking-tight text-white">
-                              {accounts.youtube?.name || "You"}
+                              {accounts.audra?.displayName || accounts.activeLocalProfile?.name || accounts.youtube?.name || "You"}
                             </h2>
                           </div>
                           <button
@@ -1977,7 +2233,11 @@ export default function App() {
                   {activeCollection.isEditable && (
                     <button
                       onClick={() => {
-                        setCustomPlaylists((prev) => prev.filter((p) => p.id !== activeCollection.id));
+                        const deletingId = activeCollection.id;
+                        setCustomPlaylists((prev) => prev.filter((p) => p.id !== deletingId));
+                        if (stateRef.current.connectState?.isPaired) {
+                          void window.audra.sendPlaylistDelete(deletingId);
+                        }
                         setActiveCollection(null);
                         navigateTo("HOME");
                         showToast(`Deleted "${activeCollection.title}"`);
@@ -2123,23 +2383,11 @@ export default function App() {
             {/* ==================== AUDRA CONNECT VIEW ==================== */}
             {activeTab === "CONNECT" && (
               <ConnectPanel
+                audraAccount={accounts.audra}
                 connectState={connectState}
                 isControllingRemote={isControllingRemote}
-                onPairCode={async (code) => {
-                  const snap = await window.audra.pairConnect(code);
-                  setConnectState(snap);
-                  showToast(`Paired with Audra Connect (${snap.formattedPairCode})`);
-                }}
-                onRegenerateCode={async () => {
-                  const snap = await window.audra.regenerateConnectCode();
-                  setConnectState(snap);
-                  showToast(`New Connect code: ${snap.formattedPairCode}`);
-                }}
-                onUnpair={async () => {
-                  const snap = await window.audra.unpairConnect();
-                  setConnectState(snap);
-                  showToast("Unpaired from Audra Connect");
-                }}
+                onOpenSignIn={() => void handleOpenSignIn()}
+                onSignOut={handleCloudSignOut}
                 onTransferToDevice={handleTransferToDevice}
                 onPullToPc={handlePullToPc}
                 onSetRemoteVolume={(vol) => {
@@ -2148,13 +2396,9 @@ export default function App() {
                   }
                 }}
                 onSyncFavorites={async () => {
-                  const onlineFavs = likedTracks.filter((t) => t.youtubeVideoId).map(toWireTrack);
-                  if (onlineFavs.length === 0) {
-                    showToast("Like some songs first to sync them");
-                    return;
-                  }
-                  await window.audra.syncFavorites(onlineFavs);
-                  showToast(`Synced ${onlineFavs.length} liked songs to Phone`);
+                  pushLocalLibraryToCloud();
+                  await window.audra.requestFullLibrarySync();
+                  showToast("Synced your Likes, Playlists & History with Audra Cloud!");
                 }}
               />
             )}
@@ -2170,7 +2414,7 @@ export default function App() {
                   />
                   <div>
                     <h1 className="text-2xl font-extrabold">Settings & Personalize</h1>
-                    <p className="text-xs text-[#A7A7A7]">Audra Desktop Studio · v1.3.01</p>
+                    <p className="text-xs text-[#A7A7A7]">Audra Desktop Studio · v1.3.02</p>
                   </div>
                 </div>
 
@@ -2183,42 +2427,50 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Google / YouTube Music Account Row — Seamless 1-Click Sign-In (Same as Mobile) */}
+                  {/* Audra Cloud Account Row */}
                   <div className="rounded-xl bg-white/[0.04] p-4 flex items-center justify-between gap-4 flex-wrap">
                     <div className="flex items-center gap-3 min-w-0">
-                      {accounts.youtube?.avatarUrl ? (
+                      {accounts.audra ? (
+                        <div
+                          className="w-11 h-11 rounded-full flex items-center justify-center font-black text-base text-black shadow"
+                          style={{ backgroundColor: accounts.audra.avatarColor }}
+                        >
+                          {accounts.audra.displayName.slice(0, 1).toUpperCase()}
+                        </div>
+                      ) : (
                         <img
-                          src={accounts.youtube.avatarUrl}
-                          alt=""
+                          src="./audra-logo.jpg"
+                          alt="Audra"
                           className="w-11 h-11 rounded-full object-cover ring-1 ring-white/20"
                         />
-                      ) : (
-                        <div className="w-11 h-11 rounded-full bg-white text-black flex items-center justify-center font-black text-base shadow">
-                          G
-                        </div>
                       )}
                       <div className="min-w-0">
                         <div className="text-sm font-bold text-white truncate">
-                          {accounts.youtube?.signedIn ? accounts.youtube.name : "Google / YouTube Music"}
+                          {accounts.audra ? accounts.audra.displayName : "Audra Account"}
                         </div>
                         <div className="text-xs text-[#A7A7A7] truncate">
-                          {accounts.youtube?.signedIn
-                            ? `${accounts.youtube.email || "Signed in"} · ${ytPersonalMixes.length} mixes · ${ytLikedSongs.length} liked · ${ytPlaylists.length} playlists`
-                            : "Sign in seamlessly with your Google account for personal Daily Mixes, Quick Picks & playlists"}
+                          {accounts.audra
+                            ? `${accounts.audra.email} · Cloud sync & live Phone ↔ PC playback active`
+                            : "Log in with your email & password to sync Likes, Playlists & live playback across Phone & PC"}
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      {accounts.youtube?.signedIn ? (
+                      {accounts.audra ? (
                         <>
                           <button
-                            onClick={() => void syncPersonalizedFeeds(accounts)}
+                            onClick={async () => {
+                              pushLocalLibraryToCloud();
+                              await window.audra.requestFullLibrarySync();
+                              void syncPersonalizedFeeds(accounts);
+                              showToast("Synced library & refreshed mixes!");
+                            }}
                             className="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold cursor-pointer"
                           >
-                            Refresh
+                            Sync now
                           </button>
                           <button
-                            onClick={() => void handleSignOutYouTube()}
+                            onClick={() => void handleCloudSignOut()}
                             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
                           >
                             <LogOut className="w-3.5 h-3.5" />
@@ -2227,12 +2479,11 @@ export default function App() {
                         </>
                       ) : (
                         <button
-                          onClick={() => void handleSignInYouTube()}
-                          disabled={signingInProvider !== null}
-                          className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
+                          onClick={() => void handleOpenSignIn()}
+                          className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:scale-105 transition cursor-pointer"
                         >
                           <LogIn className="w-3.5 h-3.5" />
-                          {signingInProvider === "YTM" ? "Signing in..." : "Sign in with Google"}
+                          Log in
                         </button>
                       )}
                     </div>
@@ -2495,6 +2746,18 @@ export default function App() {
         )}
       </div>
 
+      {/* Spotify-Style Audra Cloud Log In / Sign Up Modal */}
+      <SignInModal
+        open={signInModalOpen}
+        accentHex={accent.hex}
+        onClose={() => {
+          setSignInModalOpen(false);
+          setWaitingPhoneApproval(false);
+        }}
+        onCloudSignIn={handleCloudSignIn}
+        onCloudSignUp={handleCloudSignUp}
+      />
+
       {/* Equalizer Modal */}
       {eqOpen && (
         <EqualizerModal
@@ -2543,10 +2806,24 @@ export default function App() {
         onNext={() => skipNext()}
         onSeek={(sec) => handleSeek(sec)}
         onVolumeChange={handleVolumeChange}
-        onToggleShuffle={() => setShuffle((v) => !v)}
-        onCycleRepeat={() =>
-          setRepeatMode((m) => (m === "OFF" ? "ALL" : m === "ALL" ? "ONE" : "OFF"))
-        }
+        onToggleShuffle={() => {
+          const next = !shuffle;
+          setShuffle(next);
+          if (isControllingRemote && connectState?.activeDeviceId) {
+            void window.audra.sendRemoteCommand(connectState.activeDeviceId, "SET_SHUFFLE", { shuffle: next });
+          } else {
+            setTimeout(() => broadcastState(false), 80);
+          }
+        }}
+        onCycleRepeat={() => {
+          const next: RepeatMode = repeatMode === "OFF" ? "ALL" : repeatMode === "ALL" ? "ONE" : "OFF";
+          setRepeatMode(next);
+          if (isControllingRemote && connectState?.activeDeviceId) {
+            void window.audra.sendRemoteCommand(connectState.activeDeviceId, "SET_REPEAT", { repeatMode: next });
+          } else {
+            setTimeout(() => broadcastState(false), 80);
+          }
+        }}
         onToggleFavorite={() => currentTrack && toggleFavorite(currentTrack)}
         onOpenQueue={() => {
           setRightPanelOpen(true);
@@ -2567,6 +2844,7 @@ export default function App() {
         onOpenStudio={() => currentTrack && setStudioOpen((v) => !v)}
         onToggleRightPanel={() => setRightPanelOpen((v) => !v)}
         onPullToPc={() => void handlePullToPc()}
+        onSwitchToPhone={(deviceId) => void handleTransferToDevice(deviceId)}
       />
     </div>
   );

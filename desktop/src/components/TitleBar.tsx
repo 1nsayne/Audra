@@ -62,8 +62,17 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       connectState.activeDeviceId &&
       connectState.activeDeviceId !== connectState.myDeviceId
   );
-  const profileAvatar = accounts.youtube?.avatarUrl || accounts.spotify?.avatarUrl || null;
-  const profileName = accounts.youtube?.name || accounts.spotify?.name || null;
+  const profileAvatar = accounts.audra || accounts.activeLocalProfile
+    ? null
+    : accounts.youtube?.avatarUrl || accounts.spotify?.avatarUrl || null;
+  const profileName =
+    accounts.audra?.displayName ||
+    accounts.activeLocalProfile?.name ||
+    accounts.youtube?.name ||
+    accounts.spotify?.name ||
+    null;
+  const profileColor =
+    accounts.audra?.avatarColor || accounts.activeLocalProfile?.avatarColor || "#1ED760";
 
   return (
     <header className="drag-region h-14 bg-black flex items-center justify-between px-3.5 gap-3 shrink-0 select-none">
@@ -190,25 +199,30 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
 
         <button
-          onClick={profileName ? onOpenSettings : onSignInGoogle}
-          disabled={!profileName && signingInGoogle}
-          className={`h-8 rounded-full flex items-center justify-center transition cursor-pointer disabled:opacity-60 ${
+          onClick={onSignInGoogle}
+          className={`h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
             profileName
               ? `w-8 overflow-hidden ${activeTab === "SETTINGS" ? "ring-2 ring-white" : "ring-1 ring-white/25 hover:scale-105"}`
               : "px-3 gap-1.5 bg-white text-black text-xs font-bold hover:scale-105"
           }`}
-          title={profileName ? `${profileName} — Accounts & Settings` : "Sign in with Google"}
+          title={profileName ? `${profileName} — Switch account or sign in` : "Sign in to Audra"}
         >
           {profileAvatar ? (
             <img src={profileAvatar} alt={profileName || "Account"} className="w-full h-full object-cover" />
           ) : profileName ? (
-            <span className="text-xs font-extrabold text-white bg-[#282828] w-full h-full flex items-center justify-center">
+            <span
+              className="text-xs font-extrabold w-full h-full flex items-center justify-center"
+              style={{
+                backgroundColor: profileColor,
+                color: accounts.activeLocalProfile ? "#000000" : "#FFFFFF",
+              }}
+            >
               {profileName.slice(0, 1).toUpperCase()}
             </span>
           ) : (
             <>
               <LogIn className="w-3.5 h-3.5" />
-              <span>{signingInGoogle ? "Signing in..." : "Sign in"}</span>
+              <span>{signingInGoogle ? "Waiting..." : "Sign in"}</span>
             </>
           )}
         </button>

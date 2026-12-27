@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Sync
@@ -1595,23 +1596,18 @@ fun AudioOutputSheet(
     onDismiss: () -> Unit,
     onSelectOutput: (DetectedAudioDevice) -> Unit,
     onRequestBluetoothPermission: () -> Unit = {},
-    onPairConnect: (String) -> Unit = {},
-    onGenerateConnectCode: () -> String = { "" },
-    onUnpairConnect: () -> Unit = {},
+    onOpenAudraAccount: () -> Unit = {},
     onTransferToConnectDevice: (String) -> Unit = {},
     onPullToThisPhone: () -> Unit = {},
     onSetRemoteVolume: (Int) -> Unit = {},
     onSyncFavorites: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val hasBluetoothDevice = detectedDevices.any { it.kind == OutputDeviceKind.BLUETOOTH }
     val needsBtPerm = detectedDevices.any { it.needsBluetoothPermission }
-    var showPairEditor by remember { mutableStateOf(false) }
-    var codeInput by remember { mutableStateOf("") }
     var sliderVolume by remember(connectState.remoteVolume) { mutableFloatStateOf(connectState.remoteVolume.toFloat()) }
-    val connectGreen = Color(0xFF10B981)
+    val connectGreen = Color(0xFF1ED760)
 
     val trackIsHiRes = currentTrackFormat != null &&
         (currentTrackFormat.sampleRateHz > 48_000 || (currentTrackFormat.bitDepth ?: 16) >= 24)
@@ -1707,14 +1703,14 @@ fun AudioOutputSheet(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(PlayerSheetSubtleIconBg)
-                            .clickable { showPairEditor = !showPairEditor }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .background(if (!connectState.isPaired) connectGreen else PlayerSheetSubtleIconBg)
+                            .clickable(onClick = onOpenAudraAccount)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (!connectState.isPaired) "Pair PC" else if (showPairEditor) "Done" else connectState.formattedPairCode,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = PlayerSheetTextPrimary
+                            text = if (!connectState.isPaired) "Log in" else "Account",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (!connectState.isPaired) Color.Black else PlayerSheetTextPrimary
                         )
                     }
                 }
@@ -1878,148 +1874,37 @@ fun AudioOutputSheet(
                     }
                 }
 
-                // Pair / Manage Connect Code Drawer
-                AnimatedVisibility(visible = showPairEditor || !connectState.isPaired) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                if (connectState.isPaired) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 2.dp)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(PlayerSheetSubtleIconBg)
+                            .clickable(onClick = onSyncFavorites)
+                            .padding(horizontal = 12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(PlayerSheetSubtleIconBg)
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (codeInput.isEmpty()) {
-                                    Text(
-                                        text = "Enter 8-char code from Audra PC",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = PlayerSheetMuted
-                                    )
-                                }
-                                BasicTextField(
-                                    value = codeInput,
-                                    onValueChange = { codeInput = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = PlayerSheetTextPrimary),
-                                    cursorBrush = SolidColor(connectGreen),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(connectGreen)
-                                    .clickable {
-                                        if (codeInput.isNotBlank()) {
-                                            onPairConnect(codeInput)
-                                            codeInput = ""
-                                            showPairEditor = false
-                                        }
-                                    }
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Connect",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.Black
-                                )
-                            }
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(PlayerSheetSubtleIconBg)
-                                    .clickable {
-                                        val generated = if (connectState.isPaired) connectState.pairCode else onGenerateConnectCode()
-                                        if (generated.isNotBlank()) {
-                                            clipboard.setText(AnnotatedString(generated))
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = null,
-                                    tint = PlayerSheetTextPrimary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (connectState.isPaired) "Copy code" else "Generate code",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = PlayerSheetTextPrimary
-                                )
-                            }
-                            if (connectState.isPaired) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(PlayerSheetSubtleIconBg)
-                                        .clickable(onClick = onSyncFavorites)
-                                        .padding(horizontal = 10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Sync,
-                                        contentDescription = null,
-                                        tint = connectGreen,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Sync likes",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = PlayerSheetTextPrimary
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier
-                                        .height(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(PlayerSheetSubtleIconBg)
-                                        .clickable {
-                                            onUnpairConnect()
-                                            showPairEditor = false
-                                        }
-                                        .padding(horizontal = 10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LinkOff,
-                                        contentDescription = "Unpair",
-                                        tint = Color(0xFFEF4444),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = connectGreen,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Sync Library with Cloud",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = PlayerSheetTextPrimary
+                        )
                     }
+                } else {
+                    Text(
+                        text = "Sign in to your Audra account on both your phone and Windows PC to switch sound and sync playback live.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PlayerSheetMuted
+                    )
                 }
             }
 

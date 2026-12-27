@@ -38,9 +38,33 @@ object AudraPatchNotes {
         get() = listOf(
             PatchNoteRelease(
                 version = BuildConfig.VERSION_NAME,
-                title = "Seamless Desktop Google Sign-In & Audra Connect",
+                title = "Camera QR Pairing, Full Library Sync & Sound Switching",
                 date = "December 27, 2026",
                 isLatest = true,
+                summary = "Native Camera QR scanner & Settings → Devices screen to pair with Windows PC in 1 second, automatic bidirectional Liked Songs/Playlists/History sync, 1-tap PC account sign-in, multi-user PC Profiles, and hardened live Play/Pause/Volume/Sound switching.",
+                changes = listOf(
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Camera QR Scanner & Devices Screen in Settings",
+                        details = "Open Settings → Devices & Desktop Sync (or Now Playing → Output) to scan your Windows PC's QR code and send your YouTube Music sign-in and full library in one tap."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Automatic Bidirectional Full Library Sync",
+                        details = "Likes, Unlikes, Custom Playlists, and Recent History stay synced live in both directions between Android and Windows over encrypted AES-256-GCM LAN Wi-Fi and Cloud Relay."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Hardened Live Playback Control & 1-Click Sound Switching",
+                        details = "Pause, unpause, skip, shuffle, repeat, adjust volume, and switch sound output between Phone and PC seamlessly from either device."
+                    )
+                )
+            ),
+            PatchNoteRelease(
+                version = "1.3.01",
+                title = "Seamless Desktop Google Sign-In & Audra Connect",
+                date = "December 27, 2026",
+                isLatest = false,
                 summary = "Zero-setup, mobile-style 1-click Google / YouTube Music sign-in in Audra Desktop for every user, alongside Audra Connect Phone ↔ Windows PC sync and chart matching fixes.",
                 changes = listOf(
                     PatchChangeItem(

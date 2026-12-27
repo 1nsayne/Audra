@@ -97,6 +97,14 @@ data class PersistedAudraState(
     val connectLanHost: String? = null,
     val connectLanPort: Int = 47922,
     val connectDeviceId: String? = null,
+    val cloudAccessToken: String? = null,
+    val cloudRefreshToken: String? = null,
+    val cloudExpiresAtMs: Long = 0L,
+    val cloudUserId: String? = null,
+    val cloudEmail: String? = null,
+    val cloudDisplayName: String? = null,
+    val cloudAvatarColor: String = "#1ED760",
+    val cloudFavoriteArtistsCsv: String = "",
     val recentSearches: List<String> = emptyList()
 )
 
@@ -185,6 +193,14 @@ class AudraPreferences(private val context: Context) {
         val CONNECT_LAN_HOST = stringPreferencesKey("connect_lan_host")
         val CONNECT_LAN_PORT = intPreferencesKey("connect_lan_port")
         val CONNECT_DEVICE_ID = stringPreferencesKey("connect_device_id")
+        val CLOUD_ACCESS_TOKEN = stringPreferencesKey("cloud_access_token")
+        val CLOUD_REFRESH_TOKEN = stringPreferencesKey("cloud_refresh_token")
+        val CLOUD_EXPIRES_AT_MS = longPreferencesKey("cloud_expires_at_ms")
+        val CLOUD_USER_ID = stringPreferencesKey("cloud_user_id")
+        val CLOUD_EMAIL = stringPreferencesKey("cloud_email")
+        val CLOUD_DISPLAY_NAME = stringPreferencesKey("cloud_display_name")
+        val CLOUD_AVATAR_COLOR = stringPreferencesKey("cloud_avatar_color")
+        val CLOUD_FAVORITE_ARTISTS = stringPreferencesKey("cloud_favorite_artists")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
     }
 
@@ -280,6 +296,14 @@ class AudraPreferences(private val context: Context) {
             connectLanHost = prefs[Keys.CONNECT_LAN_HOST]?.takeIf { it.isNotBlank() },
             connectLanPort = prefs[Keys.CONNECT_LAN_PORT] ?: 47922,
             connectDeviceId = prefs[Keys.CONNECT_DEVICE_ID]?.takeIf { it.isNotBlank() },
+            cloudAccessToken = AudraKeystoreCrypto.decrypt(prefs[Keys.CLOUD_ACCESS_TOKEN]),
+            cloudRefreshToken = AudraKeystoreCrypto.decrypt(prefs[Keys.CLOUD_REFRESH_TOKEN]),
+            cloudExpiresAtMs = prefs[Keys.CLOUD_EXPIRES_AT_MS] ?: 0L,
+            cloudUserId = prefs[Keys.CLOUD_USER_ID]?.takeIf { it.isNotBlank() },
+            cloudEmail = prefs[Keys.CLOUD_EMAIL]?.takeIf { it.isNotBlank() },
+            cloudDisplayName = prefs[Keys.CLOUD_DISPLAY_NAME]?.takeIf { it.isNotBlank() },
+            cloudAvatarColor = prefs[Keys.CLOUD_AVATAR_COLOR]?.takeIf { it.isNotBlank() } ?: "#1ED760",
+            cloudFavoriteArtistsCsv = prefs[Keys.CLOUD_FAVORITE_ARTISTS] ?: "",
             recentSearches = prefs[Keys.RECENT_SEARCHES]
                 ?.split("\n")
                 ?.map { it.trim() }
@@ -593,6 +617,41 @@ class AudraPreferences(private val context: Context) {
             it.remove(Keys.CONNECT_PAIR_CODE)
             it.remove(Keys.CONNECT_LAN_HOST)
             it.remove(Keys.CONNECT_LAN_PORT)
+        }
+    }
+
+    suspend fun saveCloudSession(
+        accessToken: String,
+        refreshToken: String,
+        expiresAtMs: Long,
+        userId: String,
+        email: String,
+        displayName: String,
+        avatarColor: String,
+        favoriteArtists: List<String>
+    ) {
+        context.audraDataStore.edit {
+            it[Keys.CLOUD_ACCESS_TOKEN] = AudraKeystoreCrypto.encrypt(accessToken)
+            it[Keys.CLOUD_REFRESH_TOKEN] = AudraKeystoreCrypto.encrypt(refreshToken)
+            it[Keys.CLOUD_EXPIRES_AT_MS] = expiresAtMs
+            it[Keys.CLOUD_USER_ID] = userId
+            it[Keys.CLOUD_EMAIL] = email
+            it[Keys.CLOUD_DISPLAY_NAME] = displayName
+            it[Keys.CLOUD_AVATAR_COLOR] = avatarColor
+            it[Keys.CLOUD_FAVORITE_ARTISTS] = favoriteArtists.joinToString("\n")
+        }
+    }
+
+    suspend fun clearCloudSession() {
+        context.audraDataStore.edit {
+            it.remove(Keys.CLOUD_ACCESS_TOKEN)
+            it.remove(Keys.CLOUD_REFRESH_TOKEN)
+            it.remove(Keys.CLOUD_EXPIRES_AT_MS)
+            it.remove(Keys.CLOUD_USER_ID)
+            it.remove(Keys.CLOUD_EMAIL)
+            it.remove(Keys.CLOUD_DISPLAY_NAME)
+            it.remove(Keys.CLOUD_AVATAR_COLOR)
+            it.remove(Keys.CLOUD_FAVORITE_ARTISTS)
         }
     }
 }
