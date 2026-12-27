@@ -47,6 +47,9 @@ export function Footer() {
             <Link href="/changelog" className="hover:text-[var(--text-primary)]">
               Changelog
             </Link>
+            <Link href="/privacy" className="hover:text-[var(--text-primary)]">
+              Privacy
+            </Link>
             <a
               href={AUDRA_LINKS.repo}
               target="_blank"
