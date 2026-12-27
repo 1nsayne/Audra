@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 sealed interface AudraDeepLinkEvent {
     data class SpotifyOAuthCallback(val uri: Uri) : AudraDeepLinkEvent
+    data class TidalOAuthCallback(val uri: Uri) : AudraDeepLinkEvent
     data class AudraCloudOAuthCallback(val uri: Uri) : AudraDeepLinkEvent
     data class SharedSpotifyLink(val url: String) : AudraDeepLinkEvent
 }
@@ -21,6 +22,10 @@ object AudraDeepLinkBus {
         val data = intent.data
         if (data != null && data.scheme == "audra" && data.host == "spotify-callback") {
             _events.tryEmit(AudraDeepLinkEvent.SpotifyOAuthCallback(data))
+            return
+        }
+        if (data != null && data.scheme == "audra" && data.host == "tidal-callback") {
+            _events.tryEmit(AudraDeepLinkEvent.TidalOAuthCallback(data))
             return
         }
         if (data != null && data.scheme == "audra" && data.host == "auth-callback") {

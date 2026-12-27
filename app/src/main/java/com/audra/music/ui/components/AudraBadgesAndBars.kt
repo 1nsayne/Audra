@@ -78,11 +78,12 @@ fun QualityBadge(
         QualityTier.STANDARD -> AudraTextSecondary
     }
 
+    val originSuffix = format.sourceOrigin?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
     val label = if (compact) {
         if (format.bitDepth != null) "${format.codec} ${format.bitDepth}/${format.sampleRateHz / 1000}k"
         else "${format.codec} ${format.bitrateKbps}k"
     } else {
-        "${format.qualityTier.badge}  •  ${format.compactSpec}"
+        "${format.qualityTier.badge}  •  ${format.compactSpec}$originSuffix"
     }
 
     Row(

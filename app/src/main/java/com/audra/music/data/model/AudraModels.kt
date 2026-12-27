@@ -42,7 +42,8 @@ data class AudioFormatInfo(
     val sampleRateHz: Int,
     val bitrateKbps: Int,
     val qualityTier: QualityTier,
-    val bitPerfectEligible: Boolean = true
+    val bitPerfectEligible: Boolean = true,
+    val sourceOrigin: String? = null
 ) {
     val sampleRateLabel: String
         get() {
@@ -637,7 +638,7 @@ enum class StreamQualityPreset(
 ) {
     LOSSLESS(
         label = "Lossless",
-        subtitle = "Best available, bit-exact where available · 300+ MB/hr",
+        subtitle = "True FLAC when available · Max OPUS 160k / 256k on YouTube",
         maxBitrateKbps = Int.MAX_VALUE
     ),
     HIGH(
@@ -859,8 +860,33 @@ enum class LibraryFastScrollMode(val label: String) {
 
 @Immutable
 data class ExtendedSettings(
-    // Downloads
+    // Downloads & Lossless Audio Sources (Stash-style priority chain & token-only account auth)
     val downloadQuality: String = "Lossless",
+    val losslessAudioEnabled: Boolean = true,
+    val lossyFallbackEnabled: Boolean = true,
+    val losslessPreferOpusDownloads: Boolean = true,
+    val losslessInternetArchiveEnabled: Boolean = true,
+    // 1. Audra Desktop PC Wi-Fi Lossless Server
+    val pcLosslessEnabled: Boolean = false,
+    val pcLosslessUrl: String = "",
+    val pcLosslessToken: String = "",
+    val pcLosslessServerName: String = "",
+    // 2. Jellyfin Account (stores minted AccessToken ONLY — never stores password!)
+    val jellyfinEnabled: Boolean = false,
+    val jellyfinServerUrl: String = "",
+    val jellyfinUserId: String = "",
+    val jellyfinUserName: String = "",
+    val jellyfinAccessToken: String = "",
+    // 3. Official TIDAL OAuth 2.1 PKCE Account (stores OAuth token ONLY — never password!)
+    val tidalClientId: String = "",
+    val tidalAccessToken: String = "",
+    val tidalRefreshToken: String = "",
+    val tidalUserName: String = "",
+    // 4. Navidrome / OpenSubsonic Server
+    val subsonicEnabled: Boolean = false,
+    val subsonicServerUrl: String = "",
+    val subsonicUsername: String = "",
+    val subsonicPassword: String = "",
     val fileFolderTemplate: String = "{artist} - {title}",
     val playlistTemplate: String = "{artist} - {title}",
     val keepPlaylistsUpdated: Boolean = false,

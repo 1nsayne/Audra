@@ -130,6 +130,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class SettingsSubPage(val title: String) {
+    LOSSLESS("Lossless Audio"),
     DOWNLOADS("Downloads"),
     PLAYBACK("Playback"),
     CONTENT("Content Preferences"),
@@ -506,7 +507,16 @@ fun SettingsSubPageHost(
     onImportDataJson: (String) -> Unit,
     onResetListeningStats: () -> Unit,
     onBuildDiagnosticLog: () -> String,
-    onShowToast: (String) -> Unit
+    onShowToast: (String) -> Unit,
+    onConnectPcLossless: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onDisconnectPcLossless: () -> Unit = {},
+    onSignInJellyfin: (String, String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _, _ -> },
+    onSignOutJellyfin: () -> Unit = {},
+    onStartTidalOAuth: (String) -> Unit = {},
+    onSignOutTidal: () -> Unit = {},
+    onTestSubsonicServer: (String, String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _, _ -> },
+    onDisconnectSubsonicServer: () -> Unit = {},
+    onPlayLosslessRadio: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val palette = LocalAudraPalette.current
@@ -604,6 +614,563 @@ fun SettingsSubPageHost(
         }
 
         when (page) {
+            SettingsSubPage.LOSSLESS -> {
+                item {
+                    SubCard(sectionLabel = "WHERE LOSSLESS COMES FROM (PRIORITY ORDER)") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = "Audra checks your connected lossless sources in order and streams/downloads the first true FLAC match. No shared passwords or third-party relays — only your own accounts & legal FLAC sources.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                            val chainText = buildList {
+                                add("1. Local Hi-Res")
+                                if (ext.pcLosslessEnabled && ext.pcLosslessUrl.isNotBlank()) add("2. PC Wi-Fi FLAC")
+                                if (ext.jellyfinEnabled && ext.jellyfinAccessToken.isNotBlank()) add("Jellyfin FLAC")
+                                if (ext.subsonicEnabled && ext.subsonicServerUrl.isNotBlank()) add("Navidrome FLAC")
+                                if (ext.losslessInternetArchiveEnabled) add("Archive FLAC")
+                                add(if (ext.lossyFallbackEnabled) "Fallback: YouTube OPUS 160k" else "Strict: Wait for lossless")
+                            }.joinToString("  →  ")
+                            Text(
+                                text = chainText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.primaryGlow
+                            )
+                        }
+                        SubDivider()
+                        SubSwitchRow(
+                            icon = Icons.Rounded.GraphicEq,
+                            title = "Lossless audio mode",
+                            subtitle = "Prioritize true 16-bit/24-bit FLAC from your connected accounts & local files",
+                            checked = ext.losslessAudioEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateSettings {
+                                    it.copy(
+                                        wifiStreamingQuality = if (enabled) com.audra.music.data.model.StreamQualityPreset.LOSSLESS else it.wifiStreamingQuality,
+                                        extended = it.extended.copy(
+                                            losslessAudioEnabled = enabled,
+                                            downloadQuality = if (enabled) "Lossless" else it.extended.downloadQuality
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                        SubDivider()
+                        SubSwitchRow(
+                            icon = Icons.Rounded.Tune,
+                            title = "Lossy fallback",
+                            subtitle = if (ext.lossyFallbackEnabled) {
+                                "On · If no lossless source has the song, stream & download OPUS 160k / AAC from YouTube instead"
+                            } else {
+                                "Off · Downloads wait for a true FLAC source and pause as \"Waiting for lossless\""
+                            },
+                            checked = ext.lossyFallbackEnabled,
+                            onCheckedChange = { v -> updateExt { it.copy(lossyFallbackEnabled = v) } }
+                        )
+                        SubDivider()
+                        SubSwitchRow(
+                            icon = Icons.Rounded.Download,
+                            title = "OPUS 160k max fallback downloads",
+                            subtitle = if (ext.losslessPreferOpusDownloads) {
+                                "On · Fallback YouTube downloads use OPUS 160k (48 kHz) instead of AAC 129k"
+                            } else {
+                                "Off · Fallback YouTube downloads use universal .m4a (AAC 129k)"
+                            },
+                            checked = ext.losslessPreferOpusDownloads,
+                            enabled = ext.losslessAudioEnabled && ext.lossyFallbackEnabled,
+                            onCheckedChange = { v -> updateExt { it.copy(losslessPreferOpusDownloads = v) } }
+                        )
+                        SubDivider()
+                        val dlQualities = listOf("Lossless", "High", "Normal")
+                        SubSegmentedBlock(
+                            icon = Icons.Rounded.FileDownload,
+                            title = "Download quality",
+                            subtitle = when (ext.downloadQuality) {
+                                "Lossless" -> "True FLAC (connected lossless sources) · OPUS 160k fallback"
+                                "High" -> "Up to 256 kbps (.m4a universal compatibility)"
+                                else -> "128 kbps (.m4a space-saving)"
+                            },
+                            options = dlQualities,
+                            selected = ext.downloadQuality,
+                            onSelect = { q -> updateExt { it.copy(downloadQuality = q) } }
+                        )
+                    }
+                }
+
+                // 1. Audra Desktop PC Wi-Fi Lossless Server
+                item {
+                    var pcUrl by remember(ext.pcLosslessUrl) { mutableStateOf(ext.pcLosslessUrl) }
+                    var pcPin by remember(ext.pcLosslessToken) { mutableStateOf(ext.pcLosslessToken) }
+                    var pcBusy by remember { mutableStateOf(false) }
+                    var pcMsg by remember { mutableStateOf<String?>(null) }
+                    var pcOk by remember { mutableStateOf(false) }
+                    val isPcConnected = ext.pcLosslessEnabled && ext.pcLosslessUrl.isNotBlank()
+
+                    SubCard(sectionLabel = "1. AUDRA DESKTOP WI-FI LOSSLESS (PC ↔ PHONE)") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = if (isPcConnected) {
+                                    "Connected to ${ext.pcLosslessServerName.ifBlank { ext.pcLosslessUrl }} · Streaming raw bit-exact FLAC from your PC over Wi-Fi."
+                                } else {
+                                    "Turn on \"Share PC Lossless Library over Wi-Fi\" in Audra Desktop Settings, then paste your PC URL & 6-digit PIN here."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isPcConnected) Color(0xFF34D399) else palette.textSecondary
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = pcUrl,
+                                    onValueChange = { pcUrl = it },
+                                    label = { Text("PC URL (http://192.168.x.x:45330)") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.6f),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary,
+                                        focusedBorderColor = palette.primaryGlow,
+                                        unfocusedBorderColor = palette.borderColor,
+                                        focusedLabelColor = palette.primaryGlow,
+                                        unfocusedLabelColor = palette.textSecondary
+                                    )
+                                )
+                                OutlinedTextField(
+                                    value = pcPin,
+                                    onValueChange = { pcPin = it },
+                                    label = { Text("PIN") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.8f),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary,
+                                        focusedBorderColor = palette.primaryGlow,
+                                        unfocusedBorderColor = palette.borderColor,
+                                        focusedLabelColor = palette.primaryGlow,
+                                        unfocusedLabelColor = palette.textSecondary
+                                    )
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = pcMsg ?: if (isPcConnected) "Bit-exact FLAC active" else "Zero cloud cost · Same Wi-Fi / Tailscale",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when {
+                                        pcMsg != null && pcOk -> Color(0xFF34D399)
+                                        pcMsg != null && !pcOk -> Color(0xFFF87171)
+                                        else -> palette.textSecondary
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (isPcConnected) {
+                                        TextButton(onClick = onDisconnectPcLossless) {
+                                            Text("Disconnect", color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(palette.primaryGlow)
+                                            .clickable(enabled = !pcBusy) {
+                                                pcBusy = true
+                                                pcMsg = "Connecting to PC…"
+                                                onConnectPcLossless(pcUrl, pcPin) { ok, msg ->
+                                                    pcBusy = false
+                                                    pcOk = ok
+                                                    pcMsg = msg
+                                                    onShowToast(msg)
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = if (pcBusy) "Checking…" else "Connect PC",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.Black
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Jellyfin Account (Token-Only Auth — password sent ONCE, never stored!)
+                item {
+                    var jfUrl by remember(ext.jellyfinServerUrl) { mutableStateOf(ext.jellyfinServerUrl) }
+                    var jfUser by remember(ext.jellyfinUserName) { mutableStateOf(ext.jellyfinUserName) }
+                    var jfPass by remember { mutableStateOf("") }
+                    var jfBusy by remember { mutableStateOf(false) }
+                    var jfMsg by remember { mutableStateOf<String?>(null) }
+                    var jfOk by remember { mutableStateOf(false) }
+                    val isJfConnected = ext.jellyfinEnabled && ext.jellyfinAccessToken.isNotBlank()
+
+                    SubCard(sectionLabel = "2. YOUR JELLYFIN ACCOUNT (TOKEN ONLY)") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = if (isJfConnected) {
+                                    "Signed in as ${ext.jellyfinUserName.ifBlank { "Jellyfin User" }} on ${ext.jellyfinServerUrl} · Token stored (password never saved)."
+                                } else {
+                                    "Your password is sent once to your Jellyfin server to mint an official AccessToken. Audra stores the token, not your password."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isJfConnected) Color(0xFF34D399) else palette.textSecondary
+                            )
+                            if (!isJfConnected) {
+                                OutlinedTextField(
+                                    value = jfUrl,
+                                    onValueChange = { jfUrl = it },
+                                    label = { Text("Jellyfin Server URL (https://jellyfin.example.com)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary,
+                                        focusedBorderColor = palette.primaryGlow,
+                                        unfocusedBorderColor = palette.borderColor,
+                                        focusedLabelColor = palette.primaryGlow,
+                                        unfocusedLabelColor = palette.textSecondary
+                                    )
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedTextField(
+                                        value = jfUser,
+                                        onValueChange = { jfUser = it },
+                                        label = { Text("Username") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = palette.textPrimary,
+                                            unfocusedTextColor = palette.textPrimary,
+                                            focusedBorderColor = palette.primaryGlow,
+                                            unfocusedBorderColor = palette.borderColor,
+                                            focusedLabelColor = palette.primaryGlow,
+                                            unfocusedLabelColor = palette.textSecondary
+                                        )
+                                    )
+                                    OutlinedTextField(
+                                        value = jfPass,
+                                        onValueChange = { jfPass = it },
+                                        label = { Text("Password (not saved)") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = palette.textPrimary,
+                                            unfocusedTextColor = palette.textPrimary,
+                                            focusedBorderColor = palette.primaryGlow,
+                                            unfocusedBorderColor = palette.borderColor,
+                                            focusedLabelColor = palette.primaryGlow,
+                                            unfocusedLabelColor = palette.textSecondary
+                                        )
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = jfMsg ?: if (isJfConnected) "Bit-exact raw FLAC active" else "Streams static=true raw FLAC",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when {
+                                        jfMsg != null && jfOk -> Color(0xFF34D399)
+                                        jfMsg != null && !jfOk -> Color(0xFFF87171)
+                                        else -> palette.textSecondary
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2
+                                )
+                                if (isJfConnected) {
+                                    TextButton(onClick = onSignOutJellyfin) {
+                                        Text("Sign out", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(palette.primaryGlow)
+                                            .clickable(enabled = !jfBusy) {
+                                                jfBusy = true
+                                                jfMsg = "Signing in & minting token…"
+                                                onSignInJellyfin(jfUrl, jfUser, jfPass) { ok, msg ->
+                                                    jfBusy = false
+                                                    jfOk = ok
+                                                    jfMsg = msg
+                                                    if (ok) jfPass = ""
+                                                    onShowToast(msg)
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = if (jfBusy) "Signing in…" else "Connect Jellyfin",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.Black
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Official TIDAL Account (OAuth 2.1 PKCE — browser sign-in, token only!)
+                item {
+                    var tidalClientIdInput by remember(ext.tidalClientId) { mutableStateOf(ext.tidalClientId) }
+                    val isTidalConnected = ext.tidalAccessToken.isNotBlank()
+
+                    SubCard(sectionLabel = "3. YOUR TIDAL ACCOUNT (OFFICIAL OAUTH 2.1)") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = if (isTidalConnected) {
+                                    "Connected as ${ext.tidalUserName.ifBlank { "TIDAL Member" }} via official OAuth 2.1 PKCE (token stored, no password)."
+                                } else {
+                                    "Connect your existing TIDAL account in your browser using your free TIDAL Developer Client ID (redirect URI: audra://tidal-callback)."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isTidalConnected) Color(0xFF34D399) else palette.textSecondary
+                            )
+                            if (!isTidalConnected) {
+                                OutlinedTextField(
+                                    value = tidalClientIdInput,
+                                    onValueChange = { tidalClientIdInput = it },
+                                    label = { Text("TIDAL Developer Client ID (developer.tidal.com)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary,
+                                        focusedBorderColor = palette.primaryGlow,
+                                        unfocusedBorderColor = palette.borderColor,
+                                        focusedLabelColor = palette.primaryGlow,
+                                        unfocusedLabelColor = palette.textSecondary
+                                    )
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (isTidalConnected) "Official TIDAL OAuth linked" else "Opens login.tidal.com securely",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isTidalConnected) {
+                                    TextButton(onClick = onSignOutTidal) {
+                                        Text("Disconnect", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(palette.primaryGlow)
+                                            .clickable { onStartTidalOAuth(tidalClientIdInput) }
+                                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = "Connect TIDAL",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.Black
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. Navidrome / OpenSubsonic Account
+                item {
+                    var serverUrl by remember(ext.subsonicServerUrl) { mutableStateOf(ext.subsonicServerUrl) }
+                    var username by remember(ext.subsonicUsername) { mutableStateOf(ext.subsonicUsername) }
+                    var password by remember(ext.subsonicPassword) { mutableStateOf(ext.subsonicPassword) }
+                    var testing by remember { mutableStateOf(false) }
+                    var statusText by remember { mutableStateOf<String?>(null) }
+                    var statusOk by remember { mutableStateOf(false) }
+                    val isSubConnected = ext.subsonicEnabled && ext.subsonicServerUrl.isNotBlank()
+
+                    SubCard(sectionLabel = "4. YOUR NAVIDROME / OPENSUBSONIC ACCOUNT") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = serverUrl,
+                                onValueChange = { serverUrl = it },
+                                label = { Text("Server URL (e.g. http://192.168.1.5:4533)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = palette.textPrimary,
+                                    unfocusedTextColor = palette.textPrimary,
+                                    focusedBorderColor = palette.primaryGlow,
+                                    unfocusedBorderColor = palette.borderColor,
+                                    focusedLabelColor = palette.primaryGlow,
+                                    unfocusedLabelColor = palette.textSecondary
+                                )
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = username,
+                                    onValueChange = { username = it },
+                                    label = { Text("Username") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary,
+                                        focusedBorderColor = palette.primaryGlow,
+                                        unfocusedBorderColor = palette.borderColor,
+                                        focusedLabelColor = palette.primaryGlow,
+                                        unfocusedLabelColor = palette.textSecondary
+                                    )
+                                )
+                                OutlinedTextField(
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    label = { Text("Password") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary,
+                                        focusedBorderColor = palette.primaryGlow,
+                                        unfocusedBorderColor = palette.borderColor,
+                                        focusedLabelColor = palette.primaryGlow,
+                                        unfocusedLabelColor = palette.textSecondary
+                                    )
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = statusText ?: if (isSubConnected) {
+                                        "Connected · ${ext.subsonicServerUrl}"
+                                    } else {
+                                        "Streams raw bit-exact FLAC (format=raw)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when {
+                                        statusText != null && statusOk -> Color(0xFF34D399)
+                                        statusText != null && !statusOk -> Color(0xFFF87171)
+                                        isSubConnected -> Color(0xFF34D399)
+                                        else -> palette.textSecondary
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (isSubConnected) {
+                                        TextButton(onClick = onDisconnectSubsonicServer) {
+                                            Text("Sign out", color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(palette.primaryGlow)
+                                            .clickable(enabled = !testing) {
+                                                testing = true
+                                                statusText = "Testing connection…"
+                                                onTestSubsonicServer(serverUrl, username, password) { ok, msg ->
+                                                    testing = false
+                                                    statusOk = ok
+                                                    statusText = msg
+                                                    onShowToast(msg)
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = if (testing) "Testing…" else "Connect",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.Black
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. Free Legal Lossless Catalog (Internet Archive + Radio Paradise FLAC)
+                item {
+                    SubCard(sectionLabel = "5. FREE LEGAL LOSSLESS SOURCES (FLAC)") {
+                        SubSwitchRow(
+                            icon = Icons.Rounded.MusicNote,
+                            title = "Internet Archive FLAC in Search",
+                            subtitle = "Include free legal 16-bit & 24-bit FLAC recordings in search for lossless streaming & .flac downloads",
+                            checked = ext.losslessInternetArchiveEnabled,
+                            enabled = ext.losslessAudioEnabled,
+                            onCheckedChange = { v -> updateExt { it.copy(losslessInternetArchiveEnabled = v) } }
+                        )
+                        SubDivider()
+                        SubNavRow(
+                            icon = Icons.Rounded.Headphones,
+                            title = "Radio Paradise — Main Mix",
+                            subtitle = "Live free 16-bit / 44.1 kHz CD-quality FLAC stream",
+                            trailing = "Play FLAC",
+                            onClick = { onPlayLosslessRadio(0) }
+                        )
+                        SubDivider()
+                        SubNavRow(
+                            icon = Icons.Rounded.Headphones,
+                            title = "Radio Paradise — Mellow Mix",
+                            subtitle = "Warm acoustic 16-bit / 44.1 kHz FLAC live stream",
+                            trailing = "Play FLAC",
+                            onClick = { onPlayLosslessRadio(1) }
+                        )
+                    }
+                }
+            }
+
             SettingsSubPage.DOWNLOADS -> {
                 item {
                     SubCard(sectionLabel = "QUALITY & NETWORK") {
@@ -612,13 +1179,21 @@ fun SettingsSubPageHost(
                             icon = Icons.Rounded.Download,
                             title = "Download quality",
                             subtitle = when (ext.downloadQuality) {
-                                "Lossless" -> "~35 MB per track, highest available stream"
-                                "High" -> "~8 MB per track, crisp 256 kbps audio"
-                                else -> "~4 MB per track, space-saving 128 kbps"
+                                "Lossless" -> "True FLAC (lossless sources) · Max OPUS 160k / 256k (YouTube)"
+                                "High" -> "~8 MB per track · crisp 256 kbps (.m4a universal)"
+                                else -> "~4 MB per track · space-saving 128 kbps (.m4a)"
                             },
                             options = qualities,
                             selected = ext.downloadQuality,
                             onSelect = { q -> updateExt { it.copy(downloadQuality = q) } }
+                        )
+                        SubDivider()
+                        SubSwitchRow(
+                            icon = Icons.Rounded.GraphicEq,
+                            title = "OPUS 160k max quality downloads",
+                            subtitle = "Use 48 kHz OPUS 160k (instead of 129k AAC) when Download quality is set to Lossless",
+                            checked = ext.losslessPreferOpusDownloads,
+                            onCheckedChange = { v -> updateExt { it.copy(losslessPreferOpusDownloads = v) } }
                         )
                         SubDivider()
                         SubNavRow(

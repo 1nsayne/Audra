@@ -122,9 +122,11 @@ import com.audra.music.data.playlists.CustomPlaylistStore
 import com.audra.music.data.prefs.AudraPreferences
 import com.audra.music.data.remote.AudraDeepLinkBus
 import com.audra.music.data.remote.AudraDeepLinkEvent
+import com.audra.music.data.remote.LosslessAudioClient
 import com.audra.music.data.remote.LrclibClient
 import com.audra.music.data.remote.SpotifyClient
 import com.audra.music.data.remote.SpotifyOAuthPkce
+import com.audra.music.data.remote.TidalOAuthPkce
 import com.audra.music.data.remote.YouTubeMusicClient
 import com.audra.music.data.repository.SampleCatalog
 import com.audra.music.player.ArtworkPaletteExtractor
@@ -285,6 +287,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = AudraPreferences(appContext)
     private val localRepository = LocalMusicRepository(appContext)
     private val ytMusicClient = YouTubeMusicClient()
+    private val losslessClient = LosslessAudioClient()
+    private val tidalOAuth = TidalOAuthPkce()
     private val spotifyClient = SpotifyClient(appContext)
     private val lrclibClient = LrclibClient(appContext)
     private val downloadManager = OfflineDownloadManager(appContext)
@@ -3215,6 +3219,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             AudraDeepLinkBus.events.collect { event ->
                 when (event) {
                     is AudraDeepLinkEvent.SpotifyOAuthCallback -> handleSpotifyOAuthCallback(event.uri)
+                    is AudraDeepLinkEvent.TidalOAuthCallback -> handleTidalOAuthCallback(event.uri)
                     is AudraDeepLinkEvent.AudraCloudOAuthCallback -> handleAudraCloudOAuthCallback(event.uri)
                     is AudraDeepLinkEvent.SharedSpotifyLink -> importSpotifyPlaylistLink(event.url)
                 }
@@ -4480,14 +4485,18 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             Player.REPEAT_MODE_OFF
         }
 
-        // Case 1: Local or Offline-Downloaded track (0ms when cached, fast 1-time loudness lock on first play)
+        // Case 1: Local, Offline-Downloaded, or Direct Lossless HTTP Stream (FLAC / OpenSubsonic / Radio Paradise)
         if (!resolvedTrack.mediaUri.isNullOrBlank()) {
             val mediaUri = resolvedTrack.mediaUri
-            val knownLoudnessDb = downloadManager.getStoredLoudnessDb(resolvedTrack.id)
-                ?: trackLoudnessAnalyzer.getCachedLoudnessDb(mediaUri)
+            val isRemoteStream = mediaUri.startsWith("http://", ignoreCase = true) ||
+                mediaUri.startsWith("https://", ignoreCase = true)
+            val knownLoudnessDb = if (isRemoteStream) null else {
+                downloadManager.getStoredLoudnessDb(resolvedTrack.id)
+                    ?: trackLoudnessAnalyzer.getCachedLoudnessDb(mediaUri)
+            }
             val normActive = _uiState.value.audioEngine.let { it.loudnessNormalization && !it.bitPerfectEnabled }
 
-            if (knownLoudnessDb != null || !normActive) {
+            if (isRemoteStream || knownLoudnessDb != null || !normActive) {
                 _uiState.update { it.copy(isResolvingStream = false) }
                 mc.setMediaItem(resolvedTrack.toMediaItem(mediaUri, knownLoudnessDb))
                 mc.prepare()
@@ -4647,7 +4656,21 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val activeMaxBitrate = activeStreamingMaxBitrateKbps()
-                val stream = ytMusicClient.resolveAudioStream(
+                val extStream = _uiState.value.settings.extended
+                val connectedLosslessUpgrade = if (
+                    extStream.losslessAudioEnabled &&
+                    activeMaxBitrate == Int.MAX_VALUE &&
+                    (extStream.pcLosslessEnabled || extStream.jellyfinEnabled || extStream.subsonicEnabled)
+                ) {
+                    withTimeoutOrNull(2_400L) {
+                        losslessClient.resolveFirstConnectedLosslessMatch(
+                            ext = extStream,
+                            title = resolvedTrack.title,
+                            artist = resolvedTrack.artist
+                        )
+                    }
+                } else null
+                val stream = connectedLosslessUpgrade ?: ytMusicClient.resolveAudioStream(
                     videoId = videoId,
                     forceRefresh = forceFreshStream,
                     skipFastPath = forceFreshStream,
@@ -5434,7 +5457,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val addedTracks = mutableListOf<Track>()
         for (track in tracks) {
             if (track.source == AudioSource.LOCAL || track.isDownloaded) continue
-            if (track.youtubeVideoId.isNullOrBlank()) continue
+            val isDirectDownloadableHttp = track.mediaUri?.let {
+                (it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)) &&
+                    !track.id.startsWith("rp_flac_")
+            } == true
+            if (track.youtubeVideoId.isNullOrBlank() && !isDirectDownloadableHttp) continue
             if (downloadQueueMap.containsKey(track.id)) continue
 
             val (stagedBytes, stagedTotal) = downloadManager.getStagedBytes(track.id)
@@ -5453,8 +5480,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (addedTracks.isEmpty()) {
-            if (tracks.size == 1 && tracks.first().youtubeVideoId.isNullOrBlank()) {
-                _uiState.update { it.copy(snackbarMessage = "Search a live YouTube Music song to download offline") }
+            if (tracks.size == 1 && tracks.first().id.startsWith("rp_flac_")) {
+                _uiState.update { it.copy(snackbarMessage = "Live lossless radio streams cannot be downloaded") }
+            } else if (tracks.size == 1 && tracks.first().youtubeVideoId.isNullOrBlank()) {
+                _uiState.update { it.copy(snackbarMessage = "Search a song or lossless FLAC track to download offline") }
             }
             return
         }
@@ -5604,7 +5633,11 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         val initialItem = downloadQueueMap[trackId] ?: return
         val track = initialItem.track
         val videoId = track.youtubeVideoId
-        if (videoId.isNullOrBlank()) {
+        val directHttpUri = track.mediaUri?.takeIf {
+            (it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)) &&
+                !track.id.startsWith("rp_flac_")
+        }
+        if (videoId.isNullOrBlank() && directHttpUri.isNullOrBlank()) {
             downloadQueueMap.remove(trackId)
             activeDownloadJobs.remove(trackId)
             syncDownloadQueueUi(persist = true)
@@ -5648,17 +5681,75 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                             statusDetail = if (forceRefreshUrl) "Refreshing link…" else if (it.downloadedBytes > 0L) "Resuming…" else "Preparing…"
                         )
                     }
-                    val dlMaxBitrate = when (_uiState.value.settings.extended.downloadQuality) {
+                    val extDlCfg = _uiState.value.settings.extended
+                    val dlQuality = extDlCfg.downloadQuality
+                    val dlMaxBitrate = when (dlQuality) {
                         "Normal" -> 128
                         "High" -> 256
                         else -> Int.MAX_VALUE
                     }
-                    cachedStream = ytMusicClient.resolveAudioStream(
-                        videoId = videoId,
-                        forceRefresh = forceRefreshUrl,
-                        preferM4a = true,
-                        maxBitrateKbps = dlMaxBitrate
-                    )
+                    cachedStream = if (!directHttpUri.isNullOrBlank()) {
+                        val extStr = when (track.format.codec.uppercase()) {
+                            "FLAC" -> "flac"
+                            "WAV" -> "wav"
+                            "OPUS" -> "webm"
+                            "MP3" -> "mp3"
+                            else -> if (directHttpUri.contains(".flac", ignoreCase = true)) "flac" else "m4a"
+                        }
+                        val mimeStr = when (extStr) {
+                            "flac" -> "audio/flac"
+                            "wav" -> "audio/wav"
+                            "webm" -> "audio/webm"
+                            "mp3" -> "audio/mpeg"
+                            else -> "audio/mp4"
+                        }
+                        com.audra.music.data.remote.ResolvedAudioStream(
+                            streamUrl = directHttpUri,
+                            mimeType = mimeStr,
+                            fileExtension = extStr,
+                            formatInfo = track.format,
+                            durationSec = track.durationSec
+                        )
+                    } else {
+                        val connectedLosslessDl = if (
+                            dlQuality == "Lossless" &&
+                            extDlCfg.losslessAudioEnabled &&
+                            (extDlCfg.pcLosslessEnabled || extDlCfg.jellyfinEnabled || extDlCfg.subsonicEnabled)
+                        ) {
+                            withTimeoutOrNull(3_200L) {
+                                losslessClient.resolveFirstConnectedLosslessMatch(
+                                    ext = extDlCfg,
+                                    title = track.title,
+                                    artist = track.artist
+                                )
+                            }
+                        } else null
+
+                        // Stash-style strict lossless mode: if Lossy fallback is OFF and no lossless source
+                        // can serve FLAC, keep the download paused as "Waiting for lossless" instead of saving lossy.
+                        if (connectedLosslessDl == null && dlQuality == "Lossless" && !extDlCfg.lossyFallbackEnabled) {
+                            activeDownloadJobs.remove(trackId)
+                            downloadQueueMap[trackId]?.let { cur ->
+                                downloadQueueMap[trackId] = cur.copy(
+                                    status = DownloadTaskStatus.PAUSED_BY_USER,
+                                    statusDetail = "Waiting for lossless · Turn on Lossy fallback for OPUS/AAC"
+                                )
+                            }
+                            syncDownloadQueueUi(persist = true)
+                            _uiState.update {
+                                it.copy(snackbarMessage = "\"${track.title}\" waiting for lossless (Lossy fallback is off)")
+                            }
+                            pumpDownloadQueue()
+                            return
+                        }
+
+                        connectedLosslessDl ?: ytMusicClient.resolveAudioStream(
+                            videoId = videoId!!,
+                            forceRefresh = forceRefreshUrl,
+                            preferM4a = !(dlQuality == "Lossless" && extDlCfg.losslessAudioEnabled && extDlCfg.losslessPreferOpusDownloads),
+                            maxBitrateKbps = dlMaxBitrate
+                        )
+                    }
                     forceRefreshUrl = false
                 }
 
@@ -6400,9 +6491,49 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         val artistsDef = async { ytMusicClient.searchArtists(trimmed, limit = 6) }
                         val albumsDef = async { ytMusicClient.searchAlbums(trimmed, limit = 8) }
                         val playlistsDef = async { ytMusicClient.searchCommunityPlaylists(trimmed, limit = 8) }
+                        val extSearch = _uiState.value.settings.extended
+                        val losslessDef = async {
+                            if (!extSearch.losslessAudioEnabled) emptyList()
+                            else {
+                                val pc = if (extSearch.pcLosslessEnabled && extSearch.pcLosslessUrl.isNotBlank()) {
+                                    withTimeoutOrNull(2_000L) {
+                                        losslessClient.searchPcLossless(extSearch.pcLosslessUrl, extSearch.pcLosslessToken, trimmed, limit = 4)
+                                    }.orEmpty()
+                                } else emptyList()
+                                val jf = if (extSearch.jellyfinEnabled && extSearch.jellyfinServerUrl.isNotBlank() && extSearch.jellyfinAccessToken.isNotBlank()) {
+                                    withTimeoutOrNull(2_500L) {
+                                        losslessClient.searchJellyfinLossless(
+                                            extSearch.jellyfinServerUrl,
+                                            extSearch.jellyfinUserId,
+                                            extSearch.jellyfinAccessToken,
+                                            trimmed,
+                                            limit = 4
+                                        )
+                                    }.orEmpty()
+                                } else emptyList()
+                                val sub = if (extSearch.subsonicEnabled && extSearch.subsonicServerUrl.isNotBlank()) {
+                                    withTimeoutOrNull(2_500L) {
+                                        losslessClient.searchSubsonicLossless(
+                                            extSearch.subsonicServerUrl,
+                                            extSearch.subsonicUsername,
+                                            extSearch.subsonicPassword,
+                                            trimmed,
+                                            limit = 4
+                                        )
+                                    }.orEmpty()
+                                } else emptyList()
+                                val ia = if (extSearch.losslessInternetArchiveEnabled) {
+                                    withTimeoutOrNull(3_200L) {
+                                        losslessClient.searchInternetArchiveFlac(trimmed, limit = 3)
+                                    }.orEmpty()
+                                } else emptyList()
+                                (pc + jf + sub + ia).take(6)
+                            }
+                        }
 
                         val general = generalDef.await()
-                        val songs = (general.songs + songsDef.await())
+                        val losslessHits = losslessDef.await()
+                        val songs = (general.songs + songsDef.await() + losslessHits)
                             .distinctBy { it.youtubeVideoId ?: it.id }
                             .enrich()
                         val songVidIds = songs.mapNotNull { it.youtubeVideoId }.toSet()
@@ -6445,8 +6576,48 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     SearchCategoryTab.SONGS -> {
                         val generalDef = async { ytMusicClient.searchGeneral(trimmed, limit = 12) }
                         val songsDef = async { ytMusicClient.searchSongs(trimmed, limit = 25) }
+                        val extSearch = _uiState.value.settings.extended
+                        val losslessDef = async {
+                            if (!extSearch.losslessAudioEnabled) emptyList()
+                            else {
+                                val pc = if (extSearch.pcLosslessEnabled && extSearch.pcLosslessUrl.isNotBlank()) {
+                                    withTimeoutOrNull(2_000L) {
+                                        losslessClient.searchPcLossless(extSearch.pcLosslessUrl, extSearch.pcLosslessToken, trimmed, limit = 5)
+                                    }.orEmpty()
+                                } else emptyList()
+                                val jf = if (extSearch.jellyfinEnabled && extSearch.jellyfinServerUrl.isNotBlank() && extSearch.jellyfinAccessToken.isNotBlank()) {
+                                    withTimeoutOrNull(2_500L) {
+                                        losslessClient.searchJellyfinLossless(
+                                            extSearch.jellyfinServerUrl,
+                                            extSearch.jellyfinUserId,
+                                            extSearch.jellyfinAccessToken,
+                                            trimmed,
+                                            limit = 5
+                                        )
+                                    }.orEmpty()
+                                } else emptyList()
+                                val sub = if (extSearch.subsonicEnabled && extSearch.subsonicServerUrl.isNotBlank()) {
+                                    withTimeoutOrNull(2_500L) {
+                                        losslessClient.searchSubsonicLossless(
+                                            extSearch.subsonicServerUrl,
+                                            extSearch.subsonicUsername,
+                                            extSearch.subsonicPassword,
+                                            trimmed,
+                                            limit = 5
+                                        )
+                                    }.orEmpty()
+                                } else emptyList()
+                                val ia = if (extSearch.losslessInternetArchiveEnabled) {
+                                    withTimeoutOrNull(3_200L) {
+                                        losslessClient.searchInternetArchiveFlac(trimmed, limit = 4)
+                                    }.orEmpty()
+                                } else emptyList()
+                                (pc + jf + sub + ia).take(8)
+                            }
+                        }
                         val general = generalDef.await()
-                        val songs = (general.songs + songsDef.await())
+                        val losslessHits = losslessDef.await()
+                        val songs = (general.songs + songsDef.await() + losslessHits)
                             .distinctBy { it.youtubeVideoId ?: it.id }
                             .enrich()
                         val songVidIds = songs.mapNotNull { it.youtubeVideoId }.toSet()
@@ -7461,6 +7632,27 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             } else savedPlaylistTemplate
             ExtendedSettings(
                 downloadQuality = j.optString("downloadQuality", d.downloadQuality),
+                losslessAudioEnabled = j.optBoolean("losslessAudioEnabled", d.losslessAudioEnabled),
+                lossyFallbackEnabled = j.optBoolean("lossyFallbackEnabled", d.lossyFallbackEnabled),
+                losslessPreferOpusDownloads = j.optBoolean("losslessPreferOpusDownloads", d.losslessPreferOpusDownloads),
+                losslessInternetArchiveEnabled = j.optBoolean("losslessInternetArchiveEnabled", d.losslessInternetArchiveEnabled),
+                pcLosslessEnabled = j.optBoolean("pcLosslessEnabled", d.pcLosslessEnabled),
+                pcLosslessUrl = j.optString("pcLosslessUrl", d.pcLosslessUrl),
+                pcLosslessToken = j.optString("pcLosslessToken", d.pcLosslessToken),
+                pcLosslessServerName = j.optString("pcLosslessServerName", d.pcLosslessServerName),
+                jellyfinEnabled = j.optBoolean("jellyfinEnabled", d.jellyfinEnabled),
+                jellyfinServerUrl = j.optString("jellyfinServerUrl", d.jellyfinServerUrl),
+                jellyfinUserId = j.optString("jellyfinUserId", d.jellyfinUserId),
+                jellyfinUserName = j.optString("jellyfinUserName", d.jellyfinUserName),
+                jellyfinAccessToken = j.optString("jellyfinAccessToken", d.jellyfinAccessToken),
+                tidalClientId = j.optString("tidalClientId", d.tidalClientId),
+                tidalAccessToken = j.optString("tidalAccessToken", d.tidalAccessToken),
+                tidalRefreshToken = j.optString("tidalRefreshToken", d.tidalRefreshToken),
+                tidalUserName = j.optString("tidalUserName", d.tidalUserName),
+                subsonicEnabled = j.optBoolean("subsonicEnabled", d.subsonicEnabled),
+                subsonicServerUrl = j.optString("subsonicServerUrl", d.subsonicServerUrl),
+                subsonicUsername = j.optString("subsonicUsername", d.subsonicUsername),
+                subsonicPassword = j.optString("subsonicPassword", d.subsonicPassword),
                 fileFolderTemplate = resolvedFileTemplate,
                 playlistTemplate = resolvedPlaylistTemplate,
                 keepPlaylistsUpdated = j.optBoolean("keepPlaylistsUpdated", d.keepPlaylistsUpdated),
@@ -7507,6 +7699,27 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private fun serializeExtendedSettings(ext: ExtendedSettings): String = JSONObject().apply {
         put("downloadPathFlatV2", true)
         put("downloadQuality", ext.downloadQuality)
+        put("losslessAudioEnabled", ext.losslessAudioEnabled)
+        put("lossyFallbackEnabled", ext.lossyFallbackEnabled)
+        put("losslessPreferOpusDownloads", ext.losslessPreferOpusDownloads)
+        put("losslessInternetArchiveEnabled", ext.losslessInternetArchiveEnabled)
+        put("pcLosslessEnabled", ext.pcLosslessEnabled)
+        put("pcLosslessUrl", ext.pcLosslessUrl)
+        put("pcLosslessToken", ext.pcLosslessToken)
+        put("pcLosslessServerName", ext.pcLosslessServerName)
+        put("jellyfinEnabled", ext.jellyfinEnabled)
+        put("jellyfinServerUrl", ext.jellyfinServerUrl)
+        put("jellyfinUserId", ext.jellyfinUserId)
+        put("jellyfinUserName", ext.jellyfinUserName)
+        put("jellyfinAccessToken", ext.jellyfinAccessToken)
+        put("tidalClientId", ext.tidalClientId)
+        put("tidalAccessToken", ext.tidalAccessToken)
+        put("tidalRefreshToken", ext.tidalRefreshToken)
+        put("tidalUserName", ext.tidalUserName)
+        put("subsonicEnabled", ext.subsonicEnabled)
+        put("subsonicServerUrl", ext.subsonicServerUrl)
+        put("subsonicUsername", ext.subsonicUsername)
+        put("subsonicPassword", ext.subsonicPassword)
         put("fileFolderTemplate", ext.fileFolderTemplate)
         put("playlistTemplate", ext.playlistTemplate)
         put("keepPlaylistsUpdated", ext.keepPlaylistsUpdated)
@@ -7547,6 +7760,180 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         put("hideSongStatus", ext.hideSongStatus)
         put("appLanguage", ext.appLanguage)
     }.toString()
+
+    fun connectPcLosslessServer(
+        serverUrl: String,
+        pinToken: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = losslessClient.testPcLosslessServer(serverUrl, pinToken)
+            res.onSuccess { ping ->
+                updateSettings {
+                    it.copy(
+                        extended = it.extended.copy(
+                            pcLosslessEnabled = true,
+                            pcLosslessUrl = ping.serverUrl,
+                            pcLosslessToken = pinToken.trim(),
+                            pcLosslessServerName = ping.serverName,
+                            losslessAudioEnabled = true
+                        )
+                    )
+                }
+                onResult(true, "Connected to ${ping.serverName} (${ping.losslessTracks} FLAC / ${ping.totalTracks} tracks)")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Could not connect to Audra PC")
+            }
+        }
+    }
+
+    fun disconnectPcLosslessServer() {
+        updateSettings {
+            it.copy(
+                extended = it.extended.copy(
+                    pcLosslessEnabled = false,
+                    pcLosslessToken = "",
+                    pcLosslessServerName = ""
+                )
+            )
+        }
+        _uiState.update { it.copy(snackbarMessage = "Disconnected Audra PC Lossless Server") }
+    }
+
+    fun signInJellyfinAccount(
+        serverUrl: String,
+        username: String,
+        password: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = losslessClient.authenticateJellyfin(serverUrl, username, password)
+            res.onSuccess { auth ->
+                // Stores ONLY the minted AccessToken — password is discarded immediately!
+                updateSettings {
+                    it.copy(
+                        extended = it.extended.copy(
+                            jellyfinEnabled = true,
+                            jellyfinServerUrl = auth.serverUrl,
+                            jellyfinUserId = auth.userId,
+                            jellyfinUserName = auth.userName,
+                            jellyfinAccessToken = auth.accessToken,
+                            losslessAudioEnabled = true
+                        )
+                    )
+                }
+                onResult(true, "Connected Jellyfin as ${auth.userName} (token stored, password discarded)")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Jellyfin sign-in failed")
+            }
+        }
+    }
+
+    fun signOutJellyfinAccount() {
+        updateSettings {
+            it.copy(
+                extended = it.extended.copy(
+                    jellyfinEnabled = false,
+                    jellyfinUserId = "",
+                    jellyfinUserName = "",
+                    jellyfinAccessToken = ""
+                )
+            )
+        }
+        _uiState.update { it.copy(snackbarMessage = "Signed out of Jellyfin") }
+    }
+
+    fun startTidalOAuthSignIn(clientId: String) {
+        val cleanId = clientId.trim()
+        updateSettings { it.copy(extended = it.extended.copy(tidalClientId = cleanId)) }
+        val res = tidalOAuth.launchBrowserSignIn(appContext, cleanId)
+        res.onFailure { err ->
+            _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not open TIDAL sign-in") }
+        }
+    }
+
+    private fun handleTidalOAuthCallback(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Finishing TIDAL sign-in…") }
+            val fallbackId = _uiState.value.settings.extended.tidalClientId
+            val res = tidalOAuth.exchangeCallbackUri(uri, fallbackId)
+            res.onSuccess { tokens ->
+                updateSettings {
+                    it.copy(
+                        extended = it.extended.copy(
+                            tidalAccessToken = tokens.accessToken,
+                            tidalRefreshToken = tokens.refreshToken,
+                            tidalUserName = tokens.displayName,
+                            losslessAudioEnabled = true
+                        )
+                    )
+                }
+                _uiState.update { it.copy(snackbarMessage = "Connected TIDAL account as ${tokens.displayName}!") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(snackbarMessage = err.message ?: "TIDAL sign-in failed") }
+            }
+        }
+    }
+
+    fun signOutTidalAccount() {
+        updateSettings {
+            it.copy(
+                extended = it.extended.copy(
+                    tidalAccessToken = "",
+                    tidalRefreshToken = "",
+                    tidalUserName = ""
+                )
+            )
+        }
+        _uiState.update { it.copy(snackbarMessage = "Disconnected TIDAL account") }
+    }
+
+    fun disconnectSubsonicServer() {
+        updateSettings {
+            it.copy(
+                extended = it.extended.copy(
+                    subsonicEnabled = false,
+                    subsonicPassword = ""
+                )
+            )
+        }
+        _uiState.update { it.copy(snackbarMessage = "Disconnected Navidrome / OpenSubsonic") }
+    }
+
+    fun testSubsonicLosslessServer(
+        serverUrl: String,
+        username: String,
+        password: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = losslessClient.testSubsonicConnection(serverUrl, username, password)
+            res.onSuccess { info ->
+                updateSettings {
+                    it.copy(
+                        extended = it.extended.copy(
+                            subsonicEnabled = true,
+                            subsonicServerUrl = serverUrl.trim(),
+                            subsonicUsername = username.trim(),
+                            subsonicPassword = password,
+                            losslessAudioEnabled = true
+                        )
+                    )
+                }
+                onResult(true, "Connected to $info (Lossless FLAC active)")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Connection failed")
+            }
+        }
+    }
+
+    fun playLosslessFlacRadio(channelIndex: Int = 0) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(snackbarMessage = "Connecting to 16-bit / 44.1 kHz FLAC stream…") }
+            val radioTrack = losslessClient.buildRadioParadiseTrack(channelIndex)
+            playTrack(radioTrack, listOf(radioTrack), sourceLabel = "Lossless FLAC Radio")
+        }
+    }
 
     private fun startSleepCountdownLoop() {
         sleepTimerJob?.cancel()

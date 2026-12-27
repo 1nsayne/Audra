@@ -7,6 +7,20 @@ import { AudraAuthStore } from "./authStore";
 import { AudraSupabaseCloud } from "./supabaseCloud";
 import { scanLocalAudioFolder, type LocalScanOptions } from "./localMusic";
 import {
+  authenticateJellyfin,
+  buildRadioParadiseFlacTrack,
+  findJellyfinMatch,
+  findSubsonicMatch,
+  PcLosslessLanServer,
+  searchInternetArchiveFlac,
+  searchJellyfinLossless,
+  searchSubsonicLossless,
+  signInTidalOAuthLoopback,
+  testSubsonicConnection,
+  type JellyfinConfig,
+  type SubsonicConfig,
+} from "./lossless";
+import {
   fetchSpotifyAccessToken,
   fetchSpotifyPlaylistTracks,
   fetchSpotifyProfile,
@@ -192,6 +206,7 @@ async function buildLocalProfilePersonalizedHome(
 let mainWindow: BrowserWindow | null = null;
 let cloudClient: AudraSupabaseCloud | null = null;
 let authStore: AudraAuthStore | null = null;
+const pcLosslessServer = new PcLosslessLanServer();
 let cachedSpotifyToken: { token: string; fetchedAt: number } | null = null;
 let proxyServer: http.Server | null = null;
 let proxyPort = 0;
@@ -440,6 +455,53 @@ function startAudioProxy(): Promise<number> {
           });
         };
         proxyUpstream(resolved.streamUrl);
+        return;
+      }
+
+      // 3) Direct Lossless HTTP Stream Proxy (CORS-safe for Web Audio EQ & FFT visualizer: FLAC / OpenSubsonic / Radio Paradise)
+      if (urlObj.pathname === "/lossless-stream") {
+        const rawUrl = urlObj.searchParams.get("url") || "";
+        if (!/^https?:\/\//i.test(rawUrl)) {
+          res.writeHead(400);
+          res.end("Invalid lossless stream URL");
+          return;
+        }
+        const proxyRemote = (targetUrl: string, redirects = 0) => {
+          const mod = targetUrl.startsWith("https:") ? https : http;
+          const headers: Record<string, string> = {
+            "User-Agent": "AudraDesktop/1.3 (Lossless Client)",
+          };
+          if (req.headers.range) headers.Range = String(req.headers.range);
+          const upReq = mod.get(targetUrl, { headers }, (upRes) => {
+            if (
+              upRes.statusCode &&
+              upRes.statusCode >= 300 &&
+              upRes.statusCode < 400 &&
+              upRes.headers.location &&
+              redirects < 5
+            ) {
+              const nextUrl = new URL(upRes.headers.location, targetUrl).toString();
+              upRes.resume();
+              proxyRemote(nextUrl, redirects + 1);
+              return;
+            }
+            const outHeaders: Record<string, string | string[]> = {
+              "Access-Control-Allow-Origin": "*",
+              "Content-Type": upRes.headers["content-type"] || "audio/flac",
+            };
+            if (upRes.headers["content-length"]) outHeaders["Content-Length"] = upRes.headers["content-length"];
+            if (upRes.headers["content-range"]) outHeaders["Content-Range"] = upRes.headers["content-range"];
+            if (upRes.headers["accept-ranges"]) outHeaders["Accept-Ranges"] = upRes.headers["accept-ranges"];
+            res.writeHead(upRes.statusCode || 200, outHeaders);
+            req.on("close", () => upReq.destroy());
+            upRes.pipe(res);
+          });
+          upReq.on("error", () => {
+            if (!res.headersSent) res.writeHead(502);
+            res.end();
+          });
+        };
+        proxyRemote(rawUrl);
         return;
       }
 
@@ -730,6 +792,10 @@ ipcMain.handle(
     track: DesktopTrack,
     opts?: {
       quality?: "LOSSLESS" | "HIGH" | "NORMAL";
+      lossyFallbackEnabled?: boolean;
+      preferOpusDownloads?: boolean;
+      jellyfin?: JellyfinConfig | null;
+      subsonic?: SubsonicConfig | null;
       fileFolderTemplate?: string;
       playlistTemplate?: string;
       playlistName?: string;
@@ -737,17 +803,62 @@ ipcMain.handle(
     }
   ) => {
     const vid = track?.youtubeVideoId;
-    if (!vid) return { ok: false, error: "Only online tracks can be downloaded." };
-    const quality = opts?.quality || "LOSSLESS";
-    const maxBitrate = quality === "NORMAL" ? 128 : quality === "HIGH" ? 256 : 99999;
-    const resolved = await resolveAudioStream(vid, false, "PH", maxBitrate);
-    if (!resolved?.streamUrl) return { ok: false, error: "Could not resolve audio stream." };
+    const directStreamUrl = track?.streamUrl && /^https?:\/\//i.test(track.streamUrl) ? track.streamUrl : null;
+    if (!vid && !directStreamUrl) return { ok: false, error: "Only online or lossless tracks can be downloaded." };
+    if (track.id.startsWith("rp_flac_")) {
+      return { ok: false, error: "Live lossless radio streams cannot be downloaded." };
+    }
 
-    const ext = /webm|opus/i.test(resolved.mimeType) ? "webm" : "m4a";
+    const quality = opts?.quality || "LOSSLESS";
+    const lossyFallback = opts?.lossyFallbackEnabled !== false;
+    const preferOpus = opts?.preferOpusDownloads !== false;
+    const maxBitrate = quality === "NORMAL" ? 128 : quality === "HIGH" ? 256 : 99999;
+
+    let downloadUrl = directStreamUrl;
+    let ext = "m4a";
+    let fetchHeaders: Record<string, string> = { "User-Agent": VISIONOS_UA };
+
+    if (downloadUrl) {
+      ext = /\.wav(\?|$)/i.test(downloadUrl) || /wav/i.test(track.codecLabel) ? "wav" : "flac";
+      fetchHeaders = { "User-Agent": "AudraDesktop/1.3 (Lossless Client)" };
+    } else {
+      // Stash-style priority chain: Jellyfin (token-only) -> Navidrome / OpenSubsonic -> YouTube fallback
+      if (quality === "LOSSLESS" && opts?.jellyfin?.serverUrl && opts?.jellyfin?.accessToken && opts?.jellyfin?.userId) {
+        const jfMatch = await findJellyfinMatch(opts.jellyfin, track.title, track.artist);
+        if (jfMatch?.streamUrl) {
+          downloadUrl = jfMatch.streamUrl;
+          ext = /wav/i.test(jfMatch.codecLabel) ? "wav" : "flac";
+          fetchHeaders = { "User-Agent": "AudraDesktop/1.3 (Lossless Client)" };
+        }
+      }
+      if (!downloadUrl && quality === "LOSSLESS" && opts?.subsonic?.serverUrl && opts?.subsonic?.username) {
+        const subMatch = await findSubsonicMatch(opts.subsonic, track.title, track.artist);
+        if (subMatch?.streamUrl) {
+          downloadUrl = subMatch.streamUrl;
+          ext = /wav/i.test(subMatch.codecLabel) ? "wav" : "flac";
+          fetchHeaders = { "User-Agent": "AudraDesktop/1.3 (Lossless Client)" };
+        }
+      }
+      if (!downloadUrl && quality === "LOSSLESS" && !lossyFallback) {
+        return {
+          ok: false,
+          error: "Waiting for lossless — no connected FLAC source matched. Turn on Lossy fallback in Settings to download OPUS/AAC.",
+        };
+      }
+      if (!downloadUrl && vid) {
+        const preferM4a = !(quality === "LOSSLESS" && preferOpus);
+        const resolved = await resolveAudioStream(vid, false, "PH", maxBitrate, preferM4a);
+        if (!resolved?.streamUrl) return { ok: false, error: "Could not resolve audio stream." };
+        downloadUrl = resolved.streamUrl;
+        ext = /webm|opus/i.test(resolved.mimeType) ? "webm" : "m4a";
+      }
+    }
+    if (!downloadUrl) return { ok: false, error: "Could not resolve audio stream." };
+
     const root = getDownloadsRootDir();
     const artist = sanitizeFilePart(track.artist, "Unknown Artist");
     const album = sanitizeFilePart(track.album, "Singles");
-    const title = sanitizeFilePart(track.title, vid);
+    const title = sanitizeFilePart(track.title, vid || track.id);
     const trackNo = String(opts?.trackNumber || 1).padStart(2, "0");
 
     const rawTemplate = opts?.playlistName
@@ -770,9 +881,7 @@ ipcMain.handle(
     if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
 
     try {
-      const resp = await fetch(resolved.streamUrl, {
-        headers: { "User-Agent": VISIONOS_UA },
-      });
+      const resp = await fetch(downloadUrl, { headers: fetchHeaders });
       if (!resp.ok || !resp.body) {
         return { ok: false, error: `Download failed (HTTP ${resp.status})` };
       }
@@ -784,6 +893,44 @@ ipcMain.handle(
     }
   }
 );
+
+ipcMain.handle("lossless:testSubsonic", (_, cfg: SubsonicConfig) => testSubsonicConnection(cfg));
+ipcMain.handle("lossless:signInJellyfin", (_, serverUrl: string, username: string, password: string) =>
+  authenticateJellyfin(serverUrl, username, password)
+);
+ipcMain.handle("lossless:findJellyfinMatch", (_, cfg: JellyfinConfig, title: string, artist: string) =>
+  findJellyfinMatch(cfg, title, artist)
+);
+ipcMain.handle("lossless:signInTidalOAuth", (_, clientId: string) => signInTidalOAuthLoopback(clientId));
+ipcMain.handle("lossless:startPcServer", (_, pin?: string) => pcLosslessServer.start(pin));
+ipcMain.handle("lossless:stopPcServer", () => pcLosslessServer.stop());
+ipcMain.handle("lossless:getPcServerStatus", () => pcLosslessServer.getStatus());
+ipcMain.handle(
+  "lossless:search",
+  async (
+    _,
+    query: string,
+    opts?: { internetArchive?: boolean; jellyfin?: JellyfinConfig | null; subsonic?: SubsonicConfig | null }
+  ) => {
+    const tasks: Promise<DesktopTrack[]>[] = [];
+    if (opts?.jellyfin?.serverUrl && opts?.jellyfin?.accessToken && opts?.jellyfin?.userId) {
+      tasks.push(searchJellyfinLossless(opts.jellyfin, query, 5));
+    }
+    if (opts?.subsonic?.serverUrl && opts?.subsonic?.username) {
+      tasks.push(searchSubsonicLossless(opts.subsonic, query, 5));
+    }
+    if (opts?.internetArchive) {
+      tasks.push(searchInternetArchiveFlac(query, 4));
+    }
+    const groups = await Promise.all(tasks);
+    return groups.flat().slice(0, 8);
+  }
+);
+ipcMain.handle(
+  "lossless:findSubsonicMatch",
+  (_, cfg: SubsonicConfig, title: string, artist: string) => findSubsonicMatch(cfg, title, artist)
+);
+ipcMain.handle("lossless:radioTrack", (_, channelIndex = 0) => buildRadioParadiseFlacTrack(channelIndex));
 
 ipcMain.handle("downloads:list", () => {
   return scanLocalAudioFolder(getDownloadsRootDir(), {
@@ -1033,6 +1180,7 @@ ipcMain.handle("local:scan", (_, folders: string[], options?: LocalScanOptions) 
       }
     }
   }
+  pcLosslessServer.updateTracks(all);
   return all;
 });
 

@@ -678,7 +678,16 @@ fun AudraApp(
                         onImportDataJson = viewModel::importAppDataJson,
                         onResetListeningStats = viewModel::resetListeningStats,
                         onBuildDiagnosticLog = viewModel::buildDiagnosticLog,
-                        onShowToast = viewModel::showToast
+                        onShowToast = viewModel::showToast,
+                        onConnectPcLossless = viewModel::connectPcLosslessServer,
+                        onDisconnectPcLossless = viewModel::disconnectPcLosslessServer,
+                        onSignInJellyfin = viewModel::signInJellyfinAccount,
+                        onSignOutJellyfin = viewModel::signOutJellyfinAccount,
+                        onStartTidalOAuth = viewModel::startTidalOAuthSignIn,
+                        onSignOutTidal = viewModel::signOutTidalAccount,
+                        onTestSubsonicServer = viewModel::testSubsonicLosslessServer,
+                        onDisconnectSubsonicServer = viewModel::disconnectSubsonicServer,
+                        onPlayLosslessRadio = viewModel::playLosslessFlacRadio
                     )
                 }
 

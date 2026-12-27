@@ -49,6 +49,33 @@ export const audraApi = {
   downloadTrack: (track: any, opts?: any) => ipcRenderer.invoke("downloads:downloadTrack", track, opts),
   listDownloads: () => ipcRenderer.invoke("downloads:list"),
   openDownloadsFolder: () => ipcRenderer.invoke("downloads:openFolder"),
+  testSubsonicServer: (cfg: { serverUrl: string; username: string; password: string }) =>
+    ipcRenderer.invoke("lossless:testSubsonic", cfg),
+  signInJellyfin: (serverUrl: string, username: string, password: string) =>
+    ipcRenderer.invoke("lossless:signInJellyfin", serverUrl, username, password),
+  findJellyfinMatch: (
+    cfg: { serverUrl: string; userId: string; accessToken: string },
+    title: string,
+    artist: string
+  ) => ipcRenderer.invoke("lossless:findJellyfinMatch", cfg, title, artist),
+  signInTidalOAuth: (clientId: string) => ipcRenderer.invoke("lossless:signInTidalOAuth", clientId),
+  startPcLosslessServer: (pin?: string) => ipcRenderer.invoke("lossless:startPcServer", pin),
+  stopPcLosslessServer: () => ipcRenderer.invoke("lossless:stopPcServer"),
+  getPcLosslessServerStatus: () => ipcRenderer.invoke("lossless:getPcServerStatus"),
+  searchLossless: (
+    query: string,
+    opts?: {
+      internetArchive?: boolean;
+      jellyfin?: { serverUrl: string; userId: string; accessToken: string } | null;
+      subsonic?: { serverUrl: string; username: string; password: string } | null;
+    }
+  ) => ipcRenderer.invoke("lossless:search", query, opts),
+  findSubsonicMatch: (
+    cfg: { serverUrl: string; username: string; password: string },
+    title: string,
+    artist: string
+  ) => ipcRenderer.invoke("lossless:findSubsonicMatch", cfg, title, artist),
+  getLosslessRadioTrack: (channelIndex = 0) => ipcRenderer.invoke("lossless:radioTrack", channelIndex),
   exportDataJson: (jsonContent: string, defaultName?: string) =>
     ipcRenderer.invoke("data:exportJson", jsonContent, defaultName),
   importDataJson: () => ipcRenderer.invoke("data:importJson"),

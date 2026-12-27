@@ -2738,7 +2738,8 @@ class YouTubeMusicClient(
                         sampleRateHz = if (isOpus) 48000 else 44100,
                         bitrateKbps = kbps,
                         qualityTier = if (isOpus || kbps >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
-                        bitPerfectEligible = false
+                        bitPerfectEligible = false,
+                        sourceOrigin = "YouTube"
                     ),
                     durationSec = durationSec
                 )
@@ -2944,7 +2945,8 @@ class YouTubeMusicClient(
                             sampleRateHz = bestSampleRate,
                             bitrateKbps = kbps,
                             qualityTier = if (isOpus || kbps >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
-                            bitPerfectEligible = false
+                            bitPerfectEligible = false,
+                            sourceOrigin = "YouTube"
                         ),
                         durationSec = durationSec,
                         loudnessDb = loudnessDb

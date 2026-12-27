@@ -8,6 +8,7 @@ export interface DesktopTrack {
   durationSec: number;
   source: "YOUTUBE_MUSIC" | "LOCAL";
   youtubeVideoId?: string | null;
+  streamUrl?: string | null;
   localPath?: string | null;
   artworkUrl?: string | null;
   codecLabel: string;
@@ -558,10 +559,11 @@ export async function resolveAudioStream(
   videoId: string,
   forceRefresh = false,
   gl = "PH",
-  maxBitrateKbps = 99999
+  maxBitrateKbps = 99999,
+  preferM4a = false
 ): Promise<ResolvedStreamInfo | null> {
   const capKbps = Number.isFinite(maxBitrateKbps) && maxBitrateKbps > 0 ? Math.round(maxBitrateKbps) : 99999;
-  const cacheKey = `${videoId}_${capKbps}`;
+  const cacheKey = `${videoId}_${capKbps}_${preferM4a ? "m4a" : "max"}`;
   if (!forceRefresh) {
     const cached = streamCache.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt < 40 * 60 * 1000) {
@@ -633,7 +635,7 @@ export async function resolveAudioStream(
       const score =
         eligible.length === 0 && Number.isFinite(capBps)
           ? -bitrate
-          : bitrate + (isOpus ? 25000 : isMp4 ? 15000 : 0);
+          : bitrate + (preferM4a ? (isMp4 ? 500000 : isOpus ? 10000 : 0) : isOpus ? 25000 : isMp4 ? 15000 : 0);
       if (best === null || score > bestScore) {
         bestScore = score;
         best = fmt;

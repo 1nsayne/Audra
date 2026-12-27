@@ -58,6 +58,16 @@
                     android:host="spotify-callback" />
             </intent-filter>
 
+            <!-- Official TIDAL OAuth 2.1 PKCE deep-link callback (external browser -> Audra) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="audra"
+                    android:host="tidal-callback" />
+            </intent-filter>
+
             <!-- Supabase Google OAuth PKCE deep-link callback (system browser -> Audra) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

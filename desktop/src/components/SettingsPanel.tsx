@@ -111,6 +111,7 @@ interface SettingsPanelProps {
   onResetListeningStats: () => void;
   onExportDiagnosticLog: () => Promise<void>;
   onPlayTrack?: (track: DesktopTrack, list: DesktopTrack[], label: string) => void;
+  onPlayLosslessRadio?: (channelIndex: number) => Promise<void>;
 }
 
 const LANGUAGES = ["English", "Filipino", "Español", "日本語", "한국어"];
@@ -242,11 +243,32 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onResetListeningStats,
   onExportDiagnosticLog,
   onPlayTrack,
+  onPlayLosslessRadio,
 }) => {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>("ACCOUNT");
   const [filterQuery, setFilterQuery] = useState("");
   const [confirmResetStats, setConfirmResetStats] = useState(false);
   const [audioOutputs, setAudioOutputs] = useState<Array<{ deviceId: string; label: string }>>([]);
+  const [subsonicTesting, setSubsonicTesting] = useState(false);
+  const [subsonicStatus, setSubsonicStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [jfPassInput, setJfPassInput] = useState("");
+  const [jfBusy, setJfBusy] = useState(false);
+  const [jfStatus, setJfStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [tidalBusy, setTidalBusy] = useState(false);
+  const [tidalStatus, setTidalStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pcServerInfo, setPcServerInfo] = useState<{
+    running: boolean;
+    url: string;
+    pin: string;
+    totalTracks: number;
+    losslessTracks: number;
+  } | null>(null);
+
+  useEffect(() => {
+    void window.audra.getPcLosslessServerStatus?.().then((st) => {
+      if (st) setPcServerInfo(st);
+    });
+  }, [settings.pcLanServerEnabled, localTrackCount]);
 
   useEffect(() => {
     const loadOutputs = async () => {
@@ -479,10 +501,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Streaming Quality */}
+                {/* Streaming Quality & Lossless Sources */}
                 <SegmentedRow
                   title="Streaming audio quality"
-                  subtitle="Controls maximum audio bitrate fetched when streaming online tracks"
+                  subtitle="Lossless prioritizes true 16-bit/24-bit FLAC from connected lossless sources and max OPUS 160k on YouTube"
                   value={settings.streamingQuality}
                   options={[
                     { id: "LOSSLESS", label: "Lossless / Max" },
@@ -493,6 +515,348 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   accentHex={accentHex}
                   onChange={(v) => onUpdateSettings({ streamingQuality: v })}
                 />
+
+                <div className="rounded-xl bg-black/25 border border-white/[0.07] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-bold text-white flex items-center gap-2">
+                        Lossless Sources & Existing Accounts
+                        <span
+                          className="text-[10px] font-extrabold px-2 py-0.5 rounded-full text-black"
+                          style={{ backgroundColor: accentHex }}
+                        >
+                          FLAC
+                        </span>
+                      </div>
+                      <div className="text-xs text-zinc-400 mt-0.5">
+                        Connect your own accounts (token-only auth) or share this PC&apos;s FLAC folders to your phone over Wi-Fi.
+                      </div>
+                    </div>
+                  </div>
+
+                  <ToggleRow
+                    title="Enable lossless audio mode"
+                    subtitle="Stream & download real 16-bit/24-bit FLAC from your connected accounts & local files"
+                    checked={settings.losslessAudioEnabled}
+                    accentHex={accentHex}
+                    onChange={(v) =>
+                      onUpdateSettings({
+                        losslessAudioEnabled: v,
+                        streamingQuality: v ? "LOSSLESS" : settings.streamingQuality,
+                        downloadQuality: v ? "LOSSLESS" : settings.downloadQuality,
+                      })
+                    }
+                  />
+
+                  <ToggleRow
+                    title="Lossy fallback"
+                    subtitle={
+                      settings.lossyFallbackEnabled
+                        ? "On · Falls back to YouTube OPUS 160k / AAC when no connected lossless source has the song"
+                        : "Off · Downloads require a connected FLAC source (strict lossless mode)"
+                    }
+                    checked={settings.lossyFallbackEnabled}
+                    accentHex={accentHex}
+                    onChange={(v) => onUpdateSettings({ lossyFallbackEnabled: v })}
+                  />
+
+                  {/* 1. Share PC Lossless Library over Wi-Fi to Audra Android */}
+                  <div className="pt-2 border-t border-white/[0.06] space-y-2">
+                    <ToggleRow
+                      title="1. Share PC Lossless Library over Wi-Fi (PC → Phone)"
+                      subtitle="Turns Audra Desktop into a bit-exact LAN FLAC server so your phone streams & downloads your PC's FLAC files directly"
+                      checked={settings.pcLanServerEnabled}
+                      accentHex={accentHex}
+                      onChange={async (v) => {
+                        onUpdateSettings({ pcLanServerEnabled: v });
+                        const st = v
+                          ? await window.audra.startPcLosslessServer()
+                          : await window.audra.stopPcLosslessServer();
+                        setPcServerInfo(st);
+                      }}
+                    />
+                    {pcServerInfo?.running && (
+                      <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="space-y-0.5">
+                          <div className="font-bold text-emerald-300">
+                            LAN Server Active · {pcServerInfo.losslessTracks} FLAC / {pcServerInfo.totalTracks} tracks
+                          </div>
+                          <div className="text-zinc-300 font-mono">
+                            URL: {pcServerInfo.url}  ·  PIN: {pcServerInfo.pin}
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-zinc-400">
+                          Enter in Audra Mobile → Settings → Lossless sources
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Jellyfin Account (Token-Only Auth — password never stored!) */}
+                  <div className="pt-2 border-t border-white/[0.06] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[13px] font-semibold text-white">2. Your Jellyfin Account (Token Only)</div>
+                        <div className="text-xs text-zinc-400">
+                          {settings.jellyfinEnabled && settings.jellyfinAccessToken
+                            ? `Connected as ${settings.jellyfinUserName} on ${settings.jellyfinServerUrl} · Token stored (password discarded)`
+                            : "Password is sent once to mint an AccessToken; Audra stores the token, never your password."}
+                        </div>
+                      </div>
+                      {settings.jellyfinEnabled && settings.jellyfinAccessToken && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateSettings({
+                              jellyfinEnabled: false,
+                              jellyfinUserId: "",
+                              jellyfinUserName: "",
+                              jellyfinAccessToken: "",
+                            });
+                            setJfStatus(null);
+                          }}
+                          className="px-3 py-1 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
+                        >
+                          Sign out
+                        </button>
+                      )}
+                    </div>
+                    {!(settings.jellyfinEnabled && settings.jellyfinAccessToken) && (
+                      <>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            placeholder="Jellyfin URL (https://jellyfin.example.com)"
+                            value={settings.jellyfinServerUrl}
+                            onChange={(e) => onUpdateSettings({ jellyfinServerUrl: e.target.value })}
+                            className="px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/30"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Username"
+                            value={settings.jellyfinUserName}
+                            onChange={(e) => onUpdateSettings({ jellyfinUserName: e.target.value })}
+                            className="px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/30"
+                          />
+                          <input
+                            type="password"
+                            placeholder="Password (not saved)"
+                            value={jfPassInput}
+                            onChange={(e) => setJfPassInput(e.target.value)}
+                            className="px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/30"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-xs ${jfStatus ? (jfStatus.ok ? "text-emerald-400" : "text-red-400") : "text-zinc-400"}`}>
+                            {jfStatus?.text || "Streams bit-exact raw FLAC (static=true)"}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={jfBusy}
+                            onClick={async () => {
+                              setJfBusy(true);
+                              setJfStatus({ ok: true, text: "Signing in & minting token…" });
+                              const res = await window.audra.signInJellyfin(
+                                settings.jellyfinServerUrl,
+                                settings.jellyfinUserName,
+                                jfPassInput
+                              );
+                              setJfBusy(false);
+                              if (res.ok && res.accessToken && res.userId) {
+                                setJfPassInput("");
+                                onUpdateSettings({
+                                  jellyfinEnabled: true,
+                                  jellyfinServerUrl: res.serverUrl || settings.jellyfinServerUrl,
+                                  jellyfinUserId: res.userId,
+                                  jellyfinUserName: res.userName || settings.jellyfinUserName,
+                                  jellyfinAccessToken: res.accessToken,
+                                  losslessAudioEnabled: true,
+                                });
+                                setJfStatus({ ok: true, text: `Connected as ${res.userName} (token stored)` });
+                              } else {
+                                setJfStatus({ ok: false, text: res.error || "Sign-in failed" });
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-full text-xs font-bold text-black cursor-pointer disabled:opacity-50"
+                            style={{ backgroundColor: accentHex }}
+                          >
+                            {jfBusy ? "Signing in…" : "Connect Jellyfin"}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* 3. Official TIDAL OAuth 2.1 PKCE Account */}
+                  <div className="pt-2 border-t border-white/[0.06] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[13px] font-semibold text-white">3. Your TIDAL Account (Official OAuth 2.1)</div>
+                        <div className="text-xs text-zinc-400">
+                          {settings.tidalAccessToken
+                            ? `Connected as ${settings.tidalUserName || "TIDAL Member"} via official OAuth 2.1 PKCE`
+                            : "Connect your existing TIDAL account in browser (Redirect URI: http://127.0.0.1:43822/tidal-callback)"}
+                        </div>
+                      </div>
+                      {settings.tidalAccessToken && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateSettings({ tidalAccessToken: "", tidalRefreshToken: "", tidalUserName: "" });
+                            setTidalStatus(null);
+                          }}
+                          className="px-3 py-1 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
+                        >
+                          Disconnect
+                        </button>
+                      )}
+                    </div>
+                    {!settings.tidalAccessToken && (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="TIDAL Developer Client ID (developer.tidal.com)"
+                          value={settings.tidalClientId}
+                          onChange={(e) => onUpdateSettings({ tidalClientId: e.target.value })}
+                          className="flex-1 px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/30"
+                        />
+                        <button
+                          type="button"
+                          disabled={tidalBusy}
+                          onClick={async () => {
+                            setTidalBusy(true);
+                            setTidalStatus({ ok: true, text: "Opening TIDAL login in browser…" });
+                            const res = await window.audra.signInTidalOAuth(settings.tidalClientId);
+                            setTidalBusy(false);
+                            if (res.ok && res.accessToken) {
+                              onUpdateSettings({
+                                tidalAccessToken: res.accessToken,
+                                tidalRefreshToken: res.refreshToken || "",
+                                tidalUserName: res.displayName || "TIDAL Member",
+                                losslessAudioEnabled: true,
+                              });
+                              setTidalStatus({ ok: true, text: `Connected as ${res.displayName}` });
+                            } else {
+                              setTidalStatus({ ok: false, text: res.error || "TIDAL sign-in cancelled" });
+                            }
+                          }}
+                          className="px-3.5 py-2 rounded-full text-xs font-bold text-black cursor-pointer disabled:opacity-50 shrink-0"
+                          style={{ backgroundColor: accentHex }}
+                        >
+                          {tidalBusy ? "Waiting…" : "Connect TIDAL"}
+                        </button>
+                      </div>
+                    )}
+                    {tidalStatus && (
+                      <div className={`text-xs ${tidalStatus.ok ? "text-emerald-400" : "text-red-400"}`}>
+                        {tidalStatus.text}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4. Navidrome / OpenSubsonic Account */}
+                  <div className="pt-2 border-t border-white/[0.06] space-y-2.5">
+                    <ToggleRow
+                      title="4. Your Navidrome / OpenSubsonic Account"
+                      subtitle="Auto-upgrades matching streams & downloads to true bit-exact FLAC (format=raw)"
+                      checked={settings.subsonicEnabled}
+                      accentHex={accentHex}
+                      onChange={(v) => onUpdateSettings({ subsonicEnabled: v })}
+                    />
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Server URL (http://localhost:4533)"
+                        value={settings.subsonicServerUrl}
+                        onChange={(e) => onUpdateSettings({ subsonicServerUrl: e.target.value })}
+                        className="px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/30"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Username"
+                        value={settings.subsonicUsername}
+                        onChange={(e) => onUpdateSettings({ subsonicUsername: e.target.value })}
+                        className="px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/30"
+                      />
+                      <input
+                        type="password"
+                        placeholder="Password"
+                        value={settings.subsonicPassword}
+                        onChange={(e) => onUpdateSettings({ subsonicPassword: e.target.value })}
+                        className="px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/30"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-xs ${
+                          subsonicStatus
+                            ? subsonicStatus.ok
+                              ? "text-emerald-400"
+                              : "text-red-400"
+                            : "text-zinc-400"
+                        }`}
+                      >
+                        {subsonicStatus?.text ||
+                          (settings.subsonicEnabled && settings.subsonicServerUrl
+                            ? `Configured · ${settings.subsonicServerUrl}`
+                            : "Free self-hosted FLAC via Navidrome")}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={subsonicTesting}
+                        onClick={async () => {
+                          setSubsonicTesting(true);
+                          setSubsonicStatus({ ok: true, text: "Testing connection…" });
+                          const res = await window.audra.testSubsonicServer({
+                            serverUrl: settings.subsonicServerUrl,
+                            username: settings.subsonicUsername,
+                            password: settings.subsonicPassword,
+                          });
+                          setSubsonicTesting(false);
+                          if (res.ok) {
+                            onUpdateSettings({ subsonicEnabled: true, losslessAudioEnabled: true });
+                            setSubsonicStatus({ ok: true, text: `Connected to ${res.info}` });
+                          } else {
+                            setSubsonicStatus({ ok: false, text: res.error || "Connection failed" });
+                          }
+                        }}
+                        className="px-3.5 py-1.5 rounded-full text-xs font-bold text-black cursor-pointer disabled:opacity-50"
+                        style={{ backgroundColor: accentHex }}
+                      >
+                        {subsonicTesting ? "Testing…" : "Connect"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 5. Free Legal Lossless Catalog */}
+                  <div className="pt-2 border-t border-white/[0.06] space-y-2">
+                    <ToggleRow
+                      title="5. Internet Archive FLAC in Search"
+                      subtitle="Include free legal 16-bit & 24-bit FLAC recordings in Search for streaming & .flac downloads"
+                      checked={settings.losslessInternetArchiveEnabled}
+                      accentHex={accentHex}
+                      onChange={(v) => onUpdateSettings({ losslessInternetArchiveEnabled: v })}
+                    />
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void onPlayLosslessRadio?.(0)}
+                        className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Headphones className="w-3.5 h-3.5" style={{ color: accentHex }} />
+                        Play Radio Paradise Main (16-bit FLAC)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onPlayLosslessRadio?.(1)}
+                        className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Headphones className="w-3.5 h-3.5" style={{ color: accentHex }} />
+                        Mellow Mix (FLAC)
+                      </button>
+                    </div>
+                  </div>
+                </div>
 
                 {/* Spotify Optional Import */}
                 <div className="rounded-xl bg-black/25 border border-white/[0.07] p-4 space-y-3">
@@ -599,10 +963,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   title="Download quality"
                   subtitle={
                     settings.downloadQuality === "LOSSLESS"
-                      ? "Highest available audio stream (~15–35 MB per track)"
+                      ? "True FLAC (lossless sources) · Max OPUS 160k / 256k (YouTube)"
                       : settings.downloadQuality === "HIGH"
-                        ? "Crisp 256 kbps audio (~8 MB per track)"
-                        : "Space-saving 128 kbps audio (~4 MB per track)"
+                        ? "Crisp 256 kbps (.m4a universal compatibility)"
+                        : "Space-saving 128 kbps (.m4a)"
                   }
                   value={settings.downloadQuality}
                   options={[
@@ -612,6 +976,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   ]}
                   accentHex={accentHex}
                   onChange={(v) => onUpdateSettings({ downloadQuality: v })}
+                />
+
+                <ToggleRow
+                  title="OPUS 160k max quality downloads"
+                  subtitle="Use highest-bitrate OPUS 160k (48 kHz) on YouTube downloads when Download quality is Lossless; turn off for universal .m4a AAC"
+                  checked={settings.losslessPreferOpusDownloads}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ losslessPreferOpusDownloads: v })}
                 />
 
                 <div className="flex items-center justify-between gap-4 py-3 border-b border-white/[0.06]">

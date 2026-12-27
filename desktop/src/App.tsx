@@ -510,44 +510,94 @@ export default function App() {
 
       if (track.source === "LOCAL" && track.localPath) {
         playUrl = `${base}/local?path=${encodeURIComponent(track.localPath)}`;
+      } else if (track.streamUrl && /^https?:\/\//i.test(track.streamUrl)) {
+        playUrl = `${base}/lossless-stream?url=${encodeURIComponent(track.streamUrl)}`;
       } else {
-        let vid = track.youtubeVideoId;
-        if (!vid) {
-          const verified = await window.audra.findVerifiedTrack(
-            track.title,
-            track.artist,
-            track.durationSec || 0
-          );
-          vid = verified?.youtubeVideoId || null;
-          if (!vid) {
-            const found = await window.audra.searchMusic(`${track.title} ${track.artist}`);
-            vid = found[0]?.youtubeVideoId || null;
+        const cfgNow = desktopSettingsRef.current;
+        const maxBitrate = streamingMaxBitrate(cfgNow.streamingQuality);
+        let losslessUpgrade: DesktopTrack | null = null;
+        if (cfgNow.losslessAudioEnabled && cfgNow.streamingQuality === "LOSSLESS") {
+          if (cfgNow.jellyfinEnabled && cfgNow.jellyfinServerUrl && cfgNow.jellyfinAccessToken && cfgNow.jellyfinUserId) {
+            try {
+              losslessUpgrade = await window.audra.findJellyfinMatch(
+                {
+                  serverUrl: cfgNow.jellyfinServerUrl,
+                  userId: cfgNow.jellyfinUserId,
+                  accessToken: cfgNow.jellyfinAccessToken,
+                },
+                track.title,
+                track.artist
+              );
+            } catch {
+              losslessUpgrade = null;
+            }
+          }
+          if (!losslessUpgrade && cfgNow.subsonicEnabled && cfgNow.subsonicServerUrl && cfgNow.subsonicUsername) {
+            try {
+              losslessUpgrade = await window.audra.findSubsonicMatch(
+                {
+                  serverUrl: cfgNow.subsonicServerUrl,
+                  username: cfgNow.subsonicUsername,
+                  password: cfgNow.subsonicPassword,
+                },
+                track.title,
+                track.artist
+              );
+            } catch {
+              losslessUpgrade = null;
+            }
           }
         }
-        if (!vid) {
-          setIsLoadingStream(false);
-          showToast(`Could not find stream for "${track.title}"`);
-          return;
+
+        if (losslessUpgrade?.streamUrl) {
+          resolvedTrack = {
+            ...track,
+            streamUrl: losslessUpgrade.streamUrl,
+            codecLabel: losslessUpgrade.codecLabel,
+            bitrateKbps: losslessUpgrade.bitrateKbps,
+            sampleRateHz: losslessUpgrade.sampleRateHz,
+            isHiRes: true,
+          };
+          setCurrentTrack(resolvedTrack);
+          playUrl = `${base}/lossless-stream?url=${encodeURIComponent(losslessUpgrade.streamUrl)}`;
+        } else {
+          let vid = track.youtubeVideoId;
+          if (!vid) {
+            const verified = await window.audra.findVerifiedTrack(
+              track.title,
+              track.artist,
+              track.durationSec || 0
+            );
+            vid = verified?.youtubeVideoId || null;
+            if (!vid) {
+              const found = await window.audra.searchMusic(`${track.title} ${track.artist}`);
+              vid = found[0]?.youtubeVideoId || null;
+            }
+          }
+          if (!vid) {
+            setIsLoadingStream(false);
+            showToast(`Could not find stream for "${track.title}"`);
+            return;
+          }
+          const info = await window.audra.resolveStream(vid, false, maxBitrate);
+          if (!info) {
+            setIsLoadingStream(false);
+            showToast(`Stream unavailable for "${track.title}"`);
+            return;
+          }
+          loudnessDb = info.loudnessDb ?? null;
+          resolvedTrack = {
+            ...track,
+            youtubeVideoId: vid,
+            durationSec: info.durationSec || track.durationSec,
+            codecLabel: `${info.codec} · ${info.bitrateKbps}k · YouTube`,
+            bitrateKbps: info.bitrateKbps,
+            sampleRateHz: info.sampleRateHz,
+          };
+          setCurrentTrack(resolvedTrack);
+          setDurationSec(resolvedTrack.durationSec || 0);
+          playUrl = `${base}/stream?videoId=${encodeURIComponent(vid)}&maxBitrate=${maxBitrate}`;
         }
-        const maxBitrate = streamingMaxBitrate(desktopSettingsRef.current.streamingQuality);
-        const info = await window.audra.resolveStream(vid, false, maxBitrate);
-        if (!info) {
-          setIsLoadingStream(false);
-          showToast(`Stream unavailable for "${track.title}"`);
-          return;
-        }
-        loudnessDb = info.loudnessDb ?? null;
-        resolvedTrack = {
-          ...track,
-          youtubeVideoId: vid,
-          durationSec: info.durationSec || track.durationSec,
-          codecLabel: `${info.codec} · ${info.bitrateKbps}k`,
-          bitrateKbps: info.bitrateKbps,
-          sampleRateHz: info.sampleRateHz,
-        };
-        setCurrentTrack(resolvedTrack);
-        setDurationSec(resolvedTrack.durationSec || 0);
-        playUrl = `${base}/stream?videoId=${encodeURIComponent(vid)}&maxBitrate=${maxBitrate}`;
       }
 
       const curSettings = desktopSettingsRef.current;
@@ -939,7 +989,12 @@ export default function App() {
         ignoreShortAudioSec: desktopSettingsRef.current.ignoreShortAudioSec,
         skipNomediaFolders: desktopSettingsRef.current.skipNomediaFolders,
       })
-      .then(setLocalTracks);
+      .then((scanned) => {
+        setLocalTracks(scanned);
+        if (desktopSettingsRef.current.pcLanServerEnabled) {
+          void window.audra.startPcLosslessServer?.();
+        }
+      });
   }, [syncPersonalizedFeeds]);
 
   // Persistence (including EQ, Normalization & Visualizer!)
@@ -1576,8 +1631,37 @@ export default function App() {
     setSearching(true);
     setHasSearchedOnce(true);
     try {
-      const res = await window.audra.searchMusic(q.trim(), desktopSettingsRef.current.preferMusicOnly);
-      setSearchResults(res);
+      const cfg = desktopSettingsRef.current;
+      const [ytRes, losslessRes] = await Promise.all([
+        window.audra.searchMusic(q.trim(), cfg.preferMusicOnly),
+        cfg.losslessAudioEnabled &&
+        (cfg.losslessInternetArchiveEnabled ||
+          (cfg.jellyfinEnabled && cfg.jellyfinAccessToken && cfg.jellyfinServerUrl) ||
+          (cfg.subsonicEnabled && cfg.subsonicServerUrl))
+          ? window.audra
+              .searchLossless(q.trim(), {
+                internetArchive: cfg.losslessInternetArchiveEnabled,
+                jellyfin:
+                  cfg.jellyfinEnabled && cfg.jellyfinAccessToken && cfg.jellyfinServerUrl && cfg.jellyfinUserId
+                    ? {
+                        serverUrl: cfg.jellyfinServerUrl,
+                        userId: cfg.jellyfinUserId,
+                        accessToken: cfg.jellyfinAccessToken,
+                      }
+                    : null,
+                subsonic:
+                  cfg.subsonicEnabled && cfg.subsonicServerUrl
+                    ? {
+                        serverUrl: cfg.subsonicServerUrl,
+                        username: cfg.subsonicUsername,
+                        password: cfg.subsonicPassword,
+                      }
+                    : null,
+              })
+              .catch(() => [] as DesktopTrack[])
+          : Promise.resolve([] as DesktopTrack[]),
+      ]);
+      setSearchResults([...ytRes, ...losslessRes]);
     } finally {
       setSearching(false);
     }
@@ -1685,12 +1769,31 @@ export default function App() {
 
   const likedIdSet = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
   const downloadSingleTrack = async (track: DesktopTrack, playlistName?: string, trackNumber?: number) => {
-    if (!track.youtubeVideoId) return;
+    if (!track.youtubeVideoId && !track.streamUrl) return;
+    const cfg = desktopSettingsRef.current;
     showToast(`Downloading "${track.title}" to Music\\Audra…`);
     const res = await window.audra.downloadTrack(track, {
-      quality: desktopSettingsRef.current.downloadQuality,
-      fileFolderTemplate: desktopSettingsRef.current.fileFolderTemplate,
-      playlistTemplate: desktopSettingsRef.current.playlistTemplate,
+      quality: cfg.downloadQuality,
+      lossyFallbackEnabled: cfg.lossyFallbackEnabled,
+      preferOpusDownloads: cfg.losslessAudioEnabled && cfg.losslessPreferOpusDownloads,
+      jellyfin:
+        cfg.losslessAudioEnabled && cfg.jellyfinEnabled && cfg.jellyfinAccessToken && cfg.jellyfinServerUrl && cfg.jellyfinUserId
+          ? {
+              serverUrl: cfg.jellyfinServerUrl,
+              userId: cfg.jellyfinUserId,
+              accessToken: cfg.jellyfinAccessToken,
+            }
+          : null,
+      subsonic:
+        cfg.losslessAudioEnabled && cfg.subsonicEnabled && cfg.subsonicServerUrl
+          ? {
+              serverUrl: cfg.subsonicServerUrl,
+              username: cfg.subsonicUsername,
+              password: cfg.subsonicPassword,
+            }
+          : null,
+      fileFolderTemplate: cfg.fileFolderTemplate,
+      playlistTemplate: cfg.playlistTemplate,
       playlistName,
       trackNumber,
     });
@@ -1899,7 +2002,7 @@ export default function App() {
         )}
 
         <div className="flex items-center justify-end gap-2 shrink-0">
-          {track.youtubeVideoId && (
+          {(track.youtubeVideoId || (track.streamUrl && !track.id.startsWith("rp_flac_"))) && (
             <button
               onClick={() => void downloadSingleTrack(track)}
               className="opacity-0 group-hover:opacity-100 text-[#A7A7A7] hover:text-white transition cursor-pointer"
@@ -3227,6 +3330,11 @@ export default function App() {
                   if (res.ok) showToast("Exported diagnostic log!");
                 }}
                 onPlayTrack={(t, list, lbl) => void playTrack(t, list, lbl)}
+                onPlayLosslessRadio={async (chanIdx) => {
+                  showToast("Connecting to 16-bit / 44.1 kHz FLAC live stream…");
+                  const radio = await window.audra.getLosslessRadioTrack(chanIdx);
+                  void playTrack(radio, [radio], "Lossless FLAC Radio");
+                }}
               />
             )}
           </div>

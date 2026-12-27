@@ -222,6 +222,29 @@ fun SettingsScreen(
                 )
             }
         }
+        if (matches("lossless", "flac", "hi-res", "hires", "opus", "navidrome", "subsonic", "jellyfin", "tidal", "pc", "archive", "radio", "streaming", "download", "quality", "fallback")) {
+            val extLoss = settings.extended
+            val connectedAccounts = buildList {
+                if (extLoss.pcLosslessEnabled && extLoss.pcLosslessUrl.isNotBlank()) add("PC FLAC")
+                if (extLoss.jellyfinEnabled && extLoss.jellyfinAccessToken.isNotBlank()) add("Jellyfin")
+                if (extLoss.tidalAccessToken.isNotBlank()) add("TIDAL")
+                if (extLoss.subsonicEnabled && extLoss.subsonicServerUrl.isNotBlank()) add("Navidrome")
+            }
+            add {
+                SettingsNavRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Lossless sources & quality",
+                    subtitle = when {
+                        !extLoss.losslessAudioEnabled -> "Off · Using standard compressed streams"
+                        connectedAccounts.isNotEmpty() ->
+                            "Connected: ${connectedAccounts.joinToString(" · ")}"
+                        else -> "Connect existing accounts (PC FLAC, Jellyfin, TIDAL, Navidrome)"
+                    },
+                    badgeText = if (extLoss.losslessAudioEnabled) "FLAC" else null,
+                    onClick = { onOpenSubPage(SettingsSubPage.LOSSLESS) }
+                )
+            }
+        }
     }
 
     val categoryRows = buildList<@Composable () -> Unit> {

@@ -6,6 +6,7 @@ export interface DesktopTrack {
   durationSec: number;
   source: "YOUTUBE_MUSIC" | "LOCAL";
   youtubeVideoId?: string | null;
+  streamUrl?: string | null;
   localPath?: string | null;
   artworkUrl?: string | null;
   codecLabel: string;
@@ -150,9 +151,27 @@ export type AutomixPerfMode = "BATTERY" | "BALANCED" | "HIGH";
 export type DesktopThemeMode = "AMOLED" | "DARK" | "LIGHT";
 
 export interface DesktopSettings {
-  // Streaming & Downloads
+  // Streaming & Downloads & Lossless Audio
   streamingQuality: "LOSSLESS" | "HIGH" | "MEDIUM" | "LOW";
   downloadQuality: "LOSSLESS" | "HIGH" | "NORMAL";
+  losslessAudioEnabled: boolean;
+  lossyFallbackEnabled: boolean;
+  losslessPreferOpusDownloads: boolean;
+  losslessInternetArchiveEnabled: boolean;
+  pcLanServerEnabled: boolean;
+  jellyfinEnabled: boolean;
+  jellyfinServerUrl: string;
+  jellyfinUserId: string;
+  jellyfinUserName: string;
+  jellyfinAccessToken: string;
+  tidalClientId: string;
+  tidalAccessToken: string;
+  tidalRefreshToken: string;
+  tidalUserName: string;
+  subsonicEnabled: boolean;
+  subsonicServerUrl: string;
+  subsonicUsername: string;
+  subsonicPassword: string;
   fileFolderTemplate: string;
   playlistTemplate: string;
   keepPlaylistsUpdated: boolean;
@@ -210,6 +229,24 @@ export interface DesktopSettings {
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   streamingQuality: "LOSSLESS",
   downloadQuality: "LOSSLESS",
+  losslessAudioEnabled: true,
+  lossyFallbackEnabled: true,
+  losslessPreferOpusDownloads: true,
+  losslessInternetArchiveEnabled: true,
+  pcLanServerEnabled: false,
+  jellyfinEnabled: false,
+  jellyfinServerUrl: "",
+  jellyfinUserId: "",
+  jellyfinUserName: "",
+  jellyfinAccessToken: "",
+  tidalClientId: "",
+  tidalAccessToken: "",
+  tidalRefreshToken: "",
+  tidalUserName: "",
+  subsonicEnabled: false,
+  subsonicServerUrl: "",
+  subsonicUsername: "",
+  subsonicPassword: "",
   fileFolderTemplate: "{artist} - {title}",
   playlistTemplate: "{artist} - {title}",
   keepPlaylistsUpdated: false,
@@ -352,6 +389,10 @@ declare global {
         track: DesktopTrack,
         opts?: {
           quality?: "LOSSLESS" | "HIGH" | "NORMAL";
+          lossyFallbackEnabled?: boolean;
+          preferOpusDownloads?: boolean;
+          jellyfin?: { serverUrl: string; userId: string; accessToken: string } | null;
+          subsonic?: { serverUrl: string; username: string; password: string } | null;
           fileFolderTemplate?: string;
           playlistTemplate?: string;
           playlistName?: string;
@@ -360,6 +401,76 @@ declare global {
       ) => Promise<{ ok: boolean; filePath?: string; sizeBytes?: number; error?: string }>;
       listDownloads: () => Promise<DesktopTrack[]>;
       openDownloadsFolder: () => Promise<{ ok: boolean; folderPath: string }>;
+      testSubsonicServer: (cfg: {
+        serverUrl: string;
+        username: string;
+        password: string;
+      }) => Promise<{ ok: boolean; info?: string; error?: string }>;
+      signInJellyfin: (
+        serverUrl: string,
+        username: string,
+        password: string
+      ) => Promise<{
+        ok: boolean;
+        serverUrl?: string;
+        accessToken?: string;
+        userId?: string;
+        userName?: string;
+        error?: string;
+      }>;
+      findJellyfinMatch: (
+        cfg: { serverUrl: string; userId: string; accessToken: string },
+        title: string,
+        artist: string
+      ) => Promise<DesktopTrack | null>;
+      signInTidalOAuth: (clientId: string) => Promise<{
+        ok: boolean;
+        accessToken?: string;
+        refreshToken?: string;
+        displayName?: string;
+        error?: string;
+      }>;
+      startPcLosslessServer: (pin?: string) => Promise<{
+        running: boolean;
+        url: string;
+        pin: string;
+        port: number;
+        totalTracks: number;
+        losslessTracks: number;
+        serverName: string;
+      }>;
+      stopPcLosslessServer: () => Promise<{
+        running: boolean;
+        url: string;
+        pin: string;
+        port: number;
+        totalTracks: number;
+        losslessTracks: number;
+        serverName: string;
+      }>;
+      getPcLosslessServerStatus: () => Promise<{
+        running: boolean;
+        url: string;
+        pin: string;
+        port: number;
+        totalTracks: number;
+        losslessTracks: number;
+        serverName: string;
+      }>;
+      searchLossless: (
+        query: string,
+        opts?: {
+          internetArchive?: boolean;
+          jellyfin?: { serverUrl: string; userId: string; accessToken: string } | null;
+          subsonic?: { serverUrl: string; username: string; password: string } | null;
+        }
+      ) => Promise<DesktopTrack[]>;
+      findSubsonicMatch: (
+        cfg: { serverUrl: string; username: string; password: string },
+        title: string,
+        artist: string
+      ) => Promise<DesktopTrack | null>;
+      getLosslessRadioTrack: (channelIndex?: number) => Promise<DesktopTrack>;
       exportDataJson: (
         jsonContent: string,
         defaultName?: string

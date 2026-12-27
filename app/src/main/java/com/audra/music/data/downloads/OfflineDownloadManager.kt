@@ -291,8 +291,17 @@ class OfflineDownloadManager(
                         val id = obj.optString("id")
                         val videoId = obj.optString("youtubeVideoId").takeIf { it.isNotBlank() }
                         val codec = obj.optString("codec", "AAC")
+                        val bitDepth = obj.optInt("bitDepth", 0).takeIf { it > 0 }
                         val sampleRate = obj.optInt("sampleRateHz", 44100)
                         val bitrate = obj.optInt("bitrateKbps", 128)
+                        val isLosslessCodec = codec.uppercase() in setOf("FLAC", "WAV", "ALAC")
+                        val isHiResLossless = isLosslessCodec && ((bitDepth ?: 16) >= 24 || sampleRate > 48000 || bitrate >= 1600)
+                        val resolvedTier = when {
+                            isHiResLossless -> QualityTier.HI_RES_LOSSLESS
+                            isLosslessCodec -> QualityTier.LOSSLESS
+                            codec.equals("OPUS", ignoreCase = true) || bitrate >= 160 -> QualityTier.HIGH_RES_STREAM
+                            else -> QualityTier.STANDARD
+                        }
                         val localArtPath = obj.optString("localArtworkPath").takeIf { it.isNotBlank() }
                         val remoteArtUri = obj.optString("imageUri").takeIf { it.isNotBlank() }
                         val resolvedArtUri = when {
@@ -321,11 +330,11 @@ class OfflineDownloadManager(
                                 source = AudioSource.DOWNLOADED,
                                 format = AudioFormatInfo(
                                     codec = codec,
-                                    bitDepth = null,
+                                    bitDepth = bitDepth ?: if (isLosslessCodec) 16 else null,
                                     sampleRateHz = sampleRate,
                                     bitrateKbps = bitrate,
-                                    qualityTier = if (codec == "OPUS" || bitrate >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
-                                    bitPerfectEligible = false
+                                    qualityTier = resolvedTier,
+                                    bitPerfectEligible = isLosslessCodec
                                 ),
                                 artwork = ArtworkSpec(
                                     primaryColor = Color(obj.optInt("primaryColor", 0xFF47D7FF.toInt())),
@@ -890,7 +899,9 @@ class OfflineDownloadManager(
     ): StagedDownloadOutcome = withContext(Dispatchers.IO) {
         val ext = resolved.fileExtension.ifBlank { "m4a" }.lowercase()
         val mimeType = when (ext) {
-            "m4a", "mp4" -> "audio/mp4"
+            "flac" -> "audio/flac"
+            "wav" -> "audio/wav"
+            "m4a", "mp4", "alac" -> "audio/mp4"
             "mp3" -> "audio/mpeg"
             "ogg", "opus" -> "audio/ogg"
             "webm" -> "audio/webm"
@@ -1540,6 +1551,7 @@ class OfflineDownloadManager(
                         put("albumId", t.albumId)
                         put("durationSec", t.durationSec)
                         put("codec", t.format.codec)
+                        t.format.bitDepth?.let { put("bitDepth", it) }
                         put("sampleRateHz", t.format.sampleRateHz)
                         put("bitrateKbps", t.format.bitrateKbps)
                         put("imageUri", artUriStr)
