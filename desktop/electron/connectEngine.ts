@@ -649,6 +649,7 @@ export class AudraConnectEngine {
         },
         (res) => res.resume()
       );
+      req.setTimeout(1500, () => req.destroy());
       req.on("error", () => {
         // ignore transient relay errors
       });

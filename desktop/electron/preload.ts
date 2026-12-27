@@ -10,6 +10,9 @@ export const audraApi = {
   // YouTube Music & Lyrics
   searchMusic: (query: string) => ipcRenderer.invoke("ytm:search", query),
   fetchTopCharts: () => ipcRenderer.invoke("ytm:charts"),
+  fetchNewReleases: () => ipcRenderer.invoke("ytm:newReleases"),
+  fetchCollectionTracks: (browseId: string) => ipcRenderer.invoke("ytm:collection", browseId),
+  fetchArtistSpotlight: (artistName: string) => ipcRenderer.invoke("ytm:artistSpotlight", artistName),
   fetchSongRadio: (videoId: string) => ipcRenderer.invoke("ytm:radio", videoId),
   resolveStream: (videoId: string, forceRefresh = false) =>
     ipcRenderer.invoke("ytm:resolveStream", videoId, forceRefresh),

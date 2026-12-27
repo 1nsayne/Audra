@@ -21,6 +21,22 @@ export interface DesktopLyricLine {
   text: string;
 }
 
+export interface DesktopReleaseCard {
+  id: string;
+  title: string;
+  subtitle: string;
+  artworkUrl: string | null;
+  browseId: string;
+}
+
+export interface DesktopArtistSpotlight {
+  name: string;
+  subtitle: string;
+  avatarUrl: string | null;
+  description: string;
+  topTracks: DesktopTrack[];
+}
+
 export interface ResolvedStreamInfo {
   streamUrl: string;
   mimeType: string;
@@ -583,5 +599,147 @@ export async function fetchSyncedLyrics(
     return lines.sort((a, b) => a.timeSec - b.timeSec);
   } catch {
     return [];
+  }
+}
+
+export async function fetchNewReleases(gl = "PH", limit = 12): Promise<DesktopReleaseCard[]> {
+  const root = await ytmPost("browse", {
+    context: { client: { clientName: "WEB_REMIX", clientVersion: WEB_REMIX_VERSION, hl: "en", gl } },
+    browseId: "FEmusic_new_releases",
+  });
+  if (!root) return [];
+  const cards: any[] = [];
+  collectRenderers(root, "musicTwoRowItemRenderer", cards);
+  const out: DesktopReleaseCard[] = [];
+  const seen = new Set<string>();
+  for (const c of cards) {
+    if (out.length >= limit) break;
+    const title = runsText(c?.title);
+    const subtitle = runsText(c?.subtitle);
+    const browseId = String(c?.navigationEndpoint?.browseEndpoint?.browseId || "").trim();
+    if (!title || !browseId || seen.has(browseId)) continue;
+    seen.add(browseId);
+    const thumbs = c?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails;
+    const art =
+      Array.isArray(thumbs) && thumbs.length > 0
+        ? String(thumbs[thumbs.length - 1]?.url || "").replace(/=w\d+-h\d+/, "=w544-h544")
+        : null;
+    out.push({ id: `rel_${browseId}`, title, subtitle: subtitle || "New Release", artworkUrl: art, browseId });
+  }
+  return out;
+}
+
+export async function fetchCollectionTracks(browseId: string, gl = "PH", limit = 30): Promise<DesktopTrack[]> {
+  if (!browseId) return [];
+  const resolved = /^(PL|RD|OL)/.test(browseId) ? `VL${browseId}` : browseId;
+  const root = await ytmPost("browse", {
+    context: { client: { clientName: "WEB_REMIX", clientVersion: WEB_REMIX_VERSION, hl: "en", gl } },
+    browseId: resolved,
+  });
+  if (!root) return [];
+  const items: any[] = [];
+  collectRenderers(root, "musicResponsiveListItemRenderer", items);
+  const seen = new Set<string>();
+  const out: DesktopTrack[] = [];
+  // Fallback header art for albums where individual tracks omit thumbnails
+  const headers: any[] = [];
+  collectRenderers(root, "musicResponsiveHeaderRenderer", headers);
+  collectRenderers(root, "musicDetailHeaderRenderer", headers);
+  const hThumbs = headers[0]?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails;
+  const headerArt =
+    Array.isArray(hThumbs) && hThumbs.length > 0
+      ? String(hThumbs[hThumbs.length - 1]?.url || "").replace(/=w\d+-h\d+/, "=w544-h544")
+      : null;
+
+  for (const it of items) {
+    if (out.length >= limit) break;
+    const t = parseMusicListItem(it);
+    if (!t || !t.youtubeVideoId || seen.has(t.youtubeVideoId)) continue;
+    seen.add(t.youtubeVideoId);
+    out.push({
+      ...t,
+      artworkUrl: t.artworkUrl && !t.artworkUrl.includes("hqdefault") ? t.artworkUrl : headerArt || t.artworkUrl,
+    });
+  }
+  return out;
+}
+
+const artistSpotlightCache = new Map<string, DesktopArtistSpotlight>();
+
+export async function fetchArtistSpotlight(rawArtist: string, gl = "PH"): Promise<DesktopArtistSpotlight | null> {
+  const primary = rawArtist.split(/,|&|feat\.|ft\.|•|·/i)[0].trim();
+  if (!primary || primary.toLowerCase() === "youtube music" || primary.toLowerCase() === "local artist") {
+    return null;
+  }
+  const cacheKey = primary.toLowerCase();
+  const cached = artistSpotlightCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const searchRoot = await ytmPost("search", {
+      context: { client: { clientName: "WEB_REMIX", clientVersion: WEB_REMIX_VERSION, hl: "en", gl } },
+      query: primary,
+      params: "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D",
+    });
+    const items: any[] = [];
+    if (searchRoot) collectRenderers(searchRoot, "musicResponsiveListItemRenderer", items);
+    const firstArtist = items[0];
+    const browseId = String(firstArtist?.navigationEndpoint?.browseEndpoint?.browseId || "").trim();
+    const fallbackName = runsText(firstArtist?.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text) || primary;
+    const fallbackSub = runsText(firstArtist?.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text) || "Artist";
+    const fallbackThumbs = firstArtist?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails;
+    const fallbackAvatar =
+      Array.isArray(fallbackThumbs) && fallbackThumbs.length > 0
+        ? String(fallbackThumbs[fallbackThumbs.length - 1]?.url || "").replace(/=w\d+-h\d+/, "=w544-h544")
+        : null;
+
+    let name = fallbackName;
+    let subtitle = fallbackSub;
+    let avatarUrl = fallbackAvatar;
+    let description = "";
+    const topTracks: DesktopTrack[] = [];
+
+    if (browseId.startsWith("UC")) {
+      const prof = await ytmPost("browse", {
+        context: { client: { clientName: "WEB_REMIX", clientVersion: WEB_REMIX_VERSION, hl: "en", gl } },
+        browseId,
+      });
+      if (prof) {
+        const hdr = prof?.header?.musicImmersiveHeaderRenderer || prof?.header?.musicVisualHeaderRenderer;
+        if (hdr) {
+          name = runsText(hdr.title) || name;
+          description = runsText(hdr.description) || "";
+          const monthly = runsText(hdr.monthlyListenerCount) || runsText(hdr.subscriptionButton?.subscribeButtonRenderer?.longSubscriberCountText);
+          if (monthly) subtitle = monthly;
+          const hThumbs = hdr.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails;
+          if (Array.isArray(hThumbs) && hThumbs.length > 0) {
+            avatarUrl = String(hThumbs[hThumbs.length - 1]?.url || "").replace(/=w\d+-h\d+/, "=w720-h720");
+          }
+        }
+        const songItems: any[] = [];
+        collectRenderers(prof, "musicResponsiveListItemRenderer", songItems);
+        const seen = new Set<string>();
+        for (const si of songItems) {
+          if (topTracks.length >= 8) break;
+          const parsed = parseMusicListItem(si);
+          if (parsed && parsed.youtubeVideoId && !seen.has(parsed.youtubeVideoId)) {
+            seen.add(parsed.youtubeVideoId);
+            topTracks.push(parsed);
+          }
+        }
+      }
+    }
+
+    const result: DesktopArtistSpotlight = {
+      name,
+      subtitle,
+      avatarUrl,
+      description: description || `Listen to ${name}'s top tracks, mixes, and radio right inside Audra.`,
+      topTracks,
+    };
+    artistSpotlightCache.set(cacheKey, result);
+    return result;
+  } catch {
+    return null;
   }
 }

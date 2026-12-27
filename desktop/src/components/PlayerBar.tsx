@@ -14,8 +14,11 @@ import {
   SlidersHorizontal,
   Laptop2,
   Heart,
+  Check,
   Maximize2,
   Smartphone,
+  PanelRight,
+  Disc3,
 } from "lucide-react";
 import type { AudraConnectSnapshot, DesktopTrack, RepeatMode } from "../types";
 
@@ -29,6 +32,8 @@ interface PlayerBarProps {
   shuffle: boolean;
   repeatMode: RepeatMode;
   isFavorite: boolean;
+  accentHex: string;
+  rightPanelOpen: boolean;
   connectState: AudraConnectSnapshot | null;
   isControllingRemote: boolean;
   onTogglePlay: () => void;
@@ -42,8 +47,9 @@ interface PlayerBarProps {
   onOpenQueue: () => void;
   onOpenLyrics: () => void;
   onOpenEq: () => void;
-  onOpenConnect: () => void;
+  onOpenDevices: () => void;
   onOpenStudio: () => void;
+  onToggleRightPanel: () => void;
   onPullToPc: () => void;
 }
 
@@ -64,6 +70,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   shuffle,
   repeatMode,
   isFavorite,
+  accentHex,
+  rightPanelOpen,
   connectState,
   isControllingRemote,
   onTogglePlay,
@@ -77,94 +85,72 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onOpenQueue,
   onOpenLyrics,
   onOpenEq,
-  onOpenConnect,
+  onOpenDevices,
   onOpenStudio,
+  onToggleRightPanel,
   onPullToPc,
 }) => {
   const maxDur = Math.max(1, durationSec || track?.durationSec || 1);
+  const pct = Math.min(100, (positionSec / maxDur) * 100);
   const effectiveVolume = isControllingRemote ? connectState?.remoteVolume ?? volume : volume;
 
   return (
-    <footer className="shrink-0 bg-[#0A0B0F] border-t border-white/[0.07] flex flex-col">
-      {/* Spotify Connect–style green status banner when playing on paired Phone */}
-      {isControllingRemote && (
-        <div className="bg-emerald-500/15 border-b border-emerald-500/25 px-4 py-1.5 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 text-emerald-300 font-medium">
-            <Smartphone className="w-3.5 h-3.5" />
-            <span>
-              Listening on <strong>{connectState?.activeDeviceName || "Android Phone"}</strong> · Controls sync live
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onPullToPc}
-              className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-black font-semibold text-[11px] hover:bg-emerald-300 transition cursor-pointer"
-            >
-              Switch to This PC
-            </button>
-            <button
-              onClick={onOpenConnect}
-              className="text-emerald-300/80 hover:text-emerald-200 underline text-[11px] cursor-pointer"
-            >
-              Devices
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div className="h-[82px] px-4 grid grid-cols-[1fr_1.4fr_1fr] items-center gap-4">
-        {/* Left: Track Info */}
+    <footer className="shrink-0 bg-black flex flex-col select-none">
+      <div className="h-[80px] px-4 grid grid-cols-[1fr_1.45fr_1fr] items-center gap-4">
+        {/* Left: 56px Artwork + Title/Artist + Green Checkmark */}
         <div className="flex items-center gap-3 min-w-0">
           {track ? (
             <>
               <button
                 onClick={onOpenStudio}
-                className="relative group w-13 h-13 rounded-xl overflow-hidden bg-zinc-800 shrink-0 cursor-pointer border border-white/10"
-                title="Open Now Playing Studio"
+                className="relative group w-14 h-14 rounded-md overflow-hidden bg-[#242424] shrink-0 cursor-pointer"
+                title="Open Audra Now Playing Studio"
               >
-                {track.artworkUrl ? (
-                  <img src={track.artworkUrl} alt={track.title} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-emerald-500/30 to-zinc-900 flex items-center justify-center text-sm font-bold text-white">
-                    {track.title.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                <img
+                  src={track.artworkUrl || "./audra-logo.jpg"}
+                  alt={track.title}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
                   <Maximize2 className="w-4 h-4 text-white" />
                 </div>
               </button>
               <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-semibold text-white truncate">{track.title}</div>
-                <div className="text-[12px] text-zinc-400 truncate flex items-center gap-1.5">
-                  <span className="truncate">{track.artist}</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-300 shrink-0">
-                    {track.codecLabel}
-                  </span>
-                </div>
+                <button
+                  onClick={onOpenStudio}
+                  className="text-[13.5px] font-semibold text-white hover:underline truncate block text-left max-w-full cursor-pointer"
+                >
+                  {track.title}
+                </button>
+                <div className="text-[11.5px] text-[#B3B3B3] truncate mt-0.5">{track.artist}</div>
               </div>
               <button
                 onClick={onToggleFavorite}
-                className={`p-1.5 rounded-full transition cursor-pointer ${
-                  isFavorite ? "text-rose-400" : "text-zinc-500 hover:text-white"
-                }`}
-                title="Like song"
+                className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition hover:scale-110 cursor-pointer"
+                style={{
+                  backgroundColor: isFavorite ? accentHex : "transparent",
+                  color: isFavorite ? "#000000" : "#B3B3B3",
+                }}
+                title={isFavorite ? "Saved to Liked Songs" : "Add to Liked Songs"}
               >
-                <Heart className="w-4 h-4" fill={isFavorite ? "currentColor" : "none"} />
+                {isFavorite ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : <Heart className="w-4 h-4" />}
               </button>
             </>
           ) : (
-            <div className="text-xs text-zinc-500">Pick any song or switch playback from your phone</div>
+            <div className="flex items-center gap-3">
+              <img src="./audra-logo.jpg" alt="Audra" className="w-12 h-12 rounded-md object-cover opacity-70" />
+              <div className="text-xs text-[#A7A7A7]">Audra Desktop Studio</div>
+            </div>
           )}
         </div>
 
-        {/* Center: Transport Controls + Scrubber */}
-        <div className="flex flex-col items-center gap-1.5 max-w-[540px] w-full mx-auto">
-          <div className="flex items-center gap-3">
+        {/* Center: Clean Spotify Transport + Sleek Thin Progress Scrubber */}
+        <div className="flex flex-col items-center gap-1.5 max-w-[600px] w-full mx-auto">
+          <div className="flex items-center gap-4">
             <button
               onClick={onToggleShuffle}
-              className={`p-1.5 rounded-full transition cursor-pointer ${
-                shuffle ? "text-emerald-400" : "text-zinc-500 hover:text-white"
-              }`}
+              className="p-1 transition cursor-pointer hover:text-white"
+              style={{ color: shuffle ? accentHex : "#B3B3B3" }}
               title="Shuffle"
             >
               <Shuffle className="w-4 h-4" />
@@ -172,15 +158,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <button
               onClick={onPrev}
               disabled={!track}
-              className="p-1.5 text-zinc-200 hover:text-white disabled:opacity-30 transition cursor-pointer"
+              className="p-1 text-[#B3B3B3] hover:text-white disabled:opacity-30 transition cursor-pointer"
               title="Previous"
             >
-              <SkipBack className="w-4 h-4" fill="currentColor" />
+              <SkipBack className="w-4.5 h-4.5" fill="currentColor" />
             </button>
             <button
               onClick={onTogglePlay}
               disabled={!track}
-              className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 disabled:opacity-30 transition cursor-pointer shadow-md"
+              className="w-8.5 h-8.5 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 disabled:opacity-30 transition cursor-pointer"
               title="Play / Pause (Space)"
             >
               {isLoading ? (
@@ -194,23 +180,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <button
               onClick={onNext}
               disabled={!track}
-              className="p-1.5 text-zinc-200 hover:text-white disabled:opacity-30 transition cursor-pointer"
+              className="p-1 text-[#B3B3B3] hover:text-white disabled:opacity-30 transition cursor-pointer"
               title="Next"
             >
-              <SkipForward className="w-4 h-4" fill="currentColor" />
+              <SkipForward className="w-4.5 h-4.5" fill="currentColor" />
             </button>
             <button
               onClick={onCycleRepeat}
-              className={`p-1.5 rounded-full transition cursor-pointer ${
-                repeatMode !== "OFF" ? "text-emerald-400" : "text-zinc-500 hover:text-white"
-              }`}
+              className="p-1 transition cursor-pointer hover:text-white"
+              style={{ color: repeatMode !== "OFF" ? accentHex : "#B3B3B3" }}
               title={`Repeat: ${repeatMode}`}
             >
               {repeatMode === "ONE" ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
             </button>
           </div>
 
-          <div className="w-full flex items-center gap-2.5 text-[11px] tabular-nums text-zinc-400">
+          <div className="w-full flex items-center gap-2 text-[11px] tabular-nums text-[#A7A7A7]">
             <span className="w-9 text-right">{fmtTime(positionSec)}</span>
             <input
               type="range"
@@ -219,54 +204,64 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               value={Math.min(positionSec, maxDur)}
               disabled={!track}
               onChange={(e) => onSeek(Number(e.target.value))}
-              className="flex-1 h-1 bg-white/15 rounded-full cursor-pointer"
+              className="audra-slider flex-1 cursor-pointer"
+              style={{
+                background: `linear-gradient(to right, #ffffff ${pct}%, rgba(255,255,255,0.22) ${pct}%)`,
+              }}
             />
             <span className="w-9">{fmtTime(durationSec || track?.durationSec || 0)}</span>
           </div>
         </div>
 
-        {/* Right: Lyrics, Queue, EQ, Audra Connect Devices, Volume */}
+        {/* Right: Studio, Lyrics, Queue, EQ, Audra Connect Devices, Volume, Side Panel Toggle */}
         <div className="flex items-center justify-end gap-2">
           <button
+            onClick={onOpenStudio}
+            disabled={!track}
+            className="p-1.5 text-[#B3B3B3] hover:text-white disabled:opacity-30 transition cursor-pointer"
+            title="Audra Visualizers (Vinyl / Clear CD / Cassette / 512-pt FFT)"
+          >
+            <Disc3 className="w-4 h-4" />
+          </button>
+          <button
             onClick={onOpenLyrics}
-            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
-            title="Synced Lyrics"
+            className="p-1.5 text-[#B3B3B3] hover:text-white transition cursor-pointer"
+            title="Lyrics"
           >
             <Mic2 className="w-4 h-4" />
           </button>
           <button
             onClick={onOpenQueue}
-            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
-            title="Up Next Queue"
+            className="p-1.5 text-[#B3B3B3] hover:text-white transition cursor-pointer"
+            title="Queue"
           >
             <ListMusic className="w-4 h-4" />
           </button>
           <button
             onClick={onOpenEq}
-            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
+            className="p-1.5 text-[#B3B3B3] hover:text-white transition cursor-pointer"
             title="10-Band DSP Equalizer"
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
           <button
-            onClick={onOpenConnect}
-            className={`p-2 rounded-lg transition cursor-pointer relative ${
-              isControllingRemote || (connectState && connectState.devices.length > 0)
-                ? "text-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25"
-                : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-            }`}
+            onClick={onOpenDevices}
+            className="p-1.5 transition cursor-pointer relative hover:text-white"
+            style={{
+              color:
+                isControllingRemote || (connectState && connectState.devices.length > 0)
+                  ? accentHex
+                  : "#B3B3B3",
+            }}
             title="Audra Connect — Switch Device (Phone ↔ PC)"
           >
             <Laptop2 className="w-4 h-4" />
-            {connectState && connectState.devices.length > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            )}
           </button>
 
-          <div className="flex items-center gap-1.5 pl-1 w-28">
+          <div className="flex items-center gap-1.5 w-28">
             <button
               onClick={() => onVolumeChange(effectiveVolume > 0 ? 0 : 75)}
-              className="text-zinc-400 hover:text-white cursor-pointer"
+              className="text-[#B3B3B3] hover:text-white cursor-pointer"
               title="Mute / Unmute"
             >
               {effectiveVolume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -277,11 +272,42 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               max={100}
               value={effectiveVolume}
               onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="w-full h-1 bg-white/15 rounded-full cursor-pointer"
+              className="audra-slider w-full cursor-pointer"
+              style={{
+                background: `linear-gradient(to right, #ffffff ${effectiveVolume}%, rgba(255,255,255,0.22) ${effectiveVolume}%)`,
+              }}
             />
           </div>
+
+          <button
+            onClick={onToggleRightPanel}
+            className="p-1.5 transition cursor-pointer hover:text-white"
+            style={{ color: rightPanelOpen ? accentHex : "#B3B3B3" }}
+            title="Toggle Now Playing Panel"
+          >
+            <PanelRight className="w-4 h-4" />
+          </button>
         </div>
       </div>
+
+      {/* Exact Spotify Connect Green Footer Strip when Controlling Phone Remotely */}
+      {isControllingRemote && (
+        <div
+          className="px-4 py-1 flex items-center justify-end gap-3 text-xs font-bold text-black"
+          style={{ backgroundColor: accentHex }}
+        >
+          <div className="flex items-center gap-1.5">
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Listening on {connectState?.activeDeviceName || "Android Phone"}</span>
+          </div>
+          <button
+            onClick={onPullToPc}
+            className="px-2.5 py-0.5 rounded-full bg-black/20 hover:bg-black/35 text-black text-[11px] font-bold transition cursor-pointer"
+          >
+            Switch to This PC
+          </button>
+        </div>
+      )}
     </footer>
   );
 };

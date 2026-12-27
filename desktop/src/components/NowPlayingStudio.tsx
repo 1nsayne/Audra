@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { ChevronDown, Disc, Disc3, AudioWaveform, Image as ImageIcon, Laptop2 } from "lucide-react";
+import { ChevronDown, Disc, Disc3, AudioWaveform, Image as ImageIcon, Laptop2, CassetteTape } from "lucide-react";
 import type { DesktopLyricLine, DesktopTrack, VisualMode } from "../types";
 import type { AudraDesktopAudioEngine } from "../audio/audioEngine";
 
@@ -9,6 +9,7 @@ interface NowPlayingStudioProps {
   positionSec: number;
   lyrics: DesktopLyricLine[];
   visualMode: VisualMode;
+  accentHex: string;
   onChangeVisualMode: (mode: VisualMode) => void;
   audioEngine: AudraDesktopAudioEngine;
   remoteDeviceName: string | null;
@@ -23,6 +24,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
   positionSec,
   lyrics,
   visualMode,
+  accentHex,
   onChangeVisualMode,
   audioEngine,
   remoteDeviceName,
@@ -54,9 +56,8 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             const peakY = h - peaksRef.current[i] * (h * 0.78) - 8;
 
             const grad = ctx.createLinearGradient(0, h - barH, 0, h);
-            grad.addColorStop(0, "#34d399");
-            grad.addColorStop(0.55, "#10b981");
-            grad.addColorStop(1, "rgba(16, 185, 129, 0.25)");
+            grad.addColorStop(0, accentHex);
+            grad.addColorStop(1, "rgba(255, 255, 255, 0.14)");
             ctx.fillStyle = grad;
 
             const x = i * barW + 2;
@@ -74,36 +75,37 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
     };
     raf = requestAnimationFrame(render);
     return () => cancelAnimationFrame(raf);
-  }, [visualMode, isPlaying, audioEngine]);
+  }, [visualMode, isPlaying, audioEngine, accentHex]);
 
   const activeLyricIdx = lyrics.reduce((acc, line, idx) => (line.timeSec <= positionSec ? idx : acc), -1);
 
   return (
-    <div className="fixed inset-0 top-10 bottom-[82px] z-30 bg-[#06070A] overflow-hidden flex flex-col">
+    <div className="fixed inset-0 top-14 bottom-[80px] z-40 bg-[#0A0A0D] overflow-hidden flex flex-col">
       {/* Dynamic blurred artwork backdrop */}
       {track.artworkUrl && (
         <div
-          className="absolute inset-0 bg-cover bg-center opacity-22 blur-[75px] scale-125 pointer-events-none"
+          className="absolute inset-0 bg-cover bg-center opacity-28 blur-[85px] scale-125 pointer-events-none"
           style={{ backgroundImage: `url(${track.artworkUrl})` }}
         />
       )}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/70 to-[#06070A] pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/72 to-[#09090B] pointer-events-none" />
 
       {/* Top Studio Controls */}
-      <div className="relative z-10 flex items-center justify-between px-8 pt-5 pb-2">
+      <div className="relative z-10 flex items-center justify-between px-8 pt-5 pb-2 gap-3">
         <button
           onClick={onClose}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-medium text-white transition cursor-pointer"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-xs font-bold text-white transition cursor-pointer"
         >
           <ChevronDown className="w-4 h-4" />
-          Back to Library
+          Back
         </button>
 
-        <div className="flex items-center gap-1.5 p-1 rounded-full bg-white/[0.07] border border-white/10">
+        <div className="flex items-center gap-1 p-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10">
           {(
             [
               { id: "VINYL", label: "Vinyl", icon: <Disc3 className="w-3.5 h-3.5" /> },
               { id: "CD", label: "Clear CD", icon: <Disc className="w-3.5 h-3.5" /> },
+              { id: "CASSETTE", label: "Cassette", icon: <CassetteTape className="w-3.5 h-3.5" /> },
               { id: "SPECTRUM", label: "512-pt FFT", icon: <AudioWaveform className="w-3.5 h-3.5" /> },
               { id: "ARTWORK", label: "Artwork", icon: <ImageIcon className="w-3.5 h-3.5" /> },
             ] as { id: VisualMode; label: string; icon: React.ReactNode }[]
@@ -111,7 +113,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             <button
               key={m.id}
               onClick={() => onChangeVisualMode(m.id)}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
                 visualMode === m.id ? "bg-white text-black" : "text-zinc-300 hover:text-white"
               }`}
             >
@@ -123,11 +125,8 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
 
         <button
           onClick={onOpenConnect}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-            remoteDeviceName
-              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-              : "bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]"
-          }`}
+          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer bg-white/[0.1] hover:bg-white/[0.16]"
+          style={{ color: remoteDeviceName ? accentHex : "#FFFFFF" }}
         >
           <Laptop2 className="w-3.5 h-3.5" />
           {remoteDeviceName ? `Playing on ${remoteDeviceName}` : "Switch Device"}
@@ -146,22 +145,21 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                 }`}
               >
                 <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-zinc-900 shadow-inner relative">
-                  {track.artworkUrl ? (
-                    <img src={track.artworkUrl} alt={track.title} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full bg-emerald-500/30" />
-                  )}
+                  <img
+                    src={track.artworkUrl || "./audra-logo.jpg"}
+                    alt={track.title}
+                    className="w-full h-full object-cover"
+                  />
                   <div className="absolute inset-0 m-auto w-5 h-5 rounded-full bg-[#090a0d] border-2 border-zinc-400" />
                 </div>
               </div>
-              {/* Metallic Tonearm */}
               <div
                 className={`absolute top-2 right-2 origin-top-right transition-transform duration-700 ${
                   isPlaying ? "rotate-[22deg]" : "rotate-[2deg]"
                 }`}
               >
-                <div className="w-7 h-7 rounded-full bg-gradient-to-br from-zinc-200 to-zinc-600 border border-white/30 shadow-lg" />
-                <div className="w-1.5 h-44 bg-gradient-to-b from-zinc-200 via-zinc-400 to-zinc-300 mx-auto -mt-2 rounded-full shadow-lg" />
+                <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-200 to-amber-600 border border-white/30 shadow-lg" />
+                <div className="w-1.5 h-44 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-300 mx-auto -mt-2 rounded-full shadow-lg" />
                 <div className="w-4 h-7 bg-zinc-200 mx-auto -mt-1 rounded-sm border border-zinc-500 shadow" />
               </div>
             </div>
@@ -170,14 +168,14 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
           {visualMode === "CD" && (
             <div className="relative w-[370px] h-72 flex items-center">
               <div className="w-60 h-60 rounded-2xl overflow-hidden shadow-2xl border border-white/15 z-10 bg-zinc-900 shrink-0">
-                {track.artworkUrl ? (
-                  <img src={track.artworkUrl} alt={track.title} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-emerald-500/30 to-zinc-900" />
-                )}
+                <img
+                  src={track.artworkUrl || "./audra-logo.jpg"}
+                  alt={track.title}
+                  className="w-full h-full object-cover"
+                />
               </div>
               <div
-                className={`w-56 h-56 -ml-24 rounded-full bg-[conic-gradient(from_0deg,rgba(255,255,255,0.22),rgba(16,185,129,0.22),rgba(56,189,248,0.22),rgba(244,114,182,0.2),rgba(255,255,255,0.22))] backdrop-blur-md border border-white/25 shadow-2xl flex items-center justify-center ${
+                className={`w-56 h-56 -ml-24 rounded-full bg-[conic-gradient(from_0deg,rgba(255,255,255,0.24),rgba(30,215,96,0.2),rgba(56,189,248,0.22),rgba(244,114,182,0.2),rgba(255,255,255,0.24))] backdrop-blur-md border border-white/25 shadow-2xl flex items-center justify-center ${
                   isPlaying ? "animate-vinyl" : "animate-vinyl-paused"
                 }`}
               >
@@ -188,35 +186,66 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             </div>
           )}
 
+          {visualMode === "CASSETTE" && (
+            <div className="w-[380px] h-60 rounded-2xl bg-gradient-to-b from-[#23242B] to-[#14151A] border border-white/15 shadow-2xl p-5 flex flex-col justify-between relative">
+              <div className="h-14 rounded-lg bg-[#F5F2EB] text-black px-3.5 py-2 flex items-center justify-between">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">AUDRA TYPE IV · METAL</div>
+                  <div className="text-sm font-extrabold truncate">{track.title}</div>
+                </div>
+                <img src="./audra-logo.jpg" alt="" className="w-8 h-8 rounded-md object-cover shrink-0" />
+              </div>
+              <div className="flex items-center justify-around bg-black/70 rounded-xl py-4 px-6 border border-white/10">
+                {[0, 1].map((reel) => (
+                  <div
+                    key={reel}
+                    className={`w-16 h-16 rounded-full border-4 border-zinc-500 bg-zinc-900 flex items-center justify-center ${
+                      isPlaying ? "animate-vinyl" : "animate-vinyl-paused"
+                    }`}
+                  >
+                    <div className="w-5 h-5 rounded-full border-2 border-dashed border-white/70" />
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 px-2">
+                <span>SIDE A · {track.codecLabel}</span>
+                <span>HI-RES STUDIO</span>
+              </div>
+            </div>
+          )}
+
           {visualMode === "SPECTRUM" && (
             <div className="w-full max-w-xl flex flex-col items-center gap-6">
               <div className="w-48 h-48 rounded-2xl overflow-hidden shadow-2xl border border-white/15">
-                {track.artworkUrl ? (
-                  <img src={track.artworkUrl} alt={track.title} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full bg-emerald-500/20" />
-                )}
+                <img
+                  src={track.artworkUrl || "./audra-logo.jpg"}
+                  alt={track.title}
+                  className="w-full h-full object-cover"
+                />
               </div>
               <canvas ref={canvasRef} width={560} height={150} className="w-full h-[150px]" />
             </div>
           )}
 
           {visualMode === "ARTWORK" && (
-            <div className="w-80 h-80 rounded-3xl overflow-hidden shadow-2xl border border-white/15">
-              {track.artworkUrl ? (
-                <img src={track.artworkUrl} alt={track.title} className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-emerald-500/25 to-zinc-900" />
-              )}
+            <div className="w-80 h-80 rounded-2xl overflow-hidden shadow-2xl border border-white/15">
+              <img
+                src={track.artworkUrl || "./audra-logo.jpg"}
+                alt={track.title}
+                className="w-full h-full object-cover"
+              />
             </div>
           )}
 
           <div className="mt-7 text-center max-w-md">
-            <h1 className="text-2xl font-bold text-white tracking-tight truncate">{track.title}</h1>
+            <h1 className="text-2xl font-extrabold text-white tracking-tight truncate">{track.title}</h1>
             <p className="text-sm text-zinc-300 mt-1 truncate">
               {track.artist} · <span className="text-zinc-400">{track.album}</span>
             </p>
-            <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.08] border border-white/10 text-[11px] font-semibold text-emerald-300">
+            <div
+              className="mt-2.5 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.08] border border-white/10 text-[11px] font-bold"
+              style={{ color: accentHex }}
+            >
               <span>{track.codecLabel}</span>
               {track.sampleRateHz ? <span>· {(track.sampleRateHz / 1000).toFixed(1)} kHz</span> : null}
             </div>
@@ -224,8 +253,8 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
         </div>
 
         {/* Right: Synced Lyrics */}
-        <div className="h-[460px] rounded-3xl bg-white/[0.04] border border-white/[0.08] p-6 overflow-y-auto flex flex-col gap-3">
-          <div className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400 mb-1">
+        <div className="h-[470px] rounded-2xl bg-black/35 backdrop-blur-md border border-white/[0.08] p-6 overflow-y-auto flex flex-col gap-3">
+          <div className="text-[11px] font-bold uppercase tracking-widest text-zinc-400 mb-1">
             Synced Lyrics
           </div>
           {lyrics.length === 0 ? (
@@ -241,8 +270,8 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                   onClick={() => onSeek(line.timeSec)}
                   className={`text-left transition-all cursor-pointer leading-snug ${
                     active
-                      ? "text-white text-xl font-bold scale-[1.01]"
-                      : "text-zinc-400/75 hover:text-zinc-200 text-base font-medium"
+                      ? "text-white text-2xl font-extrabold"
+                      : "text-zinc-400/70 hover:text-zinc-200 text-lg font-semibold"
                   }`}
                 >
                   {line.text}

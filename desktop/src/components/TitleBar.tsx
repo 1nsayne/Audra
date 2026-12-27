@@ -1,13 +1,54 @@
 import React from "react";
-import { Minus, Square, X, Radio, Disc3 } from "lucide-react";
-import type { AudraConnectSnapshot } from "../types";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Home,
+  Search,
+  Compass,
+  Minus,
+  Square,
+  X,
+  SlidersHorizontal,
+  Smartphone,
+  Settings,
+} from "lucide-react";
+import type { AudraConnectSnapshot, NavTab } from "../types";
 
 interface TitleBarProps {
+  activeTab: NavTab;
+  searchQuery: string;
+  canGoBack: boolean;
+  canGoForward: boolean;
   connectState: AudraConnectSnapshot | null;
+  accentHex: string;
+  onGoBack: () => void;
+  onGoForward: () => void;
+  onGoHome: () => void;
+  onGoExplore: () => void;
+  onSearchChange: (q: string) => void;
+  onSearchSubmit: (q: string) => void;
   onOpenConnect: () => void;
+  onOpenEq: () => void;
+  onOpenSettings: () => void;
 }
 
-export const TitleBar: React.FC<TitleBarProps> = ({ connectState, onOpenConnect }) => {
+export const TitleBar: React.FC<TitleBarProps> = ({
+  activeTab,
+  searchQuery,
+  canGoBack,
+  canGoForward,
+  connectState,
+  accentHex,
+  onGoBack,
+  onGoForward,
+  onGoHome,
+  onGoExplore,
+  onSearchChange,
+  onSearchSubmit,
+  onOpenConnect,
+  onOpenEq,
+  onOpenSettings,
+}) => {
   const peerCount = connectState?.devices.length || 0;
   const isControllingRemote = Boolean(
     connectState?.isPaired &&
@@ -16,61 +57,163 @@ export const TitleBar: React.FC<TitleBarProps> = ({ connectState, onOpenConnect 
   );
 
   return (
-    <header className="drag-region h-10 bg-[#08090C] border-b border-white/[0.06] flex items-center justify-between px-3.5 shrink-0">
-      <div className="flex items-center gap-2.5">
-        <div className="w-5 h-5 rounded-md bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-sm shadow-emerald-500/20">
-          <Disc3 className="w-3.5 h-3.5 text-black" />
-        </div>
-        <span className="text-[13px] font-bold tracking-tight text-white">AUDRA</span>
-        <span className="text-[10px] font-semibold uppercase tracking-widest px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-400">
-          Windows Studio
-        </span>
-      </div>
-
-      <div className="no-drag flex items-center gap-2">
+    <header className="drag-region h-14 bg-black flex items-center justify-between px-3.5 gap-3 shrink-0 select-none">
+      {/* Left: Audra Emblem + Back/Forward Nav */}
+      <div className="no-drag flex items-center gap-2 min-w-[160px]">
         <button
-          onClick={onOpenConnect}
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
-            isControllingRemote
-              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-              : peerCount > 0
-                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 hover:bg-emerald-500/20"
-                : "bg-white/[0.05] text-zinc-400 border border-white/[0.08] hover:text-white hover:bg-white/[0.09]"
-          }`}
-          title="Audra Connect — Sync with Phone"
+          onClick={onGoHome}
+          className="flex items-center gap-2 group cursor-pointer pr-1"
+          title="Audra Home"
         >
-          <Radio className="w-3 h-3" />
-          <span>
-            {isControllingRemote
-              ? `Playing on ${connectState?.activeDeviceName}`
-              : peerCount > 0
-                ? `${connectState?.devices[0].name} · ${connectState?.transport === "LAN_WIFI" ? "Wi-Fi" : "Relay"}`
-                : "Pair Phone"}
+          <img
+            src="./audra-logo.jpg"
+            alt="Audra"
+            className="w-8 h-8 rounded-full object-cover ring-1 ring-white/15 group-hover:ring-white/40 transition"
+          />
+          <span className="text-[14px] font-bold tracking-tight text-white hidden sm:inline">
+            Audra
           </span>
         </button>
 
-        <div className="h-4 w-px bg-white/10 mx-1" />
+        <div className="flex items-center gap-1 ml-1">
+          <button
+            onClick={onGoBack}
+            disabled={!canGoBack}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] disabled:opacity-30 disabled:hover:bg-transparent transition cursor-pointer"
+            title="Go back"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            onClick={onGoForward}
+            disabled={!canGoForward}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] disabled:opacity-30 disabled:hover:bg-transparent transition cursor-pointer"
+            title="Go forward"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Center: Home Pill + Spotify-Style Global Search Bar with Browse/Explore */}
+      <div className="no-drag flex items-center gap-2 flex-1 max-w-[540px] justify-center">
+        <button
+          onClick={onGoHome}
+          className={`w-11 h-11 rounded-full flex items-center justify-center transition shrink-0 cursor-pointer ${
+            activeTab === "HOME"
+              ? "bg-[#2A2A2A] text-white"
+              : "bg-[#1F1F1F] text-zinc-400 hover:text-white hover:scale-105"
+          }`}
+          title="Home"
+        >
+          <Home className="w-5 h-5" strokeWidth={activeTab === "HOME" ? 2.4 : 1.9} />
+        </button>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSearchSubmit(searchQuery);
+          }}
+          className="flex items-center flex-1 h-11 rounded-full bg-[#1F1F1F] hover:bg-[#2A2A2A] focus-within:bg-[#2A2A2A] focus-within:ring-2 focus-within:ring-white/80 px-3.5 gap-2.5 transition"
+        >
+          <Search className="w-4.5 h-4.5 text-zinc-400 shrink-0" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="What do you want to play?"
+            className="flex-1 bg-transparent text-[14px] text-white placeholder-[#A7A7A7] focus:outline-none min-w-0"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onSearchChange("")}
+              className="text-zinc-400 hover:text-white cursor-pointer"
+              title="Clear search"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+          <div className="h-5 w-px bg-white/15 shrink-0" />
+          <button
+            type="button"
+            onClick={onGoExplore}
+            className={`p-1 rounded-full transition cursor-pointer ${
+              activeTab === "EXPLORE" ? "text-white" : "text-zinc-400 hover:text-white"
+            }`}
+            title="Explore Charts, New Releases & Moods"
+          >
+            <Compass className="w-4.5 h-4.5" />
+          </button>
+        </form>
+      </div>
+
+      {/* Right: DSP EQ, Audra Connect, Settings Avatar & Native Windows Controls */}
+      <div className="no-drag flex items-center gap-1.5 min-w-[190px] justify-end">
+        <button
+          onClick={onOpenEq}
+          className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+          title="10-Band DSP Equalizer"
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+        </button>
+
+        <button
+          onClick={onOpenConnect}
+          className="relative h-8 px-2.5 rounded-full flex items-center gap-1.5 text-xs font-semibold transition cursor-pointer hover:bg-white/[0.08]"
+          style={{
+            color: isControllingRemote || peerCount > 0 ? accentHex : "#A7A7A7",
+          }}
+          title={connectState?.statusText || "Audra Connect — Sync with Phone"}
+        >
+          <Smartphone className="w-4 h-4" />
+          {(isControllingRemote || peerCount > 0) && (
+            <span className="hidden lg:inline max-w-[110px] truncate">
+              {isControllingRemote ? connectState?.activeDeviceName : connectState?.devices[0]?.name}
+            </span>
+          )}
+          {peerCount > 0 && (
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: accentHex, boxShadow: `0 0 8px ${accentHex}` }}
+            />
+          )}
+        </button>
+
+        <button
+          onClick={onOpenSettings}
+          className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+            activeTab === "SETTINGS"
+              ? "ring-2 ring-white bg-[#282828] text-white"
+              : "bg-[#1F1F1F] text-zinc-300 hover:text-white hover:scale-105"
+          }`}
+          title="Personalize & Settings"
+        >
+          <Settings className="w-4 h-4" />
+        </button>
+
+        <div className="h-4 w-px bg-white/12 mx-1" />
 
         <button
           onClick={() => void window.audra.minimize()}
-          className="w-8 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:bg-white/10 hover:text-white transition cursor-pointer"
+          className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:bg-white/10 hover:text-white transition cursor-pointer"
           title="Minimize"
         >
-          <Minus className="w-3.5 h-3.5" />
+          <Minus className="w-4 h-4" />
         </button>
         <button
           onClick={() => void window.audra.maximizeToggle()}
-          className="w-8 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:bg-white/10 hover:text-white transition cursor-pointer"
+          className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:bg-white/10 hover:text-white transition cursor-pointer"
           title="Maximize"
         >
-          <Square className="w-3 h-3" />
+          <Square className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={() => void window.audra.close()}
-          className="w-8 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:bg-red-500/80 hover:text-white transition cursor-pointer"
+          className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:bg-red-600 hover:text-white transition cursor-pointer"
           title="Close"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
     </header>

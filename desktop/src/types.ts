@@ -19,9 +19,45 @@ export interface DesktopLyricLine {
   text: string;
 }
 
+export interface DesktopReleaseCard {
+  id: string;
+  title: string;
+  subtitle: string;
+  artworkUrl: string | null;
+  browseId: string;
+}
+
+export interface DesktopArtistSpotlight {
+  name: string;
+  subtitle: string;
+  avatarUrl: string | null;
+  description: string;
+  topTracks: DesktopTrack[];
+}
+
 export interface ChartSection {
   title: string;
   tracks: DesktopTrack[];
+}
+
+export interface CustomPlaylist {
+  id: string;
+  name: string;
+  description: string;
+  tracks: DesktopTrack[];
+  createdAt: number;
+}
+
+export interface ActiveCollectionView {
+  id: string;
+  title: string;
+  subtitle: string;
+  type: "PLAYLIST" | "ALBUM" | "MIX" | "RADIO" | "LIKED" | "LOCAL" | "CHART";
+  artworkUrl?: string | null;
+  accentColor?: string;
+  tracks: DesktopTrack[];
+  loading?: boolean;
+  isEditable?: boolean;
 }
 
 export interface AudraConnectPeer {
@@ -60,13 +96,15 @@ export interface AudraConnectSnapshot {
 }
 
 export type RepeatMode = "OFF" | "ALL" | "ONE";
-export type VisualMode = "VINYL" | "CD" | "SPECTRUM" | "ARTWORK";
-export type NavTab = "HOME" | "SEARCH" | "LOCAL" | "LIKED" | "CONNECT";
+export type VisualMode = "VINYL" | "CD" | "CASSETTE" | "SPECTRUM" | "ARTWORK";
+export type NavTab = "HOME" | "SEARCH" | "EXPLORE" | "COLLECTION" | "LOCAL" | "LIKED" | "CONNECT" | "SETTINGS";
+export type RightPanelTab = "NOW_PLAYING" | "QUEUE" | "DEVICES";
+export type DesktopAccentKey = "EMERALD" | "CRIMSON" | "CYAN" | "VIOLET" | "AMBER";
 
 export interface EqPreset {
   id: string;
   name: string;
-  bands: number[]; // 10 bands: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k
+  bands: number[];
 }
 
 export const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
@@ -79,6 +117,25 @@ export const EQ_PRESETS: EqPreset[] = [
   { id: "late_night", name: "Late Night", bands: [2.2, 1.5, 0.5, 0, -0.5, 0.4, 0.8, -0.5, -1.2, -1.8] },
 ];
 
+export const DESKTOP_ACCENTS: Record<DesktopAccentKey, { label: string; hex: string; glow: string }> = {
+  EMERALD: { label: "Audra Emerald", hex: "#1ED760", glow: "rgba(30, 215, 96, 0.22)" },
+  CRIMSON: { label: "Studio Crimson", hex: "#FF3B6B", glow: "rgba(255, 59, 107, 0.22)" },
+  CYAN: { label: "Hi-Res Cyan", hex: "#38BDF8", glow: "rgba(56, 189, 248, 0.22)" },
+  VIOLET: { label: "Midnight Violet", hex: "#A78BFA", glow: "rgba(167, 139, 250, 0.24)" },
+  AMBER: { label: "Warm Analog", hex: "#F59E0B", glow: "rgba(245, 158, 11, 0.22)" },
+};
+
+export const AUDRA_MOODS = [
+  { id: "energize", label: "Energize", query: "upbeat pop hits energize", color: "#E11D48" },
+  { id: "relax", label: "Relax", query: "chill indie acoustic relax", color: "#0EA5E9" },
+  { id: "focus", label: "Focus", query: "lofi beats instrumental focus", color: "#8B5CF6" },
+  { id: "opm", label: "OPM Hits", query: "OPM top hits philippines", color: "#10B981" },
+  { id: "workout", label: "Workout", query: "hype hip hop workout bangers", color: "#F97316" },
+  { id: "late_night", label: "Late Night", query: "late night r&b chill vibes", color: "#6366F1" },
+  { id: "sad", label: "Sad / Hugot", query: "opm hugot sad songs", color: "#64748B" },
+  { id: "romance", label: "Romance", query: "romantic love songs acoustic", color: "#EC4899" },
+] as const;
+
 declare global {
   interface Window {
     audra: {
@@ -88,6 +145,9 @@ declare global {
       getProxyBaseUrl: () => Promise<string>;
       searchMusic: (query: string) => Promise<DesktopTrack[]>;
       fetchTopCharts: () => Promise<ChartSection[]>;
+      fetchNewReleases: () => Promise<DesktopReleaseCard[]>;
+      fetchCollectionTracks: (browseId: string) => Promise<DesktopTrack[]>;
+      fetchArtistSpotlight: (artistName: string) => Promise<DesktopArtistSpotlight | null>;
       fetchSongRadio: (videoId: string) => Promise<DesktopTrack[]>;
       resolveStream: (videoId: string, forceRefresh?: boolean) => Promise<any>;
       fetchLyrics: (title: string, artist: string, durationSec: number) => Promise<DesktopLyricLine[]>;

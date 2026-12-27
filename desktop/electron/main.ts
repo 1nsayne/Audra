@@ -6,6 +6,9 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain } from "electron";
 import { AudraConnectEngine } from "./connectEngine";
 import { scanLocalAudioFolder } from "./localMusic";
 import {
+  fetchArtistSpotlight,
+  fetchCollectionTracks,
+  fetchNewReleases,
   fetchSongRadio,
   fetchSyncedLyrics,
   fetchTopCharts,
@@ -172,14 +175,21 @@ function sendToRenderer(channel: string, payload: unknown): void {
 async function createWindow(): Promise<void> {
   await startAudioProxy();
 
+  const iconCandidates = [
+    path.join(__dirname, "../dist/audra-logo.png"),
+    path.join(__dirname, "../public/audra-logo.png"),
+  ];
+  const windowIcon = iconCandidates.find((p) => fs.existsSync(p));
+
   mainWindow = new BrowserWindow({
-    width: 1320,
-    height: 860,
-    minWidth: 980,
+    width: 1380,
+    height: 880,
+    minWidth: 1020,
     minHeight: 680,
     frame: false,
-    backgroundColor: "#050507",
-    title: "Audra — Desktop Music Studio",
+    backgroundColor: "#000000",
+    title: "Audra",
+    ...(windowIcon ? { icon: windowIcon } : {}),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -226,6 +236,9 @@ ipcMain.handle("audio:proxyBase", () => `http://127.0.0.1:${proxyPort}`);
 
 ipcMain.handle("ytm:search", (_, query: string) => searchYouTubeMusic(query));
 ipcMain.handle("ytm:charts", () => fetchTopCharts("PH"));
+ipcMain.handle("ytm:newReleases", () => fetchNewReleases("PH"));
+ipcMain.handle("ytm:collection", (_, browseId: string) => fetchCollectionTracks(browseId, "PH"));
+ipcMain.handle("ytm:artistSpotlight", (_, artistName: string) => fetchArtistSpotlight(artistName, "PH"));
 ipcMain.handle("ytm:radio", (_, videoId: string) => fetchSongRadio(videoId));
 ipcMain.handle("ytm:resolveStream", (_, videoId: string, forceRefresh: boolean) =>
   resolveAudioStream(videoId, forceRefresh)
