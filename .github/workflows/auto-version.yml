@@ -1,0 +1,60 @@
+name: Auto Version Bump
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-version-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bump-version:
+    name: Auto-bump +1 Patch Version
+    runs-on: ubuntu-latest
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      !contains(github.event.head_commit.message, '[no-bump]')
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Bump patch version (+1) if not already incremented in this push
+        shell: bash
+        run: |
+          if node scripts/bump_version.mjs --check-bumped-since "${{ github.event.before }}"; then
+            echo "Version already incremented in this push — skipping duplicate bump."
+            exit 0
+          fi
+
+          node scripts/bump_version.mjs
+          NEW_VER=$(node scripts/bump_version.mjs --print)
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add version.properties desktop/package.json
+          if [ -f desktop/package-lock.json ]; then
+            git add desktop/package-lock.json
+          fi
+
+          if git diff --cached --quiet; then
+            echo "No version changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(version): bump to v${NEW_VER} [skip ci]"
+          git push origin HEAD:main

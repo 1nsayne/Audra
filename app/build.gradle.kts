@@ -21,6 +21,34 @@ fun loadVersionProps(file: File): Properties = Properties().apply {
 fun computeSemVerCode(major: Int, minor: Int, patch: Int): Int =
     major * 10_000 + minor * 100 + patch
 
+fun syncDesktopPackageVersion(rootDir: File, version: String) {
+    val pkgFile = File(rootDir, "desktop/package.json")
+    if (pkgFile.exists()) {
+        val raw = pkgFile.readText(Charsets.UTF_8)
+        val updated = raw.replaceFirst(Regex("(\"version\"\\s*:\\s*)\"[^\"]*\""), "\$1\"$version\"")
+        if (updated != raw) {
+            pkgFile.writeText(updated, Charsets.UTF_8)
+        }
+    }
+    val lockFile = File(rootDir, "desktop/package-lock.json")
+    if (lockFile.exists()) {
+        val raw = lockFile.readText(Charsets.UTF_8)
+        // Update top-level "version" and root packages[""].version (first 2 occurrences)
+        var count = 0
+        val updated = Regex("(\"version\"\\s*:\\s*)\"[^\"]*\"").replace(raw) { m ->
+            if (count < 2) {
+                count++
+                "${m.groupValues[1]}\"$version\""
+            } else {
+                m.value
+            }
+        }
+        if (updated != raw) {
+            lockFile.writeText(updated, Charsets.UTF_8)
+        }
+    }
+}
+
 fun writeVersionPropsFile(
     file: File,
     major: Int,
@@ -34,20 +62,21 @@ fun writeVersionPropsFile(
     val cleanChannel = channel.trim().lowercase(Locale.US).ifBlank { "stable" }
     val cleanCodename = codename.trim()
     val cleanDate = dateIso.trim().ifBlank { LocalDate.now().toString() }
-    val paddedPatch = patch.toString().padStart(2, '0')
+    val cleanVer = "$major.$minor.$patch"
     val content = buildString {
         appendLine("# ==============================================================================")
         appendLine("# Audra Version Configuration (Single Source of Truth)")
         appendLine("# ==============================================================================")
-        appendLine("# Gradle commands:")
+        appendLine("# Auto-bumped +1 patch on every commit/push via .githooks/pre-commit & CI.")
+        appendLine("# Manual commands:")
+        appendLine("#   node scripts/bump_version.mjs                       $cleanVer -> $major.$minor.${patch + 1}")
+        appendLine("#   node scripts/bump_version.mjs --minor               $cleanVer -> $major.${minor + 1}.0")
+        appendLine("#   node scripts/bump_version.mjs --major               $cleanVer -> ${major + 1}.0.0")
         appendLine("#   .\\gradlew.bat printVersion                          Show resolved metadata")
-        appendLine("#   .\\gradlew.bat bumpPatch [-Pcodename=\"...\"]          $major.$minor.$paddedPatch -> $major.$minor.${(patch + 1).toString().padStart(2, '0')}")
-        appendLine("#   .\\gradlew.bat bumpMinor [-Pcodename=\"...\"]          $major.$minor.$paddedPatch -> $major.${minor + 1}.00")
-        appendLine("#   .\\gradlew.bat bumpMajor [-Pcodename=\"...\"]          $major.$minor.$paddedPatch -> ${major + 1}.0.00")
         appendLine("#   .\\gradlew.bat setChannel -Pchannel=stable|beta|dev  Switch release channel")
         appendLine("# ==============================================================================")
         appendLine()
-        appendLine("# Semantic Version (SemVer -> v$major.$minor.$paddedPatch)")
+        appendLine("# Semantic Version (SemVer -> v$cleanVer)")
         appendLine("VERSION_MAJOR=$major")
         appendLine("VERSION_MINOR=$minor")
         appendLine("VERSION_PATCH=$patch")
@@ -65,6 +94,7 @@ fun writeVersionPropsFile(
         appendLine("VERSION_DATE=$cleanDate")
     }
     file.writeText(content, Charsets.UTF_8)
+    syncDesktopPackageVersion(file.parentFile ?: rootProject.projectDir, cleanVer)
 }
 
 fun resolveGitShortHash(workDir: File): String = runCatching {
@@ -117,12 +147,12 @@ if (isDebugTestBuild && !isReleaseBuild && !skipAutoBump) {
         codename = vCodename,
         dateIso = LocalDate.now().toString()
     )
-    println(">>> Audra test build bumped version to $vMajor.$vMinor.${vPatch.toString().padStart(2, '0')} (versionCode=$vCode)")
+    println(">>> Audra test build bumped version to $vMajor.$vMinor.$vPatch (versionCode=$vCode)")
 }
 
 val releaseVersionName: String =
     System.getenv("RELEASE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() }
-        ?: "$vMajor.$vMinor.${vPatch.toString().padStart(2, '0')}"
+        ?: "$vMajor.$vMinor.$vPatch"
 val semVerVersionCode: Int = run {
     val parts = releaseVersionName.substringBefore('-').split(".")
     val maj = parts.getOrNull(0)?.toIntOrNull() ?: vMajor
@@ -151,7 +181,7 @@ tasks.register("printVersion") {
 
 tasks.register("bumpPatch") {
     group = "versioning"
-    description = "Bump VERSION_PATCH (e.g. 1.2.09 -> 1.2.10), sync VERSION_CODE and VERSION_DATE."
+    description = "Bump VERSION_PATCH (e.g. 1.3.3 -> 1.3.4), sync VERSION_CODE, VERSION_DATE & Desktop package.json."
     doLast {
         val props = loadVersionProps(versionPropsFile)
         val maj = props.getProperty("VERSION_MAJOR")?.toIntOrNull() ?: 1
@@ -165,13 +195,13 @@ tasks.register("bumpPatch") {
             ?: props.getProperty("VERSION_CODENAME", "")
         val today = LocalDate.now().toString()
         writeVersionPropsFile(versionPropsFile, maj, min, nextPatch, nextCode, nextChannel, nextCodename, today)
-        println(">>> Bumped patch -> v$maj.$min.${nextPatch.toString().padStart(2, '0')} (code=$nextCode, channel=$nextChannel, codename=\"$nextCodename\", date=$today)")
+        println(">>> Bumped patch -> v$maj.$min.$nextPatch (code=$nextCode, channel=$nextChannel, codename=\"$nextCodename\", date=$today)")
     }
 }
 
 tasks.register("bumpMinor") {
     group = "versioning"
-    description = "Bump VERSION_MINOR (e.g. 1.2.09 -> 1.3.00), reset patch to 0, sync VERSION_CODE and VERSION_DATE."
+    description = "Bump VERSION_MINOR (e.g. 1.3.4 -> 1.4.0), reset patch to 0, sync VERSION_CODE, VERSION_DATE & Desktop."
     doLast {
         val props = loadVersionProps(versionPropsFile)
         val maj = props.getProperty("VERSION_MAJOR")?.toIntOrNull() ?: 1
@@ -184,13 +214,13 @@ tasks.register("bumpMinor") {
             ?: props.getProperty("VERSION_CODENAME", "")
         val today = LocalDate.now().toString()
         writeVersionPropsFile(versionPropsFile, maj, nextMinor, 0, nextCode, nextChannel, nextCodename, today)
-        println(">>> Bumped minor -> v$maj.$nextMinor.00 (code=$nextCode, channel=$nextChannel, codename=\"$nextCodename\", date=$today)")
+        println(">>> Bumped minor -> v$maj.$nextMinor.0 (code=$nextCode, channel=$nextChannel, codename=\"$nextCodename\", date=$today)")
     }
 }
 
 tasks.register("bumpMajor") {
     group = "versioning"
-    description = "Bump VERSION_MAJOR (e.g. 1.2.09 -> 2.0.00), reset minor/patch to 0, sync VERSION_CODE and VERSION_DATE."
+    description = "Bump VERSION_MAJOR (e.g. 1.3.4 -> 2.0.0), reset minor/patch to 0, sync VERSION_CODE, VERSION_DATE & Desktop."
     doLast {
         val props = loadVersionProps(versionPropsFile)
         val nextMajor = (props.getProperty("VERSION_MAJOR")?.toIntOrNull() ?: 1) + 1
@@ -202,7 +232,7 @@ tasks.register("bumpMajor") {
             ?: props.getProperty("VERSION_CODENAME", "")
         val today = LocalDate.now().toString()
         writeVersionPropsFile(versionPropsFile, nextMajor, 0, 0, nextCode, nextChannel, nextCodename, today)
-        println(">>> Bumped major -> v$nextMajor.0.00 (code=$nextCode, channel=$nextChannel, codename=\"$nextCodename\", date=$today)")
+        println(">>> Bumped major -> v$nextMajor.0.0 (code=$nextCode, channel=$nextChannel, codename=\"$nextCodename\", date=$today)")
     }
 }
 

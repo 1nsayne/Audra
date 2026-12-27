@@ -19,6 +19,9 @@ jobs:
   build-and-release:
     name: Build Signed APK, Publish Package & Create Release
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      clean: ${{ steps.version.outputs.clean }}
 
     steps:
       - name: Checkout repository
@@ -39,8 +42,7 @@ jobs:
             MAJ=$(grep '^VERSION_MAJOR=' version.properties | cut -d'=' -f2 | tr -d '\r')
             MIN=$(grep '^VERSION_MINOR=' version.properties | cut -d'=' -f2 | tr -d '\r')
             PAT=$(grep '^VERSION_PATCH=' version.properties | cut -d'=' -f2 | tr -d '\r')
-            PAT_PAD=$(printf "%02d" "$PAT")
-            RAW_TAG="v${MAJ}.${MIN}.${PAT_PAD}"
+            RAW_TAG="v${MAJ}.${MIN}.${PAT}"
           fi
           CLEAN_VER="${RAW_TAG#v}"
           echo "tag=v${CLEAN_VER}" >> "$GITHUB_OUTPUT"
@@ -170,25 +172,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve release version
-        id: version
-        shell: pwsh
-        run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ github.event.inputs.version }}") {
-            $raw = "${{ github.event.inputs.version }}"
-          } else {
-            $raw = "${{ github.ref_name }}"
-          }
-          $clean = $raw -replace '^v', ''
-          "tag=v$clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "clean=$clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: desktop/package-lock.json
+
+      - name: Sync Desktop version to release version
+        run: node scripts/bump_version.mjs --set "${{ needs.build-and-release.outputs.clean }}"
 
       - name: Install Audra Desktop dependencies
         working-directory: desktop
@@ -211,7 +203,7 @@ jobs:
       - name: Attach Windows installers to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
+          tag_name: ${{ needs.build-and-release.outputs.tag }}
           files: |
             desktop/release/Audra-Windows-*.exe
             desktop/release/Audra-Windows-*.exe.sha256

@@ -286,7 +286,7 @@ export default function App() {
   const [artistSpotlight, setArtistSpotlight] = useState<DesktopArtistSpotlight | null>(null);
 
   // Studio, EQ, Sleep Timer, Downloads, Cache & Toast
-  const [appVersion, setAppVersion] = useState("1.3.2");
+  const [appVersion, setAppVersion] = useState(__APP_VERSION__);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioFocus, setStudioFocus] = useState<"VISUAL" | "LYRICS">("VISUAL");
   const [savedAudioPrefs] = useState<{
