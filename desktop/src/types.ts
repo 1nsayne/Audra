@@ -27,6 +27,35 @@ export interface DesktopReleaseCard {
   browseId: string;
 }
 
+export interface DesktopPersonalizedHome {
+  quickPicks: DesktopTrack[];
+  mixes: DesktopReleaseCard[];
+  playlists: DesktopReleaseCard[];
+  likedSongs: DesktopTrack[];
+}
+
+export interface SpotifyPlaylistSummary {
+  id: string;
+  spotifyPlaylistId: string;
+  title: string;
+  subtitle: string;
+  artworkUrl: string | null;
+  trackCount: number;
+}
+
+export interface DesktopAccountsState {
+  youtube: {
+    signedIn: boolean;
+    name: string;
+    email: string;
+    avatarUrl: string | null;
+    authMethod?: "GOOGLE_OAUTH" | "COOKIE";
+  } | null;
+  spotify: { signedIn: boolean; name: string; avatarUrl: string | null } | null;
+  googleOAuthConfigured?: boolean;
+  googleClientIdPreview?: string | null;
+}
+
 export interface DesktopArtistSpotlight {
   name: string;
   subtitle: string;
@@ -144,6 +173,7 @@ declare global {
       close: () => Promise<void>;
       getProxyBaseUrl: () => Promise<string>;
       searchMusic: (query: string) => Promise<DesktopTrack[]>;
+      findVerifiedTrack: (title: string, artist: string, durationSec: number) => Promise<DesktopTrack | null>;
       fetchTopCharts: () => Promise<ChartSection[]>;
       fetchNewReleases: () => Promise<DesktopReleaseCard[]>;
       fetchCollectionTracks: (browseId: string) => Promise<DesktopTrack[]>;
@@ -151,6 +181,33 @@ declare global {
       fetchSongRadio: (videoId: string) => Promise<DesktopTrack[]>;
       resolveStream: (videoId: string, forceRefresh?: boolean) => Promise<any>;
       fetchLyrics: (title: string, artist: string, durationSec: number) => Promise<DesktopLyricLine[]>;
+      getAccountsState: () => Promise<DesktopAccountsState>;
+      signInYouTubeMusic: () => Promise<{
+        ok: boolean;
+        accounts?: DesktopAccountsState;
+        canceled?: boolean;
+        needsSetup?: boolean;
+        error?: string;
+      }>;
+      cancelGoogleSignIn: () => Promise<void>;
+      saveGoogleOAuthConfig: (
+        clientId: string,
+        clientSecret: string
+      ) => Promise<{ ok: boolean; accounts?: DesktopAccountsState; error?: string }>;
+      importGoogleOAuthJson: () => Promise<{
+        ok: boolean;
+        accounts?: DesktopAccountsState;
+        canceled?: boolean;
+        error?: string;
+      }>;
+      openExternalUrl: (url: string) => Promise<void>;
+      signOutYouTubeMusic: () => Promise<DesktopAccountsState>;
+      fetchPersonalizedYtm: () => Promise<DesktopPersonalizedHome | null>;
+      signInSpotify: () => Promise<{ ok: boolean; accounts?: DesktopAccountsState; canceled?: boolean }>;
+      signOutSpotify: () => Promise<DesktopAccountsState>;
+      fetchSpotifyPlaylists: () => Promise<SpotifyPlaylistSummary[]>;
+      fetchSpotifyPlaylistTracks: (playlistId: string) => Promise<DesktopTrack[]>;
+      importSpotifyLink: (rawUrl: string) => Promise<{ summary: SpotifyPlaylistSummary; tracks: DesktopTrack[] } | null>;
       pickLocalFolder: () => Promise<string | null>;
       scanLocalFolders: (folders: string[]) => Promise<DesktopTrack[]>;
       getConnectState: () => Promise<AudraConnectSnapshot | null>;

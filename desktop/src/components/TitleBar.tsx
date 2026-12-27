@@ -11,8 +11,9 @@ import {
   SlidersHorizontal,
   Smartphone,
   Settings,
+  LogIn,
 } from "lucide-react";
-import type { AudraConnectSnapshot, NavTab } from "../types";
+import type { AudraConnectSnapshot, DesktopAccountsState, NavTab } from "../types";
 
 interface TitleBarProps {
   activeTab: NavTab;
@@ -20,6 +21,8 @@ interface TitleBarProps {
   canGoBack: boolean;
   canGoForward: boolean;
   connectState: AudraConnectSnapshot | null;
+  accounts: DesktopAccountsState;
+  signingInGoogle: boolean;
   accentHex: string;
   onGoBack: () => void;
   onGoForward: () => void;
@@ -29,6 +32,7 @@ interface TitleBarProps {
   onSearchSubmit: (q: string) => void;
   onOpenConnect: () => void;
   onOpenEq: () => void;
+  onSignInGoogle: () => void;
   onOpenSettings: () => void;
 }
 
@@ -38,6 +42,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   canGoBack,
   canGoForward,
   connectState,
+  accounts,
+  signingInGoogle,
   accentHex,
   onGoBack,
   onGoForward,
@@ -47,6 +53,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onSearchSubmit,
   onOpenConnect,
   onOpenEq,
+  onSignInGoogle,
   onOpenSettings,
 }) => {
   const peerCount = connectState?.devices.length || 0;
@@ -55,6 +62,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       connectState.activeDeviceId &&
       connectState.activeDeviceId !== connectState.myDeviceId
   );
+  const profileAvatar = accounts.youtube?.avatarUrl || accounts.spotify?.avatarUrl || null;
+  const profileName = accounts.youtube?.name || accounts.spotify?.name || null;
 
   return (
     <header className="drag-region h-14 bg-black flex items-center justify-between px-3.5 gap-3 shrink-0 select-none">
@@ -181,13 +190,37 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
 
         <button
+          onClick={profileName ? onOpenSettings : onSignInGoogle}
+          disabled={!profileName && signingInGoogle}
+          className={`h-8 rounded-full flex items-center justify-center transition cursor-pointer disabled:opacity-60 ${
+            profileName
+              ? `w-8 overflow-hidden ${activeTab === "SETTINGS" ? "ring-2 ring-white" : "ring-1 ring-white/25 hover:scale-105"}`
+              : "px-3 gap-1.5 bg-white text-black text-xs font-bold hover:scale-105"
+          }`}
+          title={profileName ? `${profileName} — Accounts & Settings` : "Sign in with Google in your browser"}
+        >
+          {profileAvatar ? (
+            <img src={profileAvatar} alt={profileName || "Account"} className="w-full h-full object-cover" />
+          ) : profileName ? (
+            <span className="text-xs font-extrabold text-white bg-[#282828] w-full h-full flex items-center justify-center">
+              {profileName.slice(0, 1).toUpperCase()}
+            </span>
+          ) : (
+            <>
+              <LogIn className="w-3.5 h-3.5" />
+              <span>{signingInGoogle ? "Browser..." : "Sign in"}</span>
+            </>
+          )}
+        </button>
+
+        <button
           onClick={onOpenSettings}
           className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
             activeTab === "SETTINGS"
-              ? "ring-2 ring-white bg-[#282828] text-white"
-              : "bg-[#1F1F1F] text-zinc-300 hover:text-white hover:scale-105"
+              ? "bg-[#282828] text-white"
+              : "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
           }`}
-          title="Personalize & Settings"
+          title="Settings & Personalize"
         >
           <Settings className="w-4 h-4" />
         </button>

@@ -20,3 +20,7 @@ keystore.properties
 /desktop/dist
 /desktop/dist-electron
 /desktop/release
+.env
+.env.local
+desktop/.env
+client_secret_*.json

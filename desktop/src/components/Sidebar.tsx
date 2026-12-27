@@ -17,9 +17,11 @@ import type {
   AudraConnectSnapshot,
   ChartSection,
   CustomPlaylist,
+  DesktopAccountsState,
   DesktopReleaseCard,
   DesktopTrack,
   NavTab,
+  SpotifyPlaylistSummary,
 } from "../types";
 
 interface SidebarProps {
@@ -28,16 +30,21 @@ interface SidebarProps {
   activeTab: NavTab;
   activeCollectionId: string | null;
   likedTracks: DesktopTrack[];
+  ytLikedSongs: DesktopTrack[];
+  ytPlaylists: DesktopReleaseCard[];
+  spotifyPlaylists: SpotifyPlaylistSummary[];
   localTracks: DesktopTrack[];
   customPlaylists: CustomPlaylist[];
   charts: ChartSection[];
   newReleases: DesktopReleaseCard[];
   recentArtists: { name: string; artworkUrl?: string | null }[];
   connectState: AudraConnectSnapshot | null;
+  accounts: DesktopAccountsState;
   accentHex: string;
   onSelectTab: (tab: NavTab) => void;
   onOpenCollection: (col: ActiveCollectionView) => void;
   onOpenRelease: (rel: DesktopReleaseCard) => void;
+  onOpenSpotifyPlaylist: (pl: SpotifyPlaylistSummary) => void;
   onOpenArtistSearch: (artistName: string) => void;
   onCreatePlaylist: (name: string) => void;
 }
@@ -50,19 +57,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   activeCollectionId,
   likedTracks,
+  ytLikedSongs,
+  ytPlaylists,
+  spotifyPlaylists,
   localTracks,
   customPlaylists,
   charts,
   newReleases,
   recentArtists,
   connectState,
+  accounts,
   accentHex,
   onSelectTab,
   onOpenCollection,
   onOpenRelease,
+  onOpenSpotifyPlaylist,
   onOpenArtistSearch,
   onCreatePlaylist,
 }) => {
+  const isSignedIn = Boolean(accounts.youtube?.signedIn || accounts.spotify?.signedIn);
   const [filter, setFilter] = useState<LibFilter>("ALL");
   const [promoDismissed, setPromoDismissed] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -238,7 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Scrollable Library Content */}
       <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
-        {/* Signature Promo Card — Audra Mobile Sync (styled like Spotify's gradient import card!) */}
+        {/* Signature Promo Card — Sign in for Personalized Mixes OR Sync with Audra Mobile */}
         {!promoDismissed && filter === "ALL" && (
           <div className="relative mx-1.5 mb-2.5 rounded-xl bg-gradient-to-br from-[#372863] via-[#261D46] to-[#1A1629] p-3.5 overflow-hidden border border-white/[0.06]">
             <button
@@ -249,21 +262,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
             <div className="text-[13px] font-bold text-white pr-5 leading-snug">
-              {connectState?.devices.length
-                ? `Synced with ${connectState.devices[0].name}`
-                : "Sync with Audra Mobile"}
+              {!isSignedIn
+                ? "Sign in for your own mixes"
+                : connectState?.devices.length
+                  ? `Synced with ${connectState.devices[0].name}`
+                  : "Sync with Audra Mobile"}
             </div>
             <div className="text-[11.5px] text-zinc-200/80 mt-1 leading-relaxed pr-10">
-              {connectState?.devices.length
-                ? "Switch playback & control volume seamlessly between your phone and PC."
-                : "Transfer your song, queue & likes seamlessly between Android and Windows."}
+              {!isSignedIn
+                ? "Connect YouTube Music or Spotify to sync your playlists, likes & personal daily mixes."
+                : connectState?.devices.length
+                  ? "Switch playback & control volume seamlessly between your phone and PC."
+                  : "Transfer your song, queue & likes seamlessly between Android and Windows."}
             </div>
             <div className="mt-3 flex items-center justify-between">
               <button
-                onClick={() => onSelectTab("CONNECT")}
+                onClick={() => onSelectTab(!isSignedIn ? "SETTINGS" : "CONNECT")}
                 className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 transition cursor-pointer"
               >
-                {connectState?.devices.length ? "Switch device" : "Pair phone"}
+                {!isSignedIn ? "Sign in" : connectState?.devices.length ? "Switch device" : "Pair phone"}
               </button>
             </div>
             <img
@@ -324,6 +341,97 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </button>
         )}
+
+        {/* Synced YouTube Music Liked Songs */}
+        {(filter === "ALL" || filter === "PLAYLISTS") && ytLikedSongs.length > 0 && (
+          <button
+            onClick={() =>
+              onOpenCollection({
+                id: "yt_liked_songs",
+                title: "YT Music Liked Songs",
+                subtitle: `${accounts.youtube?.name || "YouTube Music"} · ${ytLikedSongs.length} synced songs`,
+                type: "PLAYLIST",
+                artworkUrl: ytLikedSongs[0]?.artworkUrl || null,
+                tracks: ytLikedSongs,
+              })
+            }
+            className={`w-full flex items-center gap-3 p-2 rounded-lg text-left transition cursor-pointer ${
+              activeTab === "COLLECTION" && activeCollectionId === "yt_liked_songs"
+                ? "bg-white/[0.11]"
+                : "hover:bg-white/[0.06]"
+            }`}
+          >
+            <div className="w-12 h-12 rounded-md bg-gradient-to-br from-rose-600 to-red-900 flex items-center justify-center shrink-0">
+              <Heart className="w-5 h-5 text-white" fill="white" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div
+                className="text-[14px] font-semibold truncate"
+                style={{
+                  color:
+                    activeTab === "COLLECTION" && activeCollectionId === "yt_liked_songs"
+                      ? accentHex
+                      : "#FFFFFF",
+                }}
+              >
+                YT Music Liked Songs
+              </div>
+              <div className="text-xs text-[#A7A7A7] truncate mt-0.5">
+                Synced · {ytLikedSongs.length} songs
+              </div>
+            </div>
+          </button>
+        )}
+
+        {/* Synced YouTube Music Account Playlists */}
+        {(filter === "ALL" || filter === "PLAYLISTS") &&
+          ytPlaylists.map((pl) => {
+            const isSel = activeTab === "COLLECTION" && activeCollectionId === pl.id;
+            return (
+              <button
+                key={pl.id}
+                onClick={() => onOpenRelease(pl)}
+                className={`w-full flex items-center gap-3 p-2 rounded-lg text-left transition cursor-pointer ${
+                  isSel ? "bg-white/[0.11]" : "hover:bg-white/[0.06]"
+                }`}
+              >
+                <div className="w-12 h-12 rounded-md overflow-hidden bg-[#282828] shrink-0">
+                  <img src={pl.artworkUrl || "./audra-logo.jpg"} alt="" className="w-full h-full object-cover" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14px] font-semibold truncate" style={{ color: isSel ? accentHex : "#FFFFFF" }}>
+                    {pl.title}
+                  </div>
+                  <div className="text-xs text-[#A7A7A7] truncate mt-0.5">YouTube Music · {pl.subtitle}</div>
+                </div>
+              </button>
+            );
+          })}
+
+        {/* Synced Spotify Account Playlists */}
+        {(filter === "ALL" || filter === "PLAYLISTS") &&
+          spotifyPlaylists.map((pl) => {
+            const isSel = activeTab === "COLLECTION" && activeCollectionId === pl.id;
+            return (
+              <button
+                key={pl.id}
+                onClick={() => onOpenSpotifyPlaylist(pl)}
+                className={`w-full flex items-center gap-3 p-2 rounded-lg text-left transition cursor-pointer ${
+                  isSel ? "bg-white/[0.11]" : "hover:bg-white/[0.06]"
+                }`}
+              >
+                <div className="w-12 h-12 rounded-md overflow-hidden bg-[#1DB954]/20 shrink-0">
+                  <img src={pl.artworkUrl || "./audra-logo.jpg"} alt="" className="w-full h-full object-cover" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14px] font-semibold truncate" style={{ color: isSel ? accentHex : "#FFFFFF" }}>
+                    {pl.title}
+                  </div>
+                  <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{pl.subtitle}</div>
+                </div>
+              </button>
+            );
+          })}
 
         {/* User Custom Playlists */}
         {(filter === "ALL" || filter === "PLAYLISTS") &&

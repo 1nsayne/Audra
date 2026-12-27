@@ -12,6 +12,11 @@ import {
   Smartphone,
   Disc3,
   Trash2,
+  LogIn,
+  LogOut,
+  Link2,
+  ExternalLink,
+  Upload,
 } from "lucide-react";
 import { AudraDesktopAudioEngine } from "./audio/audioEngine";
 import { ConnectPanel } from "./components/ConnectPanel";
@@ -29,6 +34,7 @@ import {
   type ChartSection,
   type CustomPlaylist,
   type DesktopAccentKey,
+  type DesktopAccountsState,
   type DesktopArtistSpotlight,
   type DesktopLyricLine,
   type DesktopReleaseCard,
@@ -36,6 +42,7 @@ import {
   type NavTab,
   type RepeatMode,
   type RightPanelTab,
+  type SpotifyPlaylistSummary,
   type VisualMode,
 } from "./types";
 
@@ -150,6 +157,20 @@ export default function App() {
   const [newReleases, setNewReleases] = useState<DesktopReleaseCard[]>([]);
   const [loadingCharts, setLoadingCharts] = useState(true);
   const [activeCollection, setActiveCollection] = useState<ActiveCollectionView | null>(null);
+
+  // Per-User Accounts & Personalized Recommendations (YouTube Music + Spotify)
+  const [accounts, setAccounts] = useState<DesktopAccountsState>({ youtube: null, spotify: null });
+  const [ytQuickPicks, setYtQuickPicks] = useState<DesktopTrack[]>([]);
+  const [ytPersonalMixes, setYtPersonalMixes] = useState<DesktopReleaseCard[]>([]);
+  const [ytPlaylists, setYtPlaylists] = useState<DesktopReleaseCard[]>([]);
+  const [ytLikedSongs, setYtLikedSongs] = useState<DesktopTrack[]>([]);
+  const [spotifyPlaylists, setSpotifyPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
+  const [importedSpotifyTracks, setImportedSpotifyTracks] = useState<Record<string, DesktopTrack[]>>({});
+  const [signingInProvider, setSigningInProvider] = useState<"YTM" | "SPOTIFY" | null>(null);
+  const [spotifyLinkInput, setSpotifyLinkInput] = useState("");
+  const [showGoogleSetup, setShowGoogleSetup] = useState(false);
+  const [googleClientIdInput, setGoogleClientIdInput] = useState("");
+  const [googleClientSecretInput, setGoogleClientSecretInput] = useState("");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<DesktopTrack[]>([]);
@@ -361,8 +382,16 @@ export default function App() {
       } else {
         let vid = track.youtubeVideoId;
         if (!vid) {
-          const found = await window.audra.searchMusic(`${track.title} ${track.artist}`);
-          vid = found[0]?.youtubeVideoId || null;
+          const verified = await window.audra.findVerifiedTrack(
+            track.title,
+            track.artist,
+            track.durationSec || 0
+          );
+          vid = verified?.youtubeVideoId || null;
+          if (!vid) {
+            const found = await window.audra.searchMusic(`${track.title} ${track.artist}`);
+            vid = found[0]?.youtubeVideoId || null;
+          }
         }
         if (!vid) {
           setIsLoadingStream(false);
@@ -520,10 +549,175 @@ export default function App() {
     [engine]
   );
 
+  const syncPersonalizedFeeds = useCallback(async (acctState: DesktopAccountsState) => {
+    if (acctState.youtube?.signedIn) {
+      const ytm = await window.audra.fetchPersonalizedYtm();
+      if (ytm) {
+        setYtQuickPicks(ytm.quickPicks || []);
+        setYtPersonalMixes(ytm.mixes || []);
+        setYtPlaylists(ytm.playlists || []);
+        setYtLikedSongs(ytm.likedSongs || []);
+      }
+    } else {
+      setYtQuickPicks([]);
+      setYtPersonalMixes([]);
+      setYtPlaylists([]);
+      setYtLikedSongs([]);
+    }
+
+    if (acctState.spotify?.signedIn) {
+      const sp = await window.audra.fetchSpotifyPlaylists();
+      setSpotifyPlaylists((prev) => {
+        const importedOnly = prev.filter((p) => p.id.startsWith("sp_album_") || p.id.startsWith("sp_playlist_"));
+        const seen = new Set(sp.map((x) => x.spotifyPlaylistId));
+        return [...sp, ...importedOnly.filter((x) => !seen.has(x.spotifyPlaylistId))];
+      });
+    } else {
+      setSpotifyPlaylists((prev) =>
+        prev.filter((p) => p.id.startsWith("sp_album_") || p.id.startsWith("sp_playlist_"))
+      );
+    }
+  }, []);
+
+  const handleSignInYouTube = async () => {
+    setSigningInProvider("YTM");
+    try {
+      const res = await window.audra.signInYouTubeMusic();
+      if (res.needsSetup) {
+        setShowGoogleSetup(true);
+        navigateTo("SETTINGS");
+        showToast("One-time setup: import your Google Desktop OAuth JSON to sign in via browser");
+        return;
+      }
+      if (res.ok && res.accounts) {
+        setAccounts(res.accounts);
+        setShowGoogleSetup(false);
+        showToast(`Signed in as ${res.accounts.youtube?.name || "Google User"} — loading your personal mixes!`);
+        await syncPersonalizedFeeds(res.accounts);
+      } else if (res.error && !res.canceled) {
+        showToast(res.error);
+      }
+    } finally {
+      setSigningInProvider(null);
+    }
+  };
+
+  const handleCancelGoogleSignIn = async () => {
+    await window.audra.cancelGoogleSignIn();
+    setSigningInProvider(null);
+    showToast("Canceled Google sign-in");
+  };
+
+  const handleImportGoogleJson = async () => {
+    const res = await window.audra.importGoogleOAuthJson();
+    if (res.canceled) return;
+    if (res.ok && res.accounts) {
+      setAccounts(res.accounts);
+      setShowGoogleSetup(false);
+      showToast("Google OAuth configured! Opening your browser to sign in...");
+      // Immediately kick off browser sign-in right after importing JSON!
+      await handleSignInYouTube();
+    } else if (res.error) {
+      showToast(res.error);
+    }
+  };
+
+  const handleSaveGoogleOAuthConfig = async () => {
+    const res = await window.audra.saveGoogleOAuthConfig(
+      googleClientIdInput.trim(),
+      googleClientSecretInput.trim()
+    );
+    if (res.ok && res.accounts) {
+      setAccounts(res.accounts);
+      setGoogleClientIdInput("");
+      setGoogleClientSecretInput("");
+      setShowGoogleSetup(false);
+      showToast("Google OAuth saved! Opening your browser to sign in...");
+      await handleSignInYouTube();
+    } else if (res.error) {
+      showToast(res.error);
+    }
+  };
+
+  const handleSignOutYouTube = async () => {
+    const next = await window.audra.signOutYouTubeMusic();
+    setAccounts(next);
+    await syncPersonalizedFeeds(next);
+    showToast("Signed out of YouTube Music");
+  };
+
+  const handleSignInSpotify = async () => {
+    setSigningInProvider("SPOTIFY");
+    try {
+      const res = await window.audra.signInSpotify();
+      if (res.ok && res.accounts) {
+        setAccounts(res.accounts);
+        showToast(`Signed in to Spotify as ${res.accounts.spotify?.name || "Spotify User"}!`);
+        await syncPersonalizedFeeds(res.accounts);
+      }
+    } finally {
+      setSigningInProvider(null);
+    }
+  };
+
+  const handleSignOutSpotify = async () => {
+    const next = await window.audra.signOutSpotify();
+    setAccounts(next);
+    await syncPersonalizedFeeds(next);
+    showToast("Signed out of Spotify");
+  };
+
+  const handleImportSpotifyLink = async () => {
+    const url = spotifyLinkInput.trim();
+    if (!url) return;
+    const imported = await window.audra.importSpotifyLink(url);
+    if (!imported) {
+      showToast("Paste a valid public Spotify playlist or album link");
+      return;
+    }
+    setSpotifyLinkInput("");
+    setImportedSpotifyTracks((prev) => ({ ...prev, [imported.summary.id]: imported.tracks }));
+    setSpotifyPlaylists((prev) => [
+      imported.summary,
+      ...prev.filter((x) => x.spotifyPlaylistId !== imported.summary.spotifyPlaylistId),
+    ]);
+    setActiveCollection({
+      id: imported.summary.id,
+      title: imported.summary.title,
+      subtitle: imported.summary.subtitle,
+      type: "PLAYLIST",
+      artworkUrl: imported.summary.artworkUrl,
+      tracks: imported.tracks,
+    });
+    navigateTo("COLLECTION");
+    showToast(`Imported "${imported.summary.title}" (${imported.tracks.length} songs)`);
+  };
+
+  const openSpotifyPlaylistCollection = async (pl: SpotifyPlaylistSummary) => {
+    const preloaded = importedSpotifyTracks[pl.id];
+    setActiveCollection({
+      id: pl.id,
+      title: pl.title,
+      subtitle: `${pl.subtitle} · Audio matched via Audra`,
+      type: "PLAYLIST",
+      artworkUrl: pl.artworkUrl,
+      tracks: preloaded || [],
+      loading: !preloaded,
+    });
+    navigateTo("COLLECTION");
+    if (preloaded) return;
+    const tracks = await window.audra.fetchSpotifyPlaylistTracks(pl.spotifyPlaylistId);
+    setActiveCollection((cur) => (cur && cur.id === pl.id ? { ...cur, tracks, loading: false } : cur));
+  };
+
   // Initial Data Load
   useEffect(() => {
     void window.audra.getProxyBaseUrl().then(setProxyBase);
     void window.audra.getConnectState().then(setConnectState);
+    void window.audra.getAccountsState().then((st) => {
+      setAccounts(st);
+      void syncPersonalizedFeeds(st);
+    });
     void Promise.all([window.audra.fetchTopCharts(), window.audra.fetchNewReleases()])
       .then(([c, r]) => {
         setCharts(c);
@@ -534,7 +728,7 @@ export default function App() {
     if (localFolders.length > 0) {
       void window.audra.scanLocalFolders(localFolders).then(setLocalTracks);
     }
-  }, []);
+  }, [syncPersonalizedFeeds]);
 
   // Persistence
   useEffect(() => localStorage.setItem(STORAGE_LIKED_KEY, JSON.stringify(likedTracks)), [likedTracks]);
@@ -739,9 +933,10 @@ export default function App() {
 
   // Derived Spotify-style Audra Daily Mixes & Popular Radios built from real chart/library tracks!
   const allChartTracks = useMemo(() => charts.flatMap((c) => c.tracks), [charts]);
+  const signedInDisplayName = accounts.youtube?.name || accounts.spotify?.name || null;
 
   const dailyMixes = useMemo(() => {
-    const pool = [...recentTracks, ...likedTracks, ...allChartTracks];
+    const pool = [...ytQuickPicks, ...ytLikedSongs, ...recentTracks, ...likedTracks, ...allChartTracks];
     const unique = Array.from(new Map(pool.map((t) => [t.id, t])).values());
     if (unique.length === 0) return [];
     const mixes: { id: string; num: string; title: string; subtitle: string; tracks: DesktopTrack[]; palette: (typeof MIX_PALETTES)[0] }[] = [];
@@ -765,12 +960,13 @@ export default function App() {
   const popularRadios = useMemo(() => {
     const seenArtists = new Set<string>();
     const radios: { artist: string; seed: DesktopTrack; relatedArts: string[]; subtitle: string; bg: string }[] = [];
-    for (const t of allChartTracks) {
+    const sourcePool = [...ytQuickPicks, ...ytLikedSongs, ...allChartTracks];
+    for (const t of sourcePool) {
       if (radios.length >= 6) break;
       const primary = t.artist.split(/,|&|feat\./i)[0].trim();
       if (!primary || seenArtists.has(primary.toLowerCase())) continue;
       seenArtists.add(primary.toLowerCase());
-      const companions = allChartTracks
+      const companions = sourcePool
         .filter((x) => x.id !== t.id && x.artworkUrl)
         .slice(radios.length * 2, radios.length * 2 + 2);
       const compNames = companions.map((c) => c.artist.split(/,|&/)[0].trim()).slice(0, 2);
@@ -783,7 +979,7 @@ export default function App() {
       });
     }
     return radios;
-  }, [allChartTracks]);
+  }, [ytQuickPicks, ytLikedSongs, allChartTracks]);
 
   const recentArtists = useMemo(() => {
     const seen = new Set<string>();
@@ -1089,6 +1285,8 @@ export default function App() {
         canGoBack={navIdx > 0}
         canGoForward={navIdx < navStack.length - 1}
         connectState={connectState}
+        accounts={accounts}
+        signingInGoogle={signingInProvider === "YTM"}
         accentHex={accent.hex}
         onGoBack={goBack}
         onGoForward={goForward}
@@ -1101,6 +1299,7 @@ export default function App() {
         onSearchSubmit={(q) => void runSearch(q)}
         onOpenConnect={() => navigateTo("CONNECT")}
         onOpenEq={() => setEqOpen(true)}
+        onSignInGoogle={() => void handleSignInYouTube()}
         onOpenSettings={() => navigateTo("SETTINGS")}
       />
 
@@ -1113,12 +1312,16 @@ export default function App() {
           activeTab={activeTab}
           activeCollectionId={activeCollection?.id || null}
           likedTracks={likedTracks}
+          ytLikedSongs={ytLikedSongs}
+          ytPlaylists={ytPlaylists}
+          spotifyPlaylists={spotifyPlaylists}
           localTracks={localTracks}
           customPlaylists={customPlaylists}
           charts={charts}
           newReleases={newReleases}
           recentArtists={recentArtists}
           connectState={connectState}
+          accounts={accounts}
           accentHex={accent.hex}
           onSelectTab={navigateTo}
           onOpenCollection={(col) => {
@@ -1126,6 +1329,7 @@ export default function App() {
             navigateTo("COLLECTION");
           }}
           onOpenRelease={(rel) => void openReleaseCollection(rel)}
+          onOpenSpotifyPlaylist={(pl) => void openSpotifyPlaylistCollection(pl)}
           onOpenArtistSearch={(artist) => void runSearch(artist)}
           onCreatePlaylist={createPlaylist}
         />
@@ -1226,12 +1430,164 @@ export default function App() {
                   <div className="text-sm text-[#A7A7A7] py-12 text-center">Loading your Audra mixes & charts...</div>
                 ) : (
                   <>
+                    {/* Sign-In Personalization Strip when not logged into Google / Spotify yet */}
+                    {!signedInDisplayName && (
+                      <div className="rounded-xl bg-white/[0.06] border border-white/[0.08] px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img src="./audra-logo.jpg" alt="" className="w-9 h-9 rounded-lg object-cover shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white">Personalize your Home & playlists</div>
+                            <div className="text-xs text-[#B3B3B3]">
+                              {signingInProvider === "YTM"
+                                ? "Finish signing in with your Google account in your web browser..."
+                                : "Sign in with Google in your browser so every user gets their own mixes, liked songs & playlists."}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {signingInProvider === "YTM" ? (
+                            <button
+                              onClick={() => void handleCancelGoogleSignIn()}
+                              className="px-3.5 py-1.5 rounded-full bg-red-500/20 text-red-300 text-xs font-bold hover:bg-red-500/30 transition cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => void handleSignInYouTube()}
+                              disabled={signingInProvider !== null}
+                              className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              Sign in with Google
+                            </button>
+                          )}
+                          <button
+                            onClick={() => void handleSignInSpotify()}
+                            disabled={signingInProvider !== null}
+                            className="px-3.5 py-1.5 rounded-full text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
+                            style={{ backgroundColor: "#1ED760" }}
+                          >
+                            {signingInProvider === "SPOTIFY" ? "Opening..." : "Spotify"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Real Per-User Personalized YouTube Music Mixes Shelf (when signed into YouTube Music!) */}
+                    {homeChip !== "CHARTS" && ytPersonalMixes.length > 0 && (
+                      <section className="space-y-3">
+                        <div className="flex items-end justify-between">
+                          <div>
+                            <div className="text-xs font-medium text-[#A7A7A7]">Made For</div>
+                            <h2 className="text-2xl font-extrabold tracking-tight text-white">
+                              {accounts.youtube?.name || "You"}
+                            </h2>
+                          </div>
+                          <button
+                            onClick={() => void syncPersonalizedFeeds(accounts)}
+                            className="text-xs font-bold text-[#B3B3B3] hover:text-white cursor-pointer"
+                          >
+                            Refresh mixes
+                          </button>
+                        </div>
+                        <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                          {ytPersonalMixes.slice(0, 10).map((mix, idx) => {
+                            const pal = MIX_PALETTES[idx % MIX_PALETTES.length];
+                            return (
+                              <div
+                                key={mix.id}
+                                onClick={() => void openReleaseCollection(mix)}
+                                className="group w-[176px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
+                              >
+                                <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
+                                  <img
+                                    src={mix.artworkUrl || "./audra-logo.jpg"}
+                                    alt={mix.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <img
+                                    src="./audra-logo.jpg"
+                                    alt=""
+                                    className="absolute top-2 left-2 w-5 h-5 rounded-full object-cover ring-1 ring-black/60 shadow"
+                                  />
+                                  <div
+                                    className="absolute inset-x-0 bottom-0 h-1"
+                                    style={{ backgroundColor: pal.bg }}
+                                  />
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void openReleaseCollection(mix);
+                                    }}
+                                    className="absolute bottom-2.5 right-2.5 w-11 h-11 rounded-full shadow-2xl flex items-center justify-center opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition cursor-pointer"
+                                    style={{ backgroundColor: accent.hex, color: "#000000" }}
+                                  >
+                                    <Play className="w-5 h-5 ml-0.5" fill="currentColor" />
+                                  </button>
+                                </div>
+                                <div className="text-sm font-bold text-white truncate">{mix.title}</div>
+                                <div className="text-xs text-[#A7A7A7] line-clamp-2 mt-0.5 leading-snug">
+                                  {mix.subtitle}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Real Per-User Spotify Playlists Shelf (when signed into Spotify!) */}
+                    {homeChip !== "CHARTS" && spotifyPlaylists.length > 0 && (
+                      <section className="space-y-3">
+                        <div className="flex items-end justify-between">
+                          <div>
+                            <div className="text-xs font-medium text-[#A7A7A7]">Your Spotify Library</div>
+                            <h2 className="text-2xl font-extrabold tracking-tight text-white">
+                              {accounts.spotify?.name ? `${accounts.spotify.name}'s Playlists` : "Spotify Playlists"}
+                            </h2>
+                          </div>
+                        </div>
+                        <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                          {spotifyPlaylists.slice(0, 10).map((pl) => (
+                            <div
+                              key={pl.id}
+                              onClick={() => void openSpotifyPlaylistCollection(pl)}
+                              className="group w-[176px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
+                            >
+                              <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
+                                <img
+                                  src={pl.artworkUrl || "./audra-logo.jpg"}
+                                  alt={pl.title}
+                                  className="w-full h-full object-cover"
+                                />
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void openSpotifyPlaylistCollection(pl);
+                                  }}
+                                  className="absolute bottom-2.5 right-2.5 w-11 h-11 rounded-full shadow-2xl flex items-center justify-center opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition cursor-pointer"
+                                  style={{ backgroundColor: accent.hex, color: "#000000" }}
+                                >
+                                  <Play className="w-5 h-5 ml-0.5" fill="currentColor" />
+                                </button>
+                              </div>
+                              <div className="text-sm font-bold text-white truncate">{pl.title}</div>
+                              <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{pl.subtitle}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
                     {/* Shelf 1: Made For You — Audra Daily Mixes (EXACTLY like Spotify Daily Mix 01..06 with Audra Logo!) */}
                     {homeChip !== "CHARTS" && dailyMixes.length > 0 && (
                       <section className="space-y-3">
                         <div className="flex items-end justify-between">
                           <div>
-                            <div className="text-xs font-medium text-[#A7A7A7]">Made For You</div>
+                            <div className="text-xs font-medium text-[#A7A7A7]">
+                              {signedInDisplayName ? `Made For ${signedInDisplayName}` : "Made For You"}
+                            </div>
                             <h2 className="text-2xl font-extrabold tracking-tight text-white">Audra Daily Mixes</h2>
                           </div>
                           <button
@@ -1875,6 +2231,247 @@ export default function App() {
                   <div>
                     <h1 className="text-2xl font-extrabold">Settings & Personalize</h1>
                     <p className="text-xs text-[#A7A7A7]">Audra Desktop Studio · v1.2.10</p>
+                  </div>
+                </div>
+
+                {/* Connected Accounts (YouTube Music + Spotify) — Per-User Recommendations & Playlists */}
+                <div className="rounded-xl bg-[#181818] p-5 space-y-4 border border-white/[0.06]">
+                  <div>
+                    <div className="text-sm font-bold">Accounts & Personalized Recommendations</div>
+                    <div className="text-xs text-[#A7A7A7] mt-0.5">
+                      Sign in with your YouTube Music or Spotify account so your Home mixes, Quick Picks, Liked Songs, and playlists are unique to you. Credentials are encrypted with Windows DPAPI.
+                    </div>
+                  </div>
+
+                  {/* Google / YouTube Account Row (External Browser OAuth 2.0 + PKCE) */}
+                  <div className="rounded-xl bg-white/[0.04] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-4 flex-wrap">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {accounts.youtube?.avatarUrl ? (
+                          <img
+                            src={accounts.youtube.avatarUrl}
+                            alt=""
+                            className="w-11 h-11 rounded-full object-cover ring-1 ring-white/20"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-full bg-white text-black flex items-center justify-center font-black text-base shadow">
+                            G
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-white truncate">
+                            {accounts.youtube?.signedIn ? accounts.youtube.name : "Google Account (YouTube Music)"}
+                          </div>
+                          <div className="text-xs text-[#A7A7A7] truncate">
+                            {accounts.youtube?.signedIn
+                              ? `${accounts.youtube.email || "Signed in"} · ${ytPersonalMixes.length} mixes · ${ytLikedSongs.length} liked · ${ytPlaylists.length} playlists`
+                              : signingInProvider === "YTM"
+                                ? "Waiting for Google sign-in in your web browser..."
+                                : "Opens your default browser (Chrome/Edge/Firefox) to sign in with Google"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {accounts.youtube?.signedIn ? (
+                          <>
+                            <button
+                              onClick={() => void syncPersonalizedFeeds(accounts)}
+                              className="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold cursor-pointer"
+                            >
+                              Refresh
+                            </button>
+                            <button
+                              onClick={() => void handleSignOutYouTube()}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              Sign out
+                            </button>
+                          </>
+                        ) : signingInProvider === "YTM" ? (
+                          <button
+                            onClick={() => void handleCancelGoogleSignIn()}
+                            className="px-3.5 py-2 rounded-full bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-bold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => void handleSignInYouTube()}
+                            disabled={signingInProvider !== null}
+                            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Sign in with Google
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Google OAuth Client Status / 1-Time Setup */}
+                    <div className="pt-2.5 border-t border-white/[0.07]">
+                      {accounts.googleOAuthConfigured && !showGoogleSetup ? (
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#A7A7A7]">
+                          <span className="truncate">
+                            Browser OAuth ready ({accounts.googleClientIdPreview || "configured"})
+                          </span>
+                          <button
+                            onClick={() => setShowGoogleSetup(true)}
+                            className="text-zinc-300 hover:text-white font-semibold underline cursor-pointer shrink-0"
+                          >
+                            Change credentials
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="rounded-lg bg-black/35 border border-white/[0.08] p-3.5 space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-bold text-white">
+                                One-Time Google Browser OAuth Setup
+                              </div>
+                              <div className="text-[11px] text-[#A7A7A7] mt-0.5 leading-relaxed">
+                                1. Enable <span className="text-zinc-200 font-semibold">YouTube Data API v3</span> in Google Cloud Console.
+                                <br />
+                                2. Create <span className="text-zinc-200 font-semibold">Credentials → OAuth client ID → Desktop app</span> (no redirect URL needed).
+                                <br />
+                                3. Click <span className="text-zinc-200 font-semibold">Import JSON</span> below (or paste Client ID &amp; Secret).
+                              </div>
+                            </div>
+                            {accounts.googleOAuthConfigured && (
+                              <button
+                                onClick={() => setShowGoogleSetup(false)}
+                                className="text-[11px] text-[#A7A7A7] hover:text-white cursor-pointer"
+                              >
+                                Close
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              onClick={() =>
+                                void window.audra.openExternalUrl(
+                                  "https://console.cloud.google.com/apis/credentials"
+                                )
+                              }
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.1] hover:bg-white/[0.18] text-xs font-bold text-white cursor-pointer"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              Open Google Cloud Console
+                            </button>
+                            <button
+                              onClick={() => void handleImportGoogleJson()}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-black text-xs font-bold hover:scale-[1.02] transition cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              Import client_secret_*.json
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={googleClientIdInput}
+                              onChange={(e) => setGoogleClientIdInput(e.target.value)}
+                              placeholder="Google Client ID (*.apps.googleusercontent.com)"
+                              className="bg-black/45 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40"
+                            />
+                            <input
+                              type="password"
+                              value={googleClientSecretInput}
+                              onChange={(e) => setGoogleClientSecretInput(e.target.value)}
+                              placeholder="Google Client Secret"
+                              className="bg-black/45 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40"
+                            />
+                          </div>
+                          <div className="flex justify-end">
+                            <button
+                              onClick={() => void handleSaveGoogleOAuthConfig()}
+                              disabled={!googleClientIdInput.trim()}
+                              className="px-3.5 py-1.5 rounded-lg bg-white/[0.14] hover:bg-white/[0.22] disabled:opacity-40 text-xs font-bold text-white cursor-pointer"
+                            >
+                              Save &amp; Sign in with Google
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Spotify Account Row */}
+                  <div className="rounded-xl bg-white/[0.04] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-4 flex-wrap">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {accounts.spotify?.avatarUrl ? (
+                          <img
+                            src={accounts.spotify.avatarUrl}
+                            alt=""
+                            className="w-11 h-11 rounded-full object-cover ring-1 ring-white/20"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-full bg-[#1ED760]/20 border border-[#1ED760]/40 flex items-center justify-center text-[#1ED760] font-black text-sm">
+                            SP
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-white truncate">
+                            {accounts.spotify?.signedIn ? accounts.spotify.name : "Spotify"}
+                          </div>
+                          <div className="text-xs text-[#A7A7A7] truncate">
+                            {accounts.spotify?.signedIn
+                              ? `Connected · ${spotifyPlaylists.length} playlists synced`
+                              : "Sign in to sync your personal Spotify playlists (Discover Weekly, Daily Mixes)"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {accounts.spotify?.signedIn ? (
+                          <>
+                            <button
+                              onClick={() => void syncPersonalizedFeeds(accounts)}
+                              className="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold cursor-pointer"
+                            >
+                              Refresh
+                            </button>
+                            <button
+                              onClick={() => void handleSignOutSpotify()}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              Sign out
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            onClick={() => void handleSignInSpotify()}
+                            disabled={signingInProvider !== null}
+                            className="flex items-center gap-1.5 px-4 py-2 rounded-full text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
+                            style={{ backgroundColor: "#1ED760" }}
+                          >
+                            <LogIn className="w-3.5 h-3.5" />
+                            {signingInProvider === "SPOTIFY" ? "Signing in..." : "Sign in with Spotify"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Quick Public Spotify Playlist/Album Import */}
+                    <div className="flex items-center gap-2 pt-2 border-t border-white/[0.07]">
+                      <Link2 className="w-4 h-4 text-[#A7A7A7] shrink-0" />
+                      <input
+                        type="text"
+                        value={spotifyLinkInput}
+                        onChange={(e) => setSpotifyLinkInput(e.target.value)}
+                        placeholder="Or paste any public Spotify playlist / album URL to import..."
+                        className="flex-1 bg-black/35 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40"
+                      />
+                      <button
+                        onClick={() => void handleImportSpotifyLink()}
+                        className="px-3.5 py-1.5 rounded-lg bg-white/[0.12] hover:bg-white/[0.2] text-xs font-bold text-white cursor-pointer"
+                      >
+                        Import
+                      </button>
+                    </div>
                   </div>
                 </div>
 

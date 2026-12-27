@@ -9,6 +9,8 @@ export const audraApi = {
 
   // YouTube Music & Lyrics
   searchMusic: (query: string) => ipcRenderer.invoke("ytm:search", query),
+  findVerifiedTrack: (title: string, artist: string, durationSec: number) =>
+    ipcRenderer.invoke("ytm:findVerified", title, artist, durationSec),
   fetchTopCharts: () => ipcRenderer.invoke("ytm:charts"),
   fetchNewReleases: () => ipcRenderer.invoke("ytm:newReleases"),
   fetchCollectionTracks: (browseId: string) => ipcRenderer.invoke("ytm:collection", browseId),
@@ -18,6 +20,23 @@ export const audraApi = {
     ipcRenderer.invoke("ytm:resolveStream", videoId, forceRefresh),
   fetchLyrics: (title: string, artist: string, durationSec: number) =>
     ipcRenderer.invoke("ytm:lyrics", title, artist, durationSec),
+
+  // Accounts & Personalized Feeds (Google External-Browser OAuth + Spotify)
+  getAccountsState: () => ipcRenderer.invoke("auth:getState"),
+  signInYouTubeMusic: () => ipcRenderer.invoke("auth:signInYtm"),
+  cancelGoogleSignIn: () => ipcRenderer.invoke("auth:cancelGoogleSignIn"),
+  saveGoogleOAuthConfig: (clientId: string, clientSecret: string) =>
+    ipcRenderer.invoke("auth:saveGoogleOAuthConfig", clientId, clientSecret),
+  importGoogleOAuthJson: () => ipcRenderer.invoke("auth:importGoogleOAuthJson"),
+  openExternalUrl: (url: string) => ipcRenderer.invoke("auth:openExternal", url),
+  signOutYouTubeMusic: () => ipcRenderer.invoke("auth:signOutYtm"),
+  fetchPersonalizedYtm: () => ipcRenderer.invoke("auth:fetchYtmPersonal"),
+  signInSpotify: () => ipcRenderer.invoke("auth:signInSpotify"),
+  signOutSpotify: () => ipcRenderer.invoke("auth:signOutSpotify"),
+  fetchSpotifyPlaylists: () => ipcRenderer.invoke("auth:fetchSpotifyPlaylists"),
+  fetchSpotifyPlaylistTracks: (playlistId: string) =>
+    ipcRenderer.invoke("auth:fetchSpotifyTracks", playlistId),
+  importSpotifyLink: (rawUrl: string) => ipcRenderer.invoke("auth:importSpotifyLink", rawUrl),
 
   // Local Hi-Res Music
   pickLocalFolder: (): Promise<string | null> => ipcRenderer.invoke("local:pickFolder"),
