@@ -16,3 +16,7 @@ keystore.properties
 /website/node_modules
 /website/.next
 /website/.vercel
+/desktop/node_modules
+/desktop/dist
+/desktop/dist-electron
+/desktop/release

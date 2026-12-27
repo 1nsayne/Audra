@@ -719,28 +719,12 @@ class YouTubeMusicClient(
             isVideo = true
         }
 
-        val parts = mutableListOf<String>()
-        if (subtitleRuns != null) {
-            for (i in 0 until subtitleRuns.length()) {
-                val raw = subtitleRuns.optJSONObject(i)?.optString("text")?.trim().orEmpty()
-                if (raw.equals("Video", ignoreCase = true)) {
-                    isVideo = true
-                    continue
-                }
-                if (raw.isNotBlank() && !isNoiseSubtitleToken(raw)) {
-                    parts.add(raw)
-                }
-            }
-        }
-        val durationPart = parts.lastOrNull { it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?""")) }
-        val durationSec = parseDurationToSeconds(durationPart) ?: 210
-        val cleanParts = parts.filterNot {
-            it == durationPart ||
-                it.contains("plays", ignoreCase = true) ||
-                it.contains("views", ignoreCase = true)
-        }
-        val artist = cleanParts.firstOrNull() ?: "YouTube Music"
-        val album = cleanParts.getOrNull(1) ?: if (isVideo) "YouTube Video" else "YouTube Music"
+        val parsedSubtitle = parseSubtitleRuns(subtitleRuns)
+        if (parsedSubtitle.hasVideoMarker) isVideo = true
+
+        val durationSec = parsedSubtitle.durationSec ?: 210
+        val artist = parsedSubtitle.artist ?: "YouTube Music"
+        val album = parsedSubtitle.album ?: if (isVideo) "YouTube Video" else "YouTube Music"
         val thumbUrl = extractBestThumbnail(card) ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
         val seed = paletteSeeds[abs(videoId.hashCode()) % paletteSeeds.size]
         val style = ArtworkStyle.entries[abs(videoId.hashCode()) % ArtworkStyle.entries.size]
@@ -807,6 +791,101 @@ class YouTubeMusicClient(
         )
         return subtitleText.startsWith("Video", ignoreCase = true) ||
             subtitleText.contains("views", ignoreCase = true)
+    }
+
+    private data class ParsedSubtitleRuns(
+        val artist: String?,
+        val album: String?,
+        val durationSec: Int?,
+        val hasVideoMarker: Boolean
+    )
+
+    /**
+     * Parses YouTube Music subtitle `runs` by splitting only on bullet separators (`•` / `·`)
+     * so multi-artist credits like `gaspari & Uncle Dags` or `Baloy, Uncle Dags, Mhot & Batang Kamagong`
+     * stay intact instead of losing co-artists into the album slot.
+     */
+    private fun parseSubtitleRuns(subtitleRuns: JSONArray?): ParsedSubtitleRuns {
+        if (subtitleRuns == null || subtitleRuns.length() == 0) {
+            return ParsedSubtitleRuns(null, null, null, false)
+        }
+
+        data class Segment(
+            val text: String,
+            val hasArtistLink: Boolean,
+            val hasAlbumLink: Boolean
+        )
+
+        val segments = mutableListOf<Segment>()
+        val buf = StringBuilder()
+        var segArtist = false
+        var segAlbum = false
+        var hasVideoMarker = false
+
+        fun flushSegment() {
+            val text = buf.toString().trim()
+            if (text.isNotEmpty()) {
+                segments.add(Segment(text, segArtist, segAlbum))
+            }
+            buf.clear()
+            segArtist = false
+            segAlbum = false
+        }
+
+        for (i in 0 until subtitleRuns.length()) {
+            val run = subtitleRuns.optJSONObject(i) ?: continue
+            val rawText = run.optString("text")
+            val trimmed = rawText.trim()
+            if (trimmed == "•" || trimmed == "·") {
+                flushSegment()
+                continue
+            }
+            if (trimmed.equals("Video", ignoreCase = true)) {
+                hasVideoMarker = true
+            }
+            val pageType = run.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optJSONObject("browseEndpointContextSupportedConfigs")
+                ?.optJSONObject("browseEndpointContextMusicConfig")
+                ?.optString("pageType").orEmpty()
+            if (pageType.contains("ARTIST", ignoreCase = true) ||
+                pageType.contains("USER_CHANNEL", ignoreCase = true)
+            ) {
+                segArtist = true
+            } else if (pageType.contains("ALBUM", ignoreCase = true)) {
+                segAlbum = true
+            }
+            buf.append(rawText)
+        }
+        flushSegment()
+
+        val durationRegex = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
+        var durationSec: Int? = null
+        val meaningful = mutableListOf<Segment>()
+
+        for (seg in segments) {
+            val t = seg.text
+            when {
+                isNoiseSubtitleToken(t) -> continue
+                durationRegex.matches(t) -> durationSec = parseDurationToSeconds(t)
+                t.contains("plays", ignoreCase = true) || t.contains("views", ignoreCase = true) -> continue
+                t.matches(Regex("""^\d{4}$""")) -> continue
+                else -> meaningful.add(seg)
+            }
+        }
+
+        val artistSeg = meaningful.firstOrNull { it.hasArtistLink }
+            ?: meaningful.firstOrNull { !it.hasAlbumLink }
+            ?: meaningful.firstOrNull()
+        val albumSeg = meaningful.firstOrNull { it.hasAlbumLink && it !== artistSeg }
+            ?: meaningful.firstOrNull { it !== artistSeg }
+
+        return ParsedSubtitleRuns(
+            artist = artistSeg?.text?.takeIf { it.isNotBlank() },
+            album = albumSeg?.text?.takeIf { it.isNotBlank() },
+            durationSec = durationSec,
+            hasVideoMarker = hasVideoMarker
+        )
     }
 
     private fun isNoiseSubtitleToken(token: String): Boolean {
@@ -2927,15 +3006,7 @@ class YouTubeMusicClient(
             ?.optJSONObject("text")
             ?.optJSONArray("runs")
 
-        val parts = mutableListOf<String>()
-        if (subtitleRuns != null) {
-            for (i in 0 until subtitleRuns.length()) {
-                val text = subtitleRuns.optJSONObject(i)?.optString("text")?.trim().orEmpty()
-                if (text.isNotBlank() && !isNoiseSubtitleToken(text)) {
-                    parts.add(text)
-                }
-            }
-        }
+        val parsedSubtitle = parseSubtitleRuns(subtitleRuns)
 
         // Check flexColumns[2..N] for Album name (artist all-songs playlists often place play count in col 2 and album in col 3)
         var extraAlbumText: String? = null
@@ -2964,15 +3035,9 @@ class YouTubeMusicClient(
             ?.let { extractRunsText(it) }
             ?.takeIf { it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?""")) }
 
-        val durationPart = parts.lastOrNull { it.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?""")) } ?: fixedDurationText
-        val durationSec = parseDurationToSeconds(durationPart) ?: 210
-        val cleanParts = parts.filterNot {
-            it == durationPart ||
-                it.contains("plays", ignoreCase = true) ||
-                it.contains("views", ignoreCase = true)
-        }
-        val artist = cleanParts.firstOrNull() ?: defaultArtist ?: "YouTube Music"
-        val album = cleanParts.getOrNull(1) ?: extraAlbumText ?: "YouTube Music"
+        val durationSec = parsedSubtitle.durationSec ?: parseDurationToSeconds(fixedDurationText) ?: 210
+        val artist = parsedSubtitle.artist ?: defaultArtist ?: "YouTube Music"
+        val album = parsedSubtitle.album ?: extraAlbumText ?: "YouTube Music"
 
         val thumbUrl = extractBestThumbnail(item)
             ?: fallbackCoverUri

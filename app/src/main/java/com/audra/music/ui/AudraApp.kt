@@ -940,6 +940,9 @@ fun AudraApp(
                         isResolvingStream = uiState.isResolvingStream,
                         progress = uiState.progress,
                         bitPerfectActive = uiState.audioEngine.bitPerfectEnabled,
+                        remoteDeviceName = if (uiState.audraConnect.isControllingRemote) {
+                            uiState.audraConnect.activeDeviceName ?: "Audra PC"
+                        } else null,
                         showQualityBadge = uiState.settings.showBitrateBadges,
                         style = uiState.settings.miniPlayerStyle,
                         swipeGesturesEnabled = uiState.settings.swipeGesturesEnabled,
@@ -1182,20 +1185,28 @@ fun AudraApp(
             )
         }
 
-        // Audio Output Sheet
+        // Audio Output & Audra Connect Sheet
         if (showOutputSheet) {
             AudioOutputSheet(
                 detectedDevices = uiState.audioEngine.detectedDevices,
                 activeDevice = uiState.audioEngine.activeOutputDevice,
                 currentTrackFormat = if (uiState.hasActiveTrack) uiState.currentTrack.format else null,
                 liveMixerSummary = uiState.audioEngine.liveMixerSummary,
+                connectState = uiState.audraConnect,
                 onDismiss = { showOutputSheet = false },
                 onSelectOutput = viewModel::selectOutputDevice,
                 onRequestBluetoothPermission = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                     }
-                }
+                },
+                onPairConnect = viewModel::pairAudraConnect,
+                onGenerateConnectCode = viewModel::generateAudraConnectCode,
+                onUnpairConnect = viewModel::unpairAudraConnect,
+                onTransferToConnectDevice = viewModel::transferPlaybackToConnectDevice,
+                onPullToThisPhone = viewModel::pullPlaybackToThisPhone,
+                onSetRemoteVolume = viewModel::setRemoteConnectVolume,
+                onSyncFavorites = viewModel::syncFavoritesWithConnect
             )
         }
 

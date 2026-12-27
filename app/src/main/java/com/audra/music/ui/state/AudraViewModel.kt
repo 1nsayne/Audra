@@ -38,10 +38,17 @@ import java.io.File
 import com.audra.music.data.history.HistoryEntry
 import com.audra.music.data.history.ListeningHistoryStore
 import com.audra.music.data.history.PlayEvent
+import com.audra.music.data.integrations.AudraConnectClient
+import com.audra.music.data.integrations.AudraConnectListener
+import com.audra.music.data.integrations.ConnectRemoteCommandEvent
+import com.audra.music.data.integrations.ConnectRemoteStateEvent
+import com.audra.music.data.integrations.ConnectTrackWire
+import com.audra.music.data.integrations.ConnectTransferEvent
 import com.audra.music.data.integrations.DiscordRemoteAuthClient
 import com.audra.music.data.integrations.DiscordRpcClient
 import com.audra.music.data.integrations.IncomingSyncEvent
 import com.audra.music.data.integrations.ListenTogetherClient
+import com.audra.music.data.integrations.LocalConnectSnapshot
 import com.audra.music.data.integrations.ScrobbleCredentials
 import com.audra.music.data.integrations.ScrobbleManager
 import com.audra.music.data.local.LocalMusicRepository
@@ -53,6 +60,7 @@ import com.audra.music.data.model.ArtworkSpec
 import com.audra.music.data.model.ArtworkStyle
 import com.audra.music.data.model.ArtistItem
 import com.audra.music.data.model.ArtistProfile
+import com.audra.music.data.model.AudraConnectState
 import com.audra.music.data.model.AudioEngineState
 import com.audra.music.data.model.AudioFormatInfo
 import com.audra.music.data.model.AudioSource
@@ -198,6 +206,7 @@ data class AudraUiState(
     val audioEngine: AudioEngineState = AudioEngineState(),
     val settings: SettingsState = SettingsState(),
     val listenTogether: ListenTogetherState = ListenTogetherState(),
+    val audraConnect: AudraConnectState = AudraConnectState(),
     val hasAudioPermission: Boolean = false,
     val isInitialPrefsLoaded: Boolean = false,
     val isScanningLocal: Boolean = false,
@@ -275,6 +284,13 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     private val discordRemoteAuth = DiscordRemoteAuthClient()
     private val spotifyOAuth = SpotifyOAuthPkce()
     private val listenTogetherClient = ListenTogetherClient()
+    private val audraConnectClient = AudraConnectClient()
+    @Volatile
+    private var pendingTransferSeekMs: Long = -1L
+    @Volatile
+    private var pendingTransferPlayWhenReady: Boolean = true
+    private var lastConnectBroadcastAtMs: Long = 0L
+    private var lastRemoteStateTickAtMs: Long = 0L
     private val outputMonitor = AudioOutputMonitor(appContext)
     private val networkMonitor = NetworkStatusMonitor(appContext)
     private val paletteExtractor = ArtworkPaletteExtractor(appContext)
@@ -360,11 +376,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val curConnect = _uiState.value.audraConnect
+            if (curConnect.isControllingRemote) return
             _uiState.update { it.copy(isPlaying = isPlaying) }
             val st = _uiState.value
             if (st.hasActiveTrack) {
                 discordRpc.updatePlayback(st.currentTrack, isPlaying, st.positionSec)
                 listenTogetherClient.broadcastSync(st.currentTrack, isPlaying, st.positionSec)
+                broadcastLocalConnectState(forceRelay = false)
             }
         }
 
@@ -388,6 +407,17 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     val uriScheme = controller?.currentMediaItem?.localConfiguration?.uri?.scheme?.lowercase()
                     if (uriScheme == "http" || uriScheme == "https") {
                         networkMonitor.reportHealthyNetwork()
+                    }
+                    val seekTarget = pendingTransferSeekMs
+                    if (seekTarget >= 0L) {
+                        pendingTransferSeekMs = -1L
+                        val shouldPlay = pendingTransferPlayWhenReady
+                        controller?.let { mc ->
+                            if (seekTarget > 1_000L) mc.seekTo(seekTarget)
+                            if (shouldPlay) mc.play() else mc.pause()
+                        }
+                        _uiState.update { it.copy(positionSec = (seekTarget / 1000L).toInt(), isPlaying = shouldPlay) }
+                        broadcastLocalConnectState(forceRelay = false)
                     }
                 }
                 Player.STATE_ENDED -> {
@@ -623,6 +653,19 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             pushDspToBridge()
+
+            // Restore persistent Audra Connect device ID & pairing
+            val deviceId = saved.connectDeviceId ?: audraConnectClient.myDeviceId.also { newId ->
+                viewModelScope.launch { preferences.saveConnectDeviceId(newId) }
+            }
+            audraConnectClient.setPersistentDeviceId(deviceId)
+            if (!saved.connectPairCode.isNullOrBlank()) {
+                audraConnectClient.startPairing(
+                    rawCode = saved.connectPairCode,
+                    lanHostHint = saved.connectLanHost,
+                    lanPortHint = saved.connectLanPort
+                )
+            }
             pushScrobbleCredentials()
             discordRpc.updateOptions(
                 leadWithSong = saved.discordLeadWithSong,
@@ -995,7 +1038,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        val healCandidates = mergedById.filterValues { isReliablePerTrackCover(it.artwork.imageUri) }
+        val healCandidates = mergedById.filterValues {
+            isReliablePerTrackCover(it.artwork.imageUri) ||
+                (it.id.startsWith("sp_") && !it.youtubeVideoId.isNullOrBlank())
+        }
         if (healCandidates.isNotEmpty()) {
             viewModelScope.launch {
                 historyStore.healTrackMetadata(healCandidates)
@@ -1605,6 +1651,328 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(snackbarMessage = "Left Listen Together room") }
     }
 
+    // =========================================================================
+    // Audra Connect — Spotify Connect–style seamless Phone <-> Windows PC Sync
+    // =========================================================================
+
+    fun pairAudraConnect(rawCodeOrUri: String) {
+        val normalized = audraConnectClient.normalizePairCode(rawCodeOrUri)
+        if (normalized.length < 6) {
+            _uiState.update { it.copy(snackbarMessage = "Enter a valid 8-character Audra Connect code") }
+            return
+        }
+        val lanHint = audraConnectClient.extractLanHint(rawCodeOrUri)
+        val started = audraConnectClient.startPairing(
+            rawCode = rawCodeOrUri,
+            lanHostHint = lanHint?.first,
+            lanPortHint = lanHint?.second ?: AudraConnectClient.DEFAULT_LAN_PORT
+        ) ?: return
+        viewModelScope.launch {
+            preferences.saveConnectPairing(
+                pairCode = started,
+                lanHost = lanHint?.first,
+                lanPort = lanHint?.second ?: AudraConnectClient.DEFAULT_LAN_PORT,
+                deviceId = audraConnectClient.myDeviceId
+            )
+        }
+        val formatted = if (started.length == 8) "${started.take(4)}-${started.drop(4)}" else started
+        _uiState.update { it.copy(snackbarMessage = "Paired with Audra Connect ($formatted)") }
+    }
+
+    fun generateAudraConnectCode(): String {
+        val code = audraConnectClient.generatePairCode()
+        audraConnectClient.startPairing(code)
+        viewModelScope.launch {
+            preferences.saveConnectPairing(
+                pairCode = code,
+                lanHost = null,
+                lanPort = AudraConnectClient.DEFAULT_LAN_PORT,
+                deviceId = audraConnectClient.myDeviceId
+            )
+        }
+        val formatted = "${code.take(4)}-${code.drop(4)}"
+        _uiState.update { it.copy(snackbarMessage = "Connect code $formatted ready — enter it on Audra PC") }
+        return code
+    }
+
+    fun unpairAudraConnect() {
+        audraConnectClient.disconnectAndUnpair()
+        viewModelScope.launch { preferences.clearConnectPairing() }
+        _uiState.update { it.copy(snackbarMessage = "Disconnected from Audra Connect") }
+    }
+
+    fun transferPlaybackToConnectDevice(targetDeviceId: String) {
+        val st = _uiState.value
+        if (!st.audraConnect.isPaired) return
+        if (targetDeviceId == st.audraConnect.myDeviceId) {
+            pullPlaybackToThisPhone()
+            return
+        }
+        if (st.audraConnect.activeDeviceId == targetDeviceId) return
+
+        val snap = buildLocalConnectSnapshot(forceActive = true)
+        val targetName = st.audraConnect.devices.find { it.deviceId == targetDeviceId }?.name ?: "Audra PC"
+        // Pause local phone audio immediately so only the PC plays
+        controller?.pause()
+        audraConnectClient.transferPlaybackTo(targetDeviceId, snap)
+        _uiState.update {
+            it.copy(
+                isPlaying = snap.isPlaying,
+                snackbarMessage = "Switched playback to $targetName"
+            )
+        }
+    }
+
+    fun pullPlaybackToThisPhone() {
+        val st = _uiState.value
+        val activeRemoteId = st.audraConnect.activeDeviceId
+        if (!st.audraConnect.isPaired || activeRemoteId.isNullOrBlank() || activeRemoteId == st.audraConnect.myDeviceId) {
+            audraConnectClient.setLocalAsActiveDevice()
+            return
+        }
+        audraConnectClient.requestPullPlayback(activeRemoteId)
+        _uiState.update { it.copy(snackbarMessage = "Switching playback back to this phone...") }
+    }
+
+    fun setRemoteConnectVolume(volumePercent: Int) {
+        val remoteId = _uiState.value.audraConnect.activeDeviceId ?: return
+        if (remoteId == _uiState.value.audraConnect.myDeviceId) return
+        audraConnectClient.sendRemoteCommand(
+            targetDeviceId = remoteId,
+            action = "SET_VOLUME",
+            volume = volumePercent.coerceIn(0, 100)
+        )
+    }
+
+    fun syncFavoritesWithConnect() {
+        val st = _uiState.value
+        if (!st.audraConnect.isPaired) return
+        val favs = st.tracks.filter { it.isFavorite && !it.youtubeVideoId.isNullOrBlank() }
+        if (favs.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "No liked online songs to sync yet") }
+            return
+        }
+        audraConnectClient.sendFavoritesSync(favs)
+        _uiState.update { it.copy(snackbarMessage = "Synced ${favs.size} liked songs to Audra PC") }
+    }
+
+    private fun getLocalVolumePercent(): Int = runCatching {
+        val am = appContext.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        ((cur.toFloat() / max.toFloat()) * 100f).toInt().coerceIn(0, 100)
+    }.getOrDefault(80)
+
+    private fun setLocalVolumePercent(percent: Int) {
+        runCatching {
+            val am = appContext.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val target = ((percent.coerceIn(0, 100) / 100f) * max).toInt().coerceIn(0, max)
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0)
+        }
+    }
+
+    private fun buildLocalConnectSnapshot(forceActive: Boolean = false): LocalConnectSnapshot {
+        val st = _uiState.value
+        val mc = controller
+        val posMs = if (mc != null && mc.mediaItemCount > 0 && mc.currentPosition != C.TIME_UNSET && mc.currentPosition >= 0L) {
+            mc.currentPosition
+        } else {
+            st.positionSec.toLong().coerceAtLeast(0L) * 1000L
+        }
+        val activeLocal = forceActive || !st.audraConnect.isControllingRemote
+        val upcoming = (st.userQueue + st.contextQueue).distinctBy { it.id }.take(35)
+        return LocalConnectSnapshot(
+            isActivePlayer = activeLocal && st.hasActiveTrack,
+            track = if (st.hasActiveTrack) st.currentTrack else null,
+            isPlaying = if (activeLocal) (mc?.isPlaying ?: st.isPlaying) else false,
+            positionMs = posMs,
+            volume = getLocalVolumePercent(),
+            shuffle = st.shuffleEnabled,
+            repeatMode = st.repeatMode.name,
+            queueLabel = st.queueSourceLabel,
+            queue = upcoming
+        )
+    }
+
+    private fun broadcastLocalConnectState(forceRelay: Boolean = false) {
+        val st = _uiState.value
+        if (!st.audraConnect.isPaired || st.audraConnect.isControllingRemote) return
+        if (!st.hasActiveTrack) return
+        lastConnectBroadcastAtMs = System.currentTimeMillis()
+        audraConnectClient.broadcastPlaybackState(buildLocalConnectSnapshot(forceActive = true), forceRelay = forceRelay)
+    }
+
+    private fun wireTrackToAudraTrack(wire: ConnectTrackWire): Track {
+        val existing = _uiState.value.tracks.find {
+            it.id == wire.id || (!wire.youtubeVideoId.isNullOrBlank() && it.youtubeVideoId == wire.youtubeVideoId)
+        }
+        if (existing != null) return existing
+        val id = if (!wire.youtubeVideoId.isNullOrBlank()) "yt_${wire.youtubeVideoId}" else wire.id
+        return Track(
+            id = id,
+            title = wire.title,
+            artist = wire.artist,
+            album = wire.album,
+            albumId = "cn_alb_${kotlin.math.abs(wire.album.hashCode())}",
+            durationSec = wire.durationSec.coerceIn(0, 36_000),
+            source = AudioSource.YOUTUBE_MUSIC,
+            format = AudioFormatInfo("OPUS", null, 48000, 160, QualityTier.HIGH_RES_STREAM, false),
+            artwork = ArtworkSpec(
+                primaryColor = androidx.compose.ui.graphics.Color(0xFF10B981),
+                secondaryColor = androidx.compose.ui.graphics.Color(0xFF0A1F18),
+                accentColor = androidx.compose.ui.graphics.Color(0xFF34D399),
+                style = ArtworkStyle.ORBITAL_RINGS,
+                monogram = wire.title.take(2).uppercase(),
+                imageUri = wire.artworkUrl
+            ),
+            youtubeVideoId = wire.youtubeVideoId,
+            isFavorite = id in currentFavoriteIds
+        )
+    }
+
+    private fun handleIncomingConnectRemoteState(event: ConnectRemoteStateEvent) {
+        viewModelScope.launch {
+            val remoteTrack = event.track?.let { wireTrackToAudraTrack(it) }
+            val elapsedMs = if (event.isPlaying) {
+                (System.currentTimeMillis() - event.sentAtMs).coerceIn(0L, 15_000L)
+            } else 0L
+            val estSec = ((event.positionMs + elapsedMs) / 1000L).toInt()
+                .coerceIn(0, remoteTrack?.durationSec?.takeIf { it > 0 } ?: 86_400)
+            val remoteQueue = event.queue.map { wireTrackToAudraTrack(it) }
+            lastRemoteStateTickAtMs = System.currentTimeMillis()
+
+            // Make sure local phone player is paused while remote PC is active
+            if (controller?.isPlaying == true) {
+                controller?.pause()
+            }
+
+            val prevTrackId = _uiState.value.currentTrack.id
+            _uiState.update { cur ->
+                val keptTrack = if (remoteTrack != null && cur.currentTrack.id == remoteTrack.id) {
+                    cur.currentTrack.copy(
+                        durationSec = if (remoteTrack.durationSec > 0) remoteTrack.durationSec else cur.currentTrack.durationSec
+                    )
+                } else remoteTrack ?: cur.currentTrack
+                cur.copy(
+                    currentTrack = keptTrack,
+                    isPlaying = event.isPlaying,
+                    positionSec = estSec,
+                    shuffleEnabled = event.shuffle,
+                    repeatMode = runCatching { RepeatMode.valueOf(event.repeatMode) }.getOrDefault(cur.repeatMode),
+                    queueSourceLabel = event.queueLabel.ifBlank { cur.queueSourceLabel },
+                    userQueue = emptyList(),
+                    contextQueue = if (remoteQueue.isNotEmpty()) remoteQueue else cur.contextQueue,
+                    isResolvingStream = false
+                )
+            }
+            if (remoteTrack != null && remoteTrack.id != prevTrackId) {
+                refreshDynamicPaletteForCurrentTrack()
+                maybeFetchLyricsForCurrentTrack(force = false)
+            }
+        }
+    }
+
+    private fun handleIncomingConnectTransfer(event: ConnectTransferEvent) {
+        viewModelScope.launch {
+            val myId = audraConnectClient.myDeviceId
+            if (event.targetDeviceId != myId) {
+                // Another device became active — pause local phone cleanly
+                controller?.pause()
+                _uiState.update { it.copy(isPlaying = event.isPlaying) }
+                return@launch
+            }
+            val wire = event.track ?: return@launch
+            val resolvedVid = wire.youtubeVideoId
+                ?: findVerifiedYouTubeSearchMatch(wire.title, wire.artist, wire.durationSec)?.youtubeVideoId
+            val targetTrack = wireTrackToAudraTrack(wire.copy(youtubeVideoId = resolvedVid))
+            val targetQueue = event.queue.map { wireTrackToAudraTrack(it) }
+            val fullList = (listOf(targetTrack) + targetQueue).distinctBy { it.id }
+
+            val elapsedMs = if (event.isPlaying) {
+                (System.currentTimeMillis() - event.sentAtMs).coerceIn(0L, 12_000L)
+            } else 0L
+            val maxDurMs = (targetTrack.durationSec.takeIf { it > 0 } ?: 86_400) * 1000L
+            val resumePosMs = (event.positionMs + elapsedMs).coerceIn(0L, maxDurMs)
+
+            pendingTransferSeekMs = resumePosMs
+            pendingTransferPlayWhenReady = event.isPlaying
+
+            _uiState.update {
+                it.copy(
+                    shuffleEnabled = event.shuffle,
+                    repeatMode = runCatching { RepeatMode.valueOf(event.repeatMode) }.getOrDefault(it.repeatMode),
+                    snackbarMessage = "Resumed from ${event.fromDeviceName}"
+                )
+            }
+            audraConnectClient.setLocalAsActiveDevice()
+            playTrack(
+                track = targetTrack,
+                newQueue = fullList,
+                sourceLabel = event.queueLabel.ifBlank { "Audra Connect" },
+                bypassRemoteForward = true
+            )
+        }
+    }
+
+    private fun handleIncomingConnectCommand(cmd: ConnectRemoteCommandEvent) {
+        viewModelScope.launch {
+            when (cmd.action.uppercase()) {
+                "PLAY" -> {
+                    if (controller?.isPlaying != true) togglePlayPause(bypassRemoteForward = true)
+                }
+                "PAUSE" -> {
+                    if (controller?.isPlaying == true) togglePlayPause(bypassRemoteForward = true)
+                }
+                "TOGGLE_PLAY" -> togglePlayPause(bypassRemoteForward = true)
+                "NEXT" -> advanceToNextTrack(fromAutoAdvance = false, bypassRemoteForward = true)
+                "PREVIOUS" -> skipPrevious(bypassRemoteForward = true)
+                "SEEK" -> seekToSeconds((cmd.positionMs / 1000L).toInt(), bypassRemoteForward = true)
+                "SET_VOLUME" -> {
+                    if (cmd.volume in 0..100) {
+                        setLocalVolumePercent(cmd.volume)
+                        broadcastLocalConnectState(forceRelay = false)
+                    }
+                }
+                "SET_SHUFFLE" -> {
+                    val desired = cmd.shuffle
+                    if (desired != null && desired != _uiState.value.shuffleEnabled) {
+                        toggleShuffle()
+                        broadcastLocalConnectState(forceRelay = false)
+                    }
+                }
+                "SET_REPEAT" -> {
+                    val desired = cmd.repeatMode?.let { runCatching { RepeatMode.valueOf(it) }.getOrNull() }
+                    if (desired != null && desired != _uiState.value.repeatMode) {
+                        _uiState.update { it.copy(repeatMode = desired) }
+                        controller?.repeatMode = if (desired == RepeatMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                        broadcastLocalConnectState(forceRelay = false)
+                    }
+                }
+                "PLAY_TRACK" -> {
+                    val wire = cmd.track ?: return@launch
+                    val resolvedVid = wire.youtubeVideoId
+                        ?: findVerifiedYouTubeSearchMatch(wire.title, wire.artist, wire.durationSec)?.youtubeVideoId
+                    val track = wireTrackToAudraTrack(wire.copy(youtubeVideoId = resolvedVid))
+                    val q = cmd.queue.map { wireTrackToAudraTrack(it) }
+                    val list = if (q.isNotEmpty()) (listOf(track) + q).distinctBy { it.id } else null
+                    audraConnectClient.setLocalAsActiveDevice()
+                    playTrack(
+                        track = track,
+                        newQueue = list,
+                        sourceLabel = cmd.queueLabel ?: "Audra Connect",
+                        bypassRemoteForward = true
+                    )
+                }
+                "ADD_TO_QUEUE" -> {
+                    val wire = cmd.track ?: return@launch
+                    addToQueueEnd(wireTrackToAudraTrack(wire))
+                    broadcastLocalConnectState(forceRelay = false)
+                }
+            }
+        }
+    }
+
     fun showToast(message: String) {
         _uiState.update { it.copy(snackbarMessage = message) }
     }
@@ -1985,7 +2353,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val ytMatch = findVerifiedCatalogMatch(track, cleanCatalog)
                     ?: sem.withPermit {
-                        findVerifiedYouTubeSearchMatch(track.title, track.artist)
+                        findVerifiedYouTubeSearchMatch(track.title, track.artist, track.durationSec)
                     }
 
                 if (ytMatch?.youtubeVideoId != null) {
@@ -2009,89 +2377,332 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun findVerifiedCatalogMatch(track: Track, catalog: List<Track>): Track? {
         if (catalog.isEmpty()) return null
-        val targetTitle = normalizeChartKey(track.title)
-        val targetArtist = normalizeChartKey(track.artist.substringBefore(",").substringBefore("&"))
-        if (targetTitle.isBlank()) return null
+        val targetArtists = splitChartArtists(track.artist)
+        var best: Track? = null
+        var bestScore = Int.MIN_VALUE
 
-        return catalog.firstOrNull { candidate ->
-            val candTitle = normalizeChartKey(candidate.title)
-            val candArtist = normalizeChartKey(candidate.artist)
-            val titleMatches = candTitle == targetTitle ||
-                (targetTitle.length >= 4 && (candTitle.contains(targetTitle) || targetTitle.contains(candTitle)))
-            val artistMatches = targetArtist.isBlank() ||
-                candArtist.contains(targetArtist) ||
-                targetArtist.contains(candArtist)
-            titleMatches && artistMatches
+        for (candidate in catalog) {
+            val score = scoreYouTubeCandidate(
+                targetTitle = track.title,
+                targetArtists = targetArtists,
+                expectedDurationSec = track.durationSec,
+                candidate = candidate,
+                rankBonus = 0,
+                fromSongsTab = true
+            )
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
         }
+        return if (bestScore >= 85) best else null
     }
 
-    private suspend fun findVerifiedYouTubeSearchMatch(title: String, artist: String): Track? {
-        val primaryArtist = artist.substringBefore(",").substringBefore("&").trim()
-        val candidates = ytMusicClient.searchSongs("$title $primaryArtist", limit = 6)
-        if (candidates.isEmpty()) return null
-
-        val normTargetTitle = normalizeChartKey(title)
-        val normTargetArtist = normalizeChartKey(primaryArtist)
-        val targetTitleTokens = normTargetTitle.split(" ").filter { it.length >= 2 }.toSet()
-        val targetArtistTokens = normTargetArtist.split(" ").filter { it.length >= 2 }.toSet()
-        val wantsCoverOrInst = normTargetTitle.contains("cover") ||
-            normTargetTitle.contains("instrumental") ||
-            normTargetTitle.contains("karaoke") ||
-            normTargetTitle.contains("sped up") ||
-            normTargetTitle.contains("slowed")
+    private suspend fun findVerifiedYouTubeSearchMatch(
+        title: String,
+        artist: String,
+        expectedDurationSec: Int = 0
+    ): Track? {
+        val targetArtists = splitChartArtists(artist)
+        val primaryArtist = artist
+            .split(Regex("""\s*,\s*|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring)\s+""", RegexOption.IGNORE_CASE))
+            .firstOrNull { it.isNotBlank() }
+            ?.trim()
+            ?: artist.trim()
+        val fullArtistsQuery = artist
+            .split(Regex("""\s*,\s*|\s+&\s+"""))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString(" ")
+            .ifBlank { primaryArtist }
 
         var bestTrack: Track? = null
         var bestScore = Int.MIN_VALUE
+        val seenVideoIds = mutableSetOf<String>()
 
-        for ((index, candidate) in candidates.withIndex()) {
-            val candTitle = normalizeChartKey(candidate.title)
-            val candArtist = normalizeChartKey(candidate.artist)
-            val candFull = "$candTitle $candArtist"
-
-            var score = (6 - index) * 4
-
-            when {
-                candTitle == normTargetTitle -> score += 60
-                normTargetTitle.length >= 3 && candTitle.contains(normTargetTitle) -> score += 38
-                candTitle.length >= 3 && normTargetTitle.contains(candTitle) -> score += 30
-                else -> {
-                    val overlap = targetTitleTokens.count { it in candTitle }
-                    score += if (overlap > 0) overlap * 12 else -45
+        fun evaluateBatch(candidates: List<Track>, fromSongsTab: Boolean) {
+            for ((index, candidate) in candidates.withIndex()) {
+                val vid = candidate.youtubeVideoId?.takeIf { it.isNotBlank() } ?: continue
+                if (!seenVideoIds.add(vid)) continue
+                val rankBonus = ((8 - index).coerceAtLeast(0)) * 2
+                val score = scoreYouTubeCandidate(
+                    targetTitle = title,
+                    targetArtists = targetArtists,
+                    expectedDurationSec = expectedDurationSec,
+                    candidate = candidate,
+                    rankBonus = rankBonus,
+                    fromSongsTab = fromSongsTab
+                )
+                if (score > bestScore) {
+                    bestScore = score
+                    bestTrack = candidate
                 }
-            }
-
-            when {
-                normTargetArtist.isBlank() -> Unit
-                candArtist == normTargetArtist -> score += 55
-                candArtist.contains(normTargetArtist) || normTargetArtist.contains(candArtist) -> score += 40
-                targetArtistTokens.any { it in candFull } -> score += 22
-                else -> score -= 45
-            }
-
-            if (!wantsCoverOrInst) {
-                val rawLower = "${candidate.title} ${candidate.artist}".lowercase()
-                if (rawLower.contains("instrumental") || rawLower.contains("karaoke") ||
-                    rawLower.contains("(cover)") || rawLower.contains("sped up") || rawLower.contains("slowed")
-                ) {
-                    score -= 40
-                }
-            }
-
-            if (score > bestScore) {
-                bestScore = score
-                bestTrack = candidate
             }
         }
 
-        // Reject wildly unrelated matches instead of attaching the wrong song/cover
-        return if (bestScore >= 18) bestTrack else null
+        // Stage 1: Official YouTube Music Songs search (fast path — 1 call for 95%+ of tracks)
+        val songsPrimary = ytMusicClient.searchSongs("$title $primaryArtist", limit = 8)
+        evaluateBatch(songsPrimary, fromSongsTab = true)
+        if (bestScore >= 115 && bestTrack != null) return bestTrack
+
+        // Stage 2: Unfiltered YT Music search (captures Top Result card, Songs & Official Audio/Videos)
+        val generalQuery = if (fullArtistsQuery.equals(primaryArtist, ignoreCase = true)) {
+            "$title $primaryArtist"
+        } else {
+            "$title $fullArtistsQuery"
+        }
+        val general = ytMusicClient.searchGeneral(generalQuery, limit = 10)
+        general.topResultTrack?.let { top ->
+            evaluateBatch(listOf(top), fromSongsTab = !general.topResultIsVideo)
+        }
+        evaluateBatch(general.songs, fromSongsTab = true)
+        evaluateBatch(general.videos, fromSongsTab = false)
+        if (bestScore >= 105 && bestTrack != null) return bestTrack
+
+        // Stage 3: Videos tab + standard YouTube fallback (for viral/indie/regional official audios)
+        val videos = ytMusicClient.searchVideos("$title $primaryArtist", limit = 8)
+        evaluateBatch(videos, fromSongsTab = false)
+        if (bestScore < 85) {
+            val ytFallback = ytMusicClient.searchYouTubeFallback("$title $primaryArtist official audio", limit = 8)
+            evaluateBatch(ytFallback, fromSongsTab = false)
+        }
+
+        // Strict threshold: NEVER accept a different song by the same artist without a real title match
+        return if (bestScore >= 75) bestTrack else null
+    }
+
+    private fun scoreYouTubeCandidate(
+        targetTitle: String,
+        targetArtists: List<String>,
+        expectedDurationSec: Int,
+        candidate: Track,
+        rankBonus: Int,
+        fromSongsTab: Boolean
+    ): Int {
+        val normTarget = normalizeChartKey(targetTitle)
+        if (normTarget.isBlank()) return Int.MIN_VALUE
+        val compactTarget = normTarget.replace(" ", "")
+
+        val normCandTitle = normalizeChartKey(candidate.title)
+        val rawCandAlpha = normalizeChartKeyPreservingParens(candidate.title)
+        if (normCandTitle.isBlank() && rawCandAlpha.isBlank()) return Int.MIN_VALUE
+        val compactCandTitle = normCandTitle.replace(" ", "")
+        val compactRawCandTitle = rawCandAlpha.replace(" ", "")
+
+        // 1. HARD REQUIREMENT: Candidate title MUST genuinely match the requested song title.
+        // Prevents ever substituting a different song by the same artist!
+        val titleScore = computeTitleMatchScore(
+            normTarget = normTarget,
+            compactTarget = compactTarget,
+            normCand = normCandTitle,
+            compactCand = compactCandTitle,
+            rawCandAlpha = rawCandAlpha,
+            compactRawCand = compactRawCandTitle
+        )
+        if (titleScore <= 0) return Int.MIN_VALUE
+
+        // 2. HARD REQUIREMENT: Verify artist credit (checks ALL co-artists against both candidate artist & video title)
+        val artistScore = computeArtistMatchScore(
+            targetArtists = targetArtists,
+            candArtistRaw = candidate.artist,
+            candTitleRaw = candidate.title
+        )
+        if (targetArtists.isNotEmpty() && artistScore <= 0) return Int.MIN_VALUE
+
+        // 3. Duration sanity check (when Spotify / caller supplies expected duration)
+        var durationScore = 0
+        if (expectedDurationSec in 30..900 && candidate.durationSec > 0) {
+            val diff = kotlin.math.abs(candidate.durationSec - expectedDurationSec)
+            // Hard reject nonstop playlists / full albums / ultra-short clips
+            if ((candidate.durationSec > expectedDurationSec * 2 && diff > 90) ||
+                (candidate.durationSec < expectedDurationSec / 2 && diff > 45)
+            ) {
+                return Int.MIN_VALUE
+            }
+            durationScore = when {
+                diff <= 5 -> 24
+                diff <= 14 -> 12
+                diff <= 25 -> 4
+                diff > 45 -> -32
+                else -> 0
+            }
+        }
+
+        // 4. Variant & hygiene scoring (prefer official studio audio over covers, karaoke, live, sped up, remixes)
+        val targetLower = targetTitle.lowercase()
+        val candLower = "${candidate.title} ${candidate.artist}".lowercase()
+        var variantScore = if (fromSongsTab) 14 else 0
+        if (candLower.contains("official audio")) variantScore += 12
+
+        val wantsInstrumental = targetLower.contains("instrumental") || targetLower.contains("karaoke")
+        val wantsCover = targetLower.contains("cover")
+        val wantsSpedSlowed = targetLower.contains("sped up") || targetLower.contains("slowed") || targetLower.contains("nightcore")
+        val wantsRemix = targetLower.contains("remix") || targetLower.contains("mashup")
+        val wantsLive = targetLower.contains("live")
+
+        if (!wantsInstrumental && (candLower.contains("instrumental") || candLower.contains("karaoke") || candLower.contains("8d audio"))) {
+            variantScore -= 65
+        }
+        if (!wantsCover && (candLower.contains("(cover)") || candLower.contains(" cover") || candLower.contains("acoustic cover") || candLower.contains("piano cover"))) {
+            variantScore -= 60
+        }
+        if (!wantsSpedSlowed && (candLower.contains("sped up") || candLower.contains("slowed") || candLower.contains("nightcore"))) {
+            variantScore -= 55
+        }
+        if (!wantsRemix && (candLower.contains("remix") || candLower.contains("mashup") || candLower.contains("bootleg"))) {
+            variantScore -= 48
+        }
+        if (!wantsLive && (candLower.contains("live performance") || candLower.contains("live at ") || candLower.contains("(live)") || candLower.contains("[live]"))) {
+            variantScore -= 38
+        }
+        if (candLower.contains("lyrics") || candLower.contains("lyric video") || candLower.contains("tiktok")) {
+            variantScore -= 14
+        }
+        if (candLower.contains("nonstop") || candLower.contains("best songs playlist") || candLower.contains("full album")) {
+            return Int.MIN_VALUE
+        }
+
+        return titleScore + artistScore + durationScore + variantScore + rankBonus
+    }
+
+    private fun computeTitleMatchScore(
+        normTarget: String,
+        compactTarget: String,
+        normCand: String,
+        compactCand: String,
+        rawCandAlpha: String,
+        compactRawCand: String
+    ): Int {
+        // Exact match (handles "Weng Weng", "Weng-Weng", "Wengweng" identically!)
+        if (normCand == normTarget ||
+            rawCandAlpha == normTarget ||
+            (compactTarget.length >= 3 && (compactCand == compactTarget || compactRawCand == compactTarget))
+        ) {
+            return 76
+        }
+
+        // Whole-word phrase containment (e.g. "Uncle Dags - WENG-WENG (feat. Gaspari) [Official Audio]")
+        val paddedCand = " $normCand "
+        val paddedRawCand = " $rawCandAlpha "
+        val paddedTarget = " $normTarget "
+        if (normTarget.length >= 2 && (paddedCand.contains(paddedTarget) || paddedRawCand.contains(paddedTarget))) {
+            return 58
+        }
+
+        // Space-insensitive containment for joined/split titles >= 5 chars (e.g. "wengweng" inside "uncledagswengweng")
+        if (compactTarget.length >= 5 && (compactCand.contains(compactTarget) || compactRawCand.contains(compactTarget))) {
+            return 52
+        }
+
+        // Reverse whole-word containment ONLY when candidate covers most of the target title (e.g. missing subtitle)
+        if (normCand.length >= 4 && paddedTarget.contains(" $normCand ") &&
+            normCand.length.toFloat() / normTarget.length.coerceAtLeast(1) >= 0.55f
+        ) {
+            return 44
+        }
+
+        // Strict token coverage fallback (requires >= 65% of target words to match whole words in candidate)
+        val rawTokens = normTarget.split(" ").filter { it.isNotBlank() }
+        val sigTokens = rawTokens.filter { it.length >= 2 }.ifEmpty { rawTokens }
+        if (sigTokens.isEmpty()) return 0
+        val candWords = (normCand.split(" ") + rawCandAlpha.split(" ")).filter { it.isNotBlank() }.toSet()
+        val matchedCount = sigTokens.count { it in candWords }
+        val coverage = matchedCount.toFloat() / sigTokens.size.toFloat()
+        return if (matchedCount >= 1 && (sigTokens.size == 1 && matchedCount == 1 || coverage >= 0.65f)) {
+            (coverage * 46f).toInt()
+        } else {
+            0
+        }
+    }
+
+    private fun computeArtistMatchScore(
+        targetArtists: List<String>,
+        candArtistRaw: String,
+        candTitleRaw: String
+    ): Int {
+        if (targetArtists.isEmpty()) return 20
+        val normCandArtist = normalizeChartKeyPreservingParens(candArtistRaw)
+        val compactCandArtist = normCandArtist.replace(" ", "")
+        val paddedCandArtist = " $normCandArtist "
+
+        val normCandTitle = normalizeChartKeyPreservingParens(candTitleRaw)
+        val compactCandTitle = normCandTitle.replace(" ", "")
+        val paddedCandTitle = " $normCandTitle "
+
+        fun matchesIn(artistNorm: String, paddedHaystack: String, compactHaystack: String): Boolean {
+            if (artistNorm.isBlank()) return false
+            if (paddedHaystack.contains(" $artistNorm ")) return true
+            val compactArtist = artistNorm.replace(" ", "")
+            if (compactArtist.length >= 4 && compactHaystack.contains(compactArtist)) return true
+            return false
+        }
+
+        var matchedInArtistCount = 0
+        var primaryInArtist = false
+        var primaryInTitle = false
+        var anyInTitle = false
+
+        targetArtists.forEachIndexed { idx, ta ->
+            val inArt = matchesIn(ta, paddedCandArtist, compactCandArtist)
+            val inTitle = matchesIn(ta, paddedCandTitle, compactCandTitle)
+            if (inArt) {
+                matchedInArtistCount++
+                if (idx == 0) primaryInArtist = true
+            }
+            if (inTitle) {
+                anyInTitle = true
+                if (idx == 0) primaryInTitle = true
+            }
+        }
+
+        if (primaryInArtist) {
+            return 58 + ((matchedInArtistCount - 1).coerceAtLeast(0) * 10)
+        }
+        if (matchedInArtistCount > 0) {
+            // Featured / co-artist matched in candidate artist (e.g. Spotify "Uncle Dags, Gaspari" vs YT "gaspari & Uncle Dags")
+            val bonus = if (primaryInTitle) 10 else 0
+            return 48 + ((matchedInArtistCount - 1).coerceAtLeast(0) * 8) + bonus
+        }
+        if (primaryInTitle || anyInTitle) {
+            // Official video uploaded by label channel (e.g. "Uncle Dags - WENG-WENG" on "GREENHOUSE RECORDS")
+            return if (primaryInTitle) 40 else 32
+        }
+
+        // Last-chance multi-word token overlap for slightly stylized artist names (require >= 60% of primary artist words)
+        val primaryTokens = targetArtists.first().split(" ").filter { it.length >= 2 }
+        if (primaryTokens.isNotEmpty()) {
+            val haystackWords = (normCandArtist.split(" ") + normCandTitle.split(" ")).filter { it.isNotBlank() }.toSet()
+            val hits = primaryTokens.count { it in haystackWords }
+            if (hits.toFloat() / primaryTokens.size >= 0.6f) {
+                return 24
+            }
+        }
+
+        return 0
+    }
+
+    private fun splitChartArtists(raw: String): List<String> {
+        return raw
+            .split(Regex("""\s*,\s*|\s+&\s+|\s+[xX×]\s+|\s+(?:feat\.?|ft\.?|featuring)\s+|•|·""", RegexOption.IGNORE_CASE))
+            .map { normalizeChartKeyPreservingParens(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
     }
 
     private fun normalizeChartKey(raw: String): String {
-        return raw
+        val stripped = raw
             .lowercase()
             .replace(Regex("""\([^)]*\)"""), " ")
             .replace(Regex("""\[[^\]]*]"""), " ")
+            .replace(Regex("""[^a-z0-9]+"""), " ")
+            .trim()
+        return stripped.ifBlank { normalizeChartKeyPreservingParens(raw) }
+    }
+
+    private fun normalizeChartKeyPreservingParens(raw: String): String {
+        return raw
+            .lowercase()
             .replace(Regex("""[^a-z0-9]+"""), " ")
             .trim()
     }
@@ -2401,6 +3012,64 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(listenTogether = ltState) }
             }
         }
+        audraConnectClient.setListener(object : AudraConnectListener {
+            override fun onRemoteStateUpdate(event: ConnectRemoteStateEvent) {
+                handleIncomingConnectRemoteState(event)
+            }
+
+            override fun onTransferReceived(event: ConnectTransferEvent) {
+                handleIncomingConnectTransfer(event)
+            }
+
+            override fun onPullRequested(requesterDeviceId: String, requesterName: String) {
+                viewModelScope.launch {
+                    val snap = buildLocalConnectSnapshot(forceActive = true)
+                    controller?.pause()
+                    audraConnectClient.transferPlaybackTo(requesterDeviceId, snap)
+                    _uiState.update {
+                        it.copy(
+                            isPlaying = snap.isPlaying,
+                            snackbarMessage = "Transferred playback to $requesterName"
+                        )
+                    }
+                }
+            }
+
+            override fun onRemoteCommand(cmd: ConnectRemoteCommandEvent) {
+                handleIncomingConnectCommand(cmd)
+            }
+
+            override fun onFavoritesSynced(tracks: List<ConnectTrackWire>) {
+                viewModelScope.launch {
+                    val imported = tracks.map { wireTrackToAudraTrack(it).copy(isFavorite = true) }
+                    if (imported.isEmpty()) return@launch
+                    val mergedFavIds = (currentFavoriteIds + imported.map { it.id }).toSet()
+                    currentFavoriteIds = mergedFavIds
+                    preferences.saveFavorites(mergedFavIds)
+                    _uiState.update { st ->
+                        val merged = (st.tracks + imported).distinctBy { it.id }
+                            .map { if (it.id in mergedFavIds) it.copy(isFavorite = true) else it }
+                        st.copy(
+                            tracks = merged,
+                            snackbarMessage = "Synced ${imported.size} liked songs from Audra PC"
+                        )
+                    }
+                }
+            }
+
+            override fun onLanHostDiscovered(host: String, port: Int) {
+                viewModelScope.launch {
+                    preferences.saveConnectLanHint(host, port)
+                }
+            }
+
+            override fun provideLocalPlaybackSnapshot(): LocalConnectSnapshot = buildLocalConnectSnapshot()
+        })
+        viewModelScope.launch {
+            audraConnectClient.state.collectLatest { cnState ->
+                _uiState.update { it.copy(audraConnect = cnState) }
+            }
+        }
     }
 
     private fun pushScrobbleCredentials() {
@@ -2616,6 +3285,23 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 delay(350L)
+                val curUi = _uiState.value
+                // While controlling a paired Windows PC remotely, smoothly advance displayed progress
+                if (curUi.audraConnect.isControllingRemote) {
+                    if (curUi.isPlaying && curUi.hasActiveTrack) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastRemoteStateTickAtMs >= 1_000L) {
+                            lastRemoteStateTickAtMs = now
+                            val maxDur = curUi.currentTrack.durationSec.takeIf { it > 0 } ?: 86_400
+                            _uiState.update { st ->
+                                if (st.audraConnect.isControllingRemote && st.isPlaying) {
+                                    st.copy(positionSec = (st.positionSec + 1).coerceAtMost(maxDur))
+                                } else st
+                            }
+                        }
+                    }
+                    continue
+                }
                 val mc = controller
                 if (mc != null && mc.mediaItemCount > 0) {
                     val activeMediaId = mc.currentMediaItem?.mediaId
@@ -2662,6 +3348,10 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (playing) {
                         scrobbleManager.onPlaybackProgress(_uiState.value.currentTrack, latestPosForScrobble)
+                        val now = System.currentTimeMillis()
+                        if (_uiState.value.audraConnect.isPaired && now - lastConnectBroadcastAtMs >= 5_000L) {
+                            broadcastLocalConnectState(forceRelay = false)
+                        }
                     }
                 }
             }
@@ -2850,7 +3540,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         newQueue: List<Track>? = null,
         expandPlayer: Boolean = false,
         sourceLabel: String? = null,
-        startRadio: Boolean = false
+        startRadio: Boolean = false,
+        bypassRemoteForward: Boolean = false
     ) {
         if (track.id.isBlank()) return
         val state = _uiState.value
@@ -2860,6 +3551,35 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             offlineCopy != null -> mergeBestTrack(offlineCopy, track)
             libraryCopy != null -> mergeBestTrack(track, libraryCopy)
             else -> track
+        }
+
+        // Spotify Connect remote control: if a Windows PC is currently active, play the selected track on PC!
+        if (!bypassRemoteForward && state.audraConnect.isControllingRemote && !resolvedTrack.youtubeVideoId.isNullOrBlank()) {
+            val remoteId = state.audraConnect.activeDeviceId!!
+            val upcoming = if (newQueue != null) {
+                val idx = newQueue.indexOfFirst { it.id == resolvedTrack.id }
+                if (idx >= 0) newQueue.drop(idx + 1) else newQueue.filterNot { it.id == resolvedTrack.id }
+            } else emptyList()
+            audraConnectClient.sendRemoteCommand(
+                targetDeviceId = remoteId,
+                action = "PLAY_TRACK",
+                track = resolvedTrack,
+                queue = upcoming.take(35),
+                queueLabel = sourceLabel ?: resolvedTrack.album.ifBlank { "Audra Connect" }
+            )
+            _uiState.update {
+                it.copy(
+                    currentTrack = resolvedTrack,
+                    isPlaying = true,
+                    positionSec = 0,
+                    isNowPlayingExpanded = if (expandPlayer) true else it.isNowPlayingExpanded
+                )
+            }
+            refreshDynamicPaletteForCurrentTrack()
+            return
+        }
+        if (!bypassRemoteForward && state.audraConnect.isPaired) {
+            audraConnectClient.setLocalAsActiveDevice()
         }
 
         val updatedContextQueue: List<Track>
@@ -3015,7 +3735,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val pivot = st.contextQueue.lastOrNull { !it.youtubeVideoId.isNullOrBlank() } ?: seedTrack
                 val pivotVideoId = pivot.youtubeVideoId
                     ?: pivot.spotifyUri?.let { spotifyToYtVideoCache[it] }
-                    ?: findVerifiedYouTubeSearchMatch(pivot.title, pivot.artist)?.youtubeVideoId
+                    ?: findVerifiedYouTubeSearchMatch(pivot.title, pivot.artist, pivot.durationSec)?.youtubeVideoId
 
                 val fetched = buildList {
                     if (!pivotVideoId.isNullOrBlank()) {
@@ -3134,7 +3854,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         queueLoadMoreUsedPivots.add(pivot.id)
                         val pivotVideoId = pivot.youtubeVideoId
                             ?: pivot.spotifyUri?.let { spotifyToYtVideoCache[it] }
-                            ?: findVerifiedYouTubeSearchMatch(pivot.title, pivot.artist)?.youtubeVideoId
+                            ?: findVerifiedYouTubeSearchMatch(pivot.title, pivot.artist, pivot.durationSec)?.youtubeVideoId
 
                         if (!pivotVideoId.isNullOrBlank()) {
                             val radioRaw = ytMusicClient.fetchSongRadio(pivotVideoId, limit = 30)
@@ -3249,7 +3969,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         relatedFetchJob = viewModelScope.launch {
             val videoId = track.youtubeVideoId
                 ?: track.spotifyUri?.let { spotifyToYtVideoCache[it] }
-                ?: findVerifiedYouTubeSearchMatch(track.title, track.artist)?.youtubeVideoId
+                ?: findVerifiedYouTubeSearchMatch(track.title, track.artist, track.durationSec)?.youtubeVideoId
 
             val excludedIds = excludedForSong[seedId].orEmpty()
             val raw = ytMusicClient.fetchTrackRelated(
@@ -3295,7 +4015,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         autoplayJob = viewModelScope.launch {
             val seedVideoId = seedTrack.youtubeVideoId
                 ?: seedTrack.spotifyUri?.let { spotifyToYtVideoCache[it] }
-                ?: findVerifiedYouTubeSearchMatch(seedTrack.title, seedTrack.artist)?.youtubeVideoId
+                ?: findVerifiedYouTubeSearchMatch(seedTrack.title, seedTrack.artist, seedTrack.durationSec)?.youtubeVideoId
 
             val rawRadio = if (!seedVideoId.isNullOrBlank()) {
                 ytMusicClient.fetchSongRadio(seedVideoId, limit = 40)
@@ -3483,7 +4203,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
                 var matchedArtworkUri: String? = null
                 val videoId = directVideoId ?: run {
-                    val match = findVerifiedYouTubeSearchMatch(resolvedTrack.title, resolvedTrack.artist)
+                    val match = findVerifiedYouTubeSearchMatch(resolvedTrack.title, resolvedTrack.artist, resolvedTrack.durationSec)
                     matchedArtworkUri = match?.artwork?.imageUri
                     match?.youtubeVideoId?.also { foundVid ->
                         resolvedTrack.spotifyUri?.let { spotifyToYtVideoCache[it] = foundVid }
@@ -3662,7 +4382,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 val vid = track.youtubeVideoId
                     ?: track.spotifyUri?.let { spotifyToYtVideoCache[it] }
                     ?: if (!track.spotifyUri.isNullOrBlank()) {
-                        findVerifiedYouTubeSearchMatch(track.title, track.artist)
+                        findVerifiedYouTubeSearchMatch(track.title, track.artist, track.durationSec)
                             ?.youtubeVideoId?.also { found ->
                                 spotifyToYtVideoCache[track.spotifyUri] = found
                             }
@@ -3786,9 +4506,19 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         persistPlaybackQueue()
     }
 
-    fun togglePlayPause() {
+    fun togglePlayPause(bypassRemoteForward: Boolean = false) {
         val state = _uiState.value
         if (!state.hasActiveTrack) return
+        if (!bypassRemoteForward && state.audraConnect.isControllingRemote) {
+            val remoteId = state.audraConnect.activeDeviceId ?: return
+            val nextPlaying = !state.isPlaying
+            audraConnectClient.sendRemoteCommand(
+                targetDeviceId = remoteId,
+                action = if (nextPlaying) "PLAY" else "PAUSE"
+            )
+            _uiState.update { it.copy(isPlaying = nextPlaying) }
+            return
+        }
         val mc = controller ?: return
         if (state.isResolvingStream) {
             streamResolveJob?.cancel()
@@ -3839,8 +4569,18 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         seekToSeconds(targetSec)
     }
 
-    fun seekToSeconds(seconds: Int) {
+    fun seekToSeconds(seconds: Int, bypassRemoteForward: Boolean = false) {
         val clamped = seconds.coerceIn(0, _uiState.value.currentTrack.durationSec.coerceAtLeast(1))
+        if (!bypassRemoteForward && _uiState.value.audraConnect.isControllingRemote) {
+            val remoteId = _uiState.value.audraConnect.activeDeviceId ?: return
+            audraConnectClient.sendRemoteCommand(
+                targetDeviceId = remoteId,
+                action = "SEEK",
+                positionMs = clamped * 1000L
+            )
+            _uiState.update { it.copy(positionSec = clamped) }
+            return
+        }
         val mc = controller
         if (mc != null && mc.mediaItemCount > 0) {
             mc.seekTo(clamped * 1000L)
@@ -3850,6 +4590,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         if (st.hasActiveTrack) {
             discordRpc.updatePlayback(st.currentTrack, st.isPlaying, clamped)
             listenTogetherClient.broadcastSync(st.currentTrack, st.isPlaying, clamped)
+            broadcastLocalConnectState(forceRelay = false)
         }
     }
 
@@ -3857,9 +4598,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         advanceToNextTrack(fromAutoAdvance = false)
     }
 
-    private fun advanceToNextTrack(fromAutoAdvance: Boolean) {
+    private fun advanceToNextTrack(fromAutoAdvance: Boolean, bypassRemoteForward: Boolean = false) {
         val state = _uiState.value
         if (!state.hasActiveTrack) return
+        if (!bypassRemoteForward && !fromAutoAdvance && state.audraConnect.isControllingRemote) {
+            val remoteId = state.audraConnect.activeDeviceId ?: return
+            audraConnectClient.sendRemoteCommand(targetDeviceId = remoteId, action = "NEXT")
+            return
+        }
 
         // Repeat One on natural finish
         if (fromAutoAdvance && state.repeatMode == RepeatMode.ONE) {
@@ -3945,7 +4691,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
             autoplayJob = viewModelScope.launch {
                 val seedVideoId = seed.youtubeVideoId
                     ?: seed.spotifyUri?.let { spotifyToYtVideoCache[it] }
-                    ?: findVerifiedYouTubeSearchMatch(seed.title, seed.artist)?.youtubeVideoId
+                    ?: findVerifiedYouTubeSearchMatch(seed.title, seed.artist, seed.durationSec)?.youtubeVideoId
                 val rawRadio = if (!seedVideoId.isNullOrBlank()) {
                     ytMusicClient.fetchSongRadio(seedVideoId, limit = 25)
                 } else emptyList()
@@ -4012,9 +4758,14 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isPlaying = false, positionSec = 0) }
     }
 
-    fun skipPrevious() {
+    fun skipPrevious(bypassRemoteForward: Boolean = false) {
         val state = _uiState.value
         if (!state.hasActiveTrack) return
+        if (!bypassRemoteForward && state.audraConnect.isControllingRemote) {
+            val remoteId = state.audraConnect.activeDeviceId ?: return
+            audraConnectClient.sendRemoteCommand(targetDeviceId = remoteId, action = "PREVIOUS")
+            return
+        }
         val mc = controller
         if (mc != null && mc.currentPosition > 4000L) {
             mc.seekTo(0L)
@@ -6461,6 +7212,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         AudraEngineBridge.onToggleShuffleRequest = null
         AudraEngineBridge.onCycleRepeatRequest = null
         listenTogetherClient.leaveRoom()
+        audraConnectClient.setListener(null)
         discordRemoteAuth.cancel()
         discordRpc.disconnect()
         networkMonitor.release()

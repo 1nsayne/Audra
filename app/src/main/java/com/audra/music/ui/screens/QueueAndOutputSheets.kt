@@ -37,22 +37,30 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +69,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -77,7 +87,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
@@ -98,7 +111,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.audra.music.data.model.AudraConnectState
 import com.audra.music.data.model.AudioFormatInfo
+import com.audra.music.data.model.ConnectDeviceType
 import com.audra.music.data.model.DetectedAudioDevice
 import com.audra.music.data.model.MusicCollection
 import com.audra.music.data.model.OutputDeviceKind
@@ -1576,14 +1591,27 @@ fun AudioOutputSheet(
     activeDevice: DetectedAudioDevice,
     currentTrackFormat: AudioFormatInfo? = null,
     liveMixerSummary: String? = null,
+    connectState: AudraConnectState = AudraConnectState(),
     onDismiss: () -> Unit,
     onSelectOutput: (DetectedAudioDevice) -> Unit,
-    onRequestBluetoothPermission: () -> Unit = {}
+    onRequestBluetoothPermission: () -> Unit = {},
+    onPairConnect: (String) -> Unit = {},
+    onGenerateConnectCode: () -> String = { "" },
+    onUnpairConnect: () -> Unit = {},
+    onTransferToConnectDevice: (String) -> Unit = {},
+    onPullToThisPhone: () -> Unit = {},
+    onSetRemoteVolume: (Int) -> Unit = {},
+    onSyncFavorites: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val hasBluetoothDevice = detectedDevices.any { it.kind == OutputDeviceKind.BLUETOOTH }
     val needsBtPerm = detectedDevices.any { it.needsBluetoothPermission }
+    var showPairEditor by remember { mutableStateOf(false) }
+    var codeInput by remember { mutableStateOf("") }
+    var sliderVolume by remember(connectState.remoteVolume) { mutableFloatStateOf(connectState.remoteVolume.toFloat()) }
+    val connectGreen = Color(0xFF10B981)
 
     val trackIsHiRes = currentTrackFormat != null &&
         (currentTrackFormat.sampleRateHz > 48_000 || (currentTrackFormat.bitDepth ?: 16) >= 24)
@@ -1620,7 +1648,7 @@ fun AudioOutputSheet(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "Audio output",
+                    text = "Connect & audio output",
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
@@ -1629,11 +1657,370 @@ fun AudioOutputSheet(
                     color = PlayerSheetTextPrimary
                 )
                 Text(
-                    text = liveMixerSummary?.let { "Active path: $it" }
-                        ?: "Choose where your music plays",
+                    text = if (connectState.isControllingRemote) {
+                        "Playing on ${connectState.activeDeviceName ?: "Audra PC"} · ${connectState.transport.label}"
+                    } else {
+                        liveMixerSummary?.let { "Active path: $it" }
+                            ?: "Switch between your phone, PC, or headphones"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = PlayerSheetMuted
+                    color = if (connectState.isControllingRemote) connectGreen else PlayerSheetMuted
                 )
+            }
+
+            // =================================================================
+            // Audra Connect — Seamless Phone <-> Windows PC Device Switching
+            // =================================================================
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(PlayerSheetCardBg)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Devices,
+                        contentDescription = null,
+                        tint = if (connectState.isPaired) connectGreen else PlayerSheetTextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Audra Connect · Sync with PC",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = PlayerSheetTextPrimary
+                        )
+                        Text(
+                            text = connectState.statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (connectState.devices.isNotEmpty()) connectGreen else PlayerSheetMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(PlayerSheetSubtleIconBg)
+                            .clickable { showPairEditor = !showPairEditor }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (!connectState.isPaired) "Pair PC" else if (showPairEditor) "Done" else connectState.formattedPairCode,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = PlayerSheetTextPrimary
+                        )
+                    }
+                }
+
+                // This Phone row (tap to pull playback back from PC!)
+                if (connectState.isPaired) {
+                    val phoneIsActive = !connectState.isControllingRemote
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (phoneIsActive) connectGreen.copy(alpha = 0.14f) else PlayerSheetSubtleIconBg.copy(alpha = 0.6f)
+                            )
+                            .clickable {
+                                if (!phoneIsActive) {
+                                    onPullToThisPhone()
+                                    onDismiss()
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneAndroid,
+                            contentDescription = null,
+                            tint = if (phoneIsActive) connectGreen else PlayerSheetTextPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "This phone (${connectState.myDeviceName})",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (phoneIsActive) connectGreen else PlayerSheetTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (phoneIsActive) "Currently playing here" else "Tap to switch playback to this phone",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PlayerSheetMuted
+                            )
+                        }
+                        if (phoneIsActive) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Active",
+                                tint = connectGreen,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Live paired Windows PC / Desktop devices
+                    connectState.devices.forEach { peer ->
+                        val peerActive = connectState.activeDeviceId == peer.deviceId
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (peerActive) connectGreen.copy(alpha = 0.16f) else PlayerSheetSubtleIconBg.copy(alpha = 0.6f)
+                                )
+                                .clickable {
+                                    onTransferToConnectDevice(peer.deviceId)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (peer.type == ConnectDeviceType.ANDROID) Icons.Rounded.PhoneAndroid else Icons.Rounded.Computer,
+                                contentDescription = null,
+                                tint = if (peerActive) connectGreen else PlayerSheetTextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = peer.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (peerActive) connectGreen else PlayerSheetTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(PlayerSheetCardBg)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = peer.transport.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = PlayerSheetMuted
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = if (peerActive) {
+                                        "Playing now · Tap controls to remote control"
+                                    } else {
+                                        "Tap to switch playback to ${peer.name}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PlayerSheetMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (peerActive) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Active",
+                                    tint = connectGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Live Remote PC Volume Slider when playing on PC
+                    if (connectState.isControllingRemote) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VolumeUp,
+                                contentDescription = "PC Volume",
+                                tint = connectGreen,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Slider(
+                                value = sliderVolume,
+                                onValueChange = { sliderVolume = it },
+                                onValueChangeFinished = { onSetRemoteVolume(sliderVolume.toInt()) },
+                                valueRange = 0f..100f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = connectGreen,
+                                    activeTrackColor = connectGreen,
+                                    inactiveTrackColor = PlayerSheetSubtleIconBg
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${sliderVolume.toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PlayerSheetMuted
+                            )
+                        }
+                    }
+                }
+
+                // Pair / Manage Connect Code Drawer
+                AnimatedVisibility(visible = showPairEditor || !connectState.isPaired) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(PlayerSheetSubtleIconBg)
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (codeInput.isEmpty()) {
+                                    Text(
+                                        text = "Enter 8-char code from Audra PC",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PlayerSheetMuted
+                                    )
+                                }
+                                BasicTextField(
+                                    value = codeInput,
+                                    onValueChange = { codeInput = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = PlayerSheetTextPrimary),
+                                    cursorBrush = SolidColor(connectGreen),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(connectGreen)
+                                    .clickable {
+                                        if (codeInput.isNotBlank()) {
+                                            onPairConnect(codeInput)
+                                            codeInput = ""
+                                            showPairEditor = false
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Connect",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.Black
+                                )
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(PlayerSheetSubtleIconBg)
+                                    .clickable {
+                                        val generated = if (connectState.isPaired) connectState.pairCode else onGenerateConnectCode()
+                                        if (generated.isNotBlank()) {
+                                            clipboard.setText(AnnotatedString(generated))
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = null,
+                                    tint = PlayerSheetTextPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (connectState.isPaired) "Copy code" else "Generate code",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = PlayerSheetTextPrimary
+                                )
+                            }
+                            if (connectState.isPaired) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(PlayerSheetSubtleIconBg)
+                                        .clickable(onClick = onSyncFavorites)
+                                        .padding(horizontal = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Sync,
+                                        contentDescription = null,
+                                        tint = connectGreen,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Sync likes",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = PlayerSheetTextPrimary
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(PlayerSheetSubtleIconBg)
+                                        .clickable {
+                                            onUnpairConnect()
+                                            showPairEditor = false
+                                        }
+                                        .padding(horizontal = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LinkOff,
+                                        contentDescription = "Unpair",
+                                        tint = Color(0xFFEF4444),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Optional one-tap permission card to show live Bluetooth codec (LHDCv5 / LDAC / aptX)

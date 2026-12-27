@@ -289,6 +289,59 @@ data class ListenTogetherState(
     val syncedTrackTitle: String? = null
 )
 
+enum class ConnectDeviceType {
+    ANDROID,
+    WINDOWS,
+    DESKTOP
+}
+
+enum class ConnectTransportMode(val label: String) {
+    OFFLINE("Offline"),
+    RELAY("Cloud Relay"),
+    LAN_WIFI("Local Wi-Fi")
+}
+
+@Immutable
+data class AudraConnectDevice(
+    val deviceId: String,
+    val name: String,
+    val type: ConnectDeviceType = ConnectDeviceType.WINDOWS,
+    val isActivePlayer: Boolean = false,
+    val transport: ConnectTransportMode = ConnectTransportMode.RELAY,
+    val lanHost: String? = null,
+    val lanPort: Int = 47922,
+    val volume: Int = 80,
+    val nowPlayingTitle: String? = null,
+    val nowPlayingArtist: String? = null,
+    val lastSeenMs: Long = 0L
+)
+
+@Immutable
+data class AudraConnectState(
+    val isPaired: Boolean = false,
+    val pairCode: String = "",
+    val myDeviceId: String = "",
+    val myDeviceName: String = "Android Phone",
+    val transport: ConnectTransportMode = ConnectTransportMode.OFFLINE,
+    val lanConnected: Boolean = false,
+    val relayConnected: Boolean = false,
+    val devices: List<AudraConnectDevice> = emptyList(),
+    val activeDeviceId: String? = null,
+    val activeDeviceName: String? = null,
+    val remoteIsPlaying: Boolean = false,
+    val remoteVolume: Int = 80,
+    val statusText: String = "Not paired with Audra PC"
+) {
+    val isControllingRemote: Boolean
+        get() = isPaired && !activeDeviceId.isNullOrBlank() && activeDeviceId != myDeviceId
+
+    val activeRemoteDevice: AudraConnectDevice?
+        get() = if (isControllingRemote) devices.find { it.deviceId == activeDeviceId } else null
+
+    val formattedPairCode: String
+        get() = if (pairCode.length == 8) "${pairCode.take(4)}-${pairCode.drop(4)}" else pairCode
+}
+
 enum class PlayerVisualStyle(val label: String, val subtitle: String) {
     CLASSIC("Classic Card", "Rounded album artwork"),
     VINYL("Vinyl Turntable", "Spinning vinyl & moving tonearm"),

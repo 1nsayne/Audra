@@ -137,7 +137,10 @@ class ListeningHistoryStore(context: Context) {
             val freshArt = fresh.artwork.imageUri
             val curArt = entry.track.artwork.imageUri
             val artImproved = !freshArt.isNullOrBlank() && freshArt != curArt
-            val vidImproved = !fresh.youtubeVideoId.isNullOrBlank() && entry.track.youtubeVideoId.isNullOrBlank()
+            val vidImproved = !fresh.youtubeVideoId.isNullOrBlank() && (
+                entry.track.youtubeVideoId.isNullOrBlank() ||
+                    (entry.track.id.startsWith("sp_") && fresh.youtubeVideoId != entry.track.youtubeVideoId)
+                )
             if (artImproved || vidImproved) {
                 changed = true
                 entry.copy(

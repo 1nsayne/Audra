@@ -1226,9 +1226,13 @@ private fun NowPlayingControlsSection(
                                 onClick = onOpenAudioEngine
                             )
                             Text(
-                                text = uiState.audioEngine.activeOutputDevice.compactPillLabel,
+                                text = if (uiState.audraConnect.isControllingRemote) {
+                                    "Listening on ${uiState.audraConnect.activeDeviceName ?: "Audra PC"}"
+                                } else {
+                                    uiState.audioEngine.activeOutputDevice.compactPillLabel
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = npSubtle,
+                                color = if (uiState.audraConnect.isControllingRemote) Color(0xFF10B981) else npSubtle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.clickable(onClick = onOpenOutput)
@@ -1707,9 +1711,13 @@ private fun NowPlayingControlsSection(
                         )
                     }
                     Text(
-                        text = uiState.audioEngine.activeOutputDevice.compactPillLabel,
+                        text = if (uiState.audraConnect.isControllingRemote) {
+                            uiState.audraConnect.activeDeviceName ?: "Audra PC"
+                        } else {
+                            uiState.audioEngine.activeOutputDevice.compactPillLabel
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = npSubtle,
+                        color = if (uiState.audraConnect.isControllingRemote) Color(0xFF10B981) else npSubtle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

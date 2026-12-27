@@ -93,6 +93,10 @@ data class PersistedAudraState(
     val spotifyClientId: String? = null,
     val spotifyUserName: String? = null,
     val spotifyAvatarUrl: String? = null,
+    val connectPairCode: String? = null,
+    val connectLanHost: String? = null,
+    val connectLanPort: Int = 47922,
+    val connectDeviceId: String? = null,
     val recentSearches: List<String> = emptyList()
 )
 
@@ -177,6 +181,10 @@ class AudraPreferences(private val context: Context) {
         val SPOTIFY_CLIENT_ID = stringPreferencesKey("spotify_client_id")
         val SPOTIFY_USER_NAME = stringPreferencesKey("spotify_user_name")
         val SPOTIFY_AVATAR_URL = stringPreferencesKey("spotify_avatar_url")
+        val CONNECT_PAIR_CODE = stringPreferencesKey("connect_pair_code")
+        val CONNECT_LAN_HOST = stringPreferencesKey("connect_lan_host")
+        val CONNECT_LAN_PORT = intPreferencesKey("connect_lan_port")
+        val CONNECT_DEVICE_ID = stringPreferencesKey("connect_device_id")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
     }
 
@@ -268,6 +276,10 @@ class AudraPreferences(private val context: Context) {
             spotifyClientId = prefs[Keys.SPOTIFY_CLIENT_ID]?.takeIf { it.isNotBlank() },
             spotifyUserName = prefs[Keys.SPOTIFY_USER_NAME]?.takeIf { it.isNotBlank() },
             spotifyAvatarUrl = prefs[Keys.SPOTIFY_AVATAR_URL]?.takeIf { it.isNotBlank() },
+            connectPairCode = AudraKeystoreCrypto.decrypt(prefs[Keys.CONNECT_PAIR_CODE]),
+            connectLanHost = prefs[Keys.CONNECT_LAN_HOST]?.takeIf { it.isNotBlank() },
+            connectLanPort = prefs[Keys.CONNECT_LAN_PORT] ?: 47922,
+            connectDeviceId = prefs[Keys.CONNECT_DEVICE_ID]?.takeIf { it.isNotBlank() },
             recentSearches = prefs[Keys.RECENT_SEARCHES]
                 ?.split("\n")
                 ?.map { it.trim() }
@@ -546,6 +558,41 @@ class AudraPreferences(private val context: Context) {
             it.remove(Keys.SPOTIFY_REFRESH_TOKEN)
             it.remove(Keys.SPOTIFY_USER_NAME)
             it.remove(Keys.SPOTIFY_AVATAR_URL)
+        }
+    }
+
+    suspend fun saveConnectPairing(
+        pairCode: String,
+        lanHost: String?,
+        lanPort: Int = 47922,
+        deviceId: String? = null
+    ) {
+        context.audraDataStore.edit {
+            it[Keys.CONNECT_PAIR_CODE] = AudraKeystoreCrypto.encrypt(pairCode.trim().uppercase())
+            if (!lanHost.isNullOrBlank()) it[Keys.CONNECT_LAN_HOST] = lanHost.trim()
+            it[Keys.CONNECT_LAN_PORT] = lanPort
+            if (!deviceId.isNullOrBlank()) it[Keys.CONNECT_DEVICE_ID] = deviceId
+        }
+    }
+
+    suspend fun saveConnectLanHint(lanHost: String, lanPort: Int = 47922) {
+        context.audraDataStore.edit {
+            it[Keys.CONNECT_LAN_HOST] = lanHost.trim()
+            it[Keys.CONNECT_LAN_PORT] = lanPort
+        }
+    }
+
+    suspend fun saveConnectDeviceId(deviceId: String) {
+        context.audraDataStore.edit {
+            it[Keys.CONNECT_DEVICE_ID] = deviceId
+        }
+    }
+
+    suspend fun clearConnectPairing() {
+        context.audraDataStore.edit {
+            it.remove(Keys.CONNECT_PAIR_CODE)
+            it.remove(Keys.CONNECT_LAN_HOST)
+            it.remove(Keys.CONNECT_LAN_PORT)
         }
     }
 }

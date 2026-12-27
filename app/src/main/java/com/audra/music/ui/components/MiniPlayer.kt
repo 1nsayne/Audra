@@ -61,6 +61,7 @@ fun FloatingMiniPlayer(
     isResolvingStream: Boolean,
     progress: Float,
     bitPerfectActive: Boolean,
+    remoteDeviceName: String? = null,
     showQualityBadge: Boolean = true,
     style: MiniPlayerStyle = MiniPlayerStyle.COLORED_GLASS,
     swipeGesturesEnabled: Boolean = true,
@@ -207,14 +208,14 @@ fun FloatingMiniPlayer(
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = track.artist,
+                            text = if (!remoteDeviceName.isNullOrBlank()) "Listening on $remoteDeviceName" else track.artist,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = if (!remoteDeviceName.isNullOrBlank()) Color(0xFF34D399) else Color.White.copy(alpha = 0.72f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (showBadge) {
+                        if (showBadge && remoteDeviceName.isNullOrBlank()) {
                             Spacer(modifier = Modifier.width(6.dp))
                             QualityBadge(format = track.format, compact = true)
                         }
