@@ -15,8 +15,6 @@ import {
   LogIn,
   LogOut,
   Link2,
-  ExternalLink,
-  Upload,
 } from "lucide-react";
 import { AudraDesktopAudioEngine } from "./audio/audioEngine";
 import { ConnectPanel } from "./components/ConnectPanel";
@@ -168,9 +166,6 @@ export default function App() {
   const [importedSpotifyTracks, setImportedSpotifyTracks] = useState<Record<string, DesktopTrack[]>>({});
   const [signingInProvider, setSigningInProvider] = useState<"YTM" | "SPOTIFY" | null>(null);
   const [spotifyLinkInput, setSpotifyLinkInput] = useState("");
-  const [showGoogleSetup, setShowGoogleSetup] = useState(false);
-  const [googleClientIdInput, setGoogleClientIdInput] = useState("");
-  const [googleClientSecretInput, setGoogleClientSecretInput] = useState("");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<DesktopTrack[]>([]);
@@ -583,59 +578,15 @@ export default function App() {
     setSigningInProvider("YTM");
     try {
       const res = await window.audra.signInYouTubeMusic();
-      if (res.needsSetup) {
-        setShowGoogleSetup(true);
-        navigateTo("SETTINGS");
-        showToast("One-time setup: import your Google Desktop OAuth JSON to sign in via browser");
-        return;
-      }
       if (res.ok && res.accounts) {
         setAccounts(res.accounts);
-        setShowGoogleSetup(false);
-        showToast(`Signed in as ${res.accounts.youtube?.name || "Google User"} — loading your personal mixes!`);
+        showToast(`Signed in as ${res.accounts.youtube?.name || "YouTube Music"} — loading your personal mixes!`);
         await syncPersonalizedFeeds(res.accounts);
       } else if (res.error && !res.canceled) {
         showToast(res.error);
       }
     } finally {
       setSigningInProvider(null);
-    }
-  };
-
-  const handleCancelGoogleSignIn = async () => {
-    await window.audra.cancelGoogleSignIn();
-    setSigningInProvider(null);
-    showToast("Canceled Google sign-in");
-  };
-
-  const handleImportGoogleJson = async () => {
-    const res = await window.audra.importGoogleOAuthJson();
-    if (res.canceled) return;
-    if (res.ok && res.accounts) {
-      setAccounts(res.accounts);
-      setShowGoogleSetup(false);
-      showToast("Google OAuth configured! Opening your browser to sign in...");
-      // Immediately kick off browser sign-in right after importing JSON!
-      await handleSignInYouTube();
-    } else if (res.error) {
-      showToast(res.error);
-    }
-  };
-
-  const handleSaveGoogleOAuthConfig = async () => {
-    const res = await window.audra.saveGoogleOAuthConfig(
-      googleClientIdInput.trim(),
-      googleClientSecretInput.trim()
-    );
-    if (res.ok && res.accounts) {
-      setAccounts(res.accounts);
-      setGoogleClientIdInput("");
-      setGoogleClientSecretInput("");
-      setShowGoogleSetup(false);
-      showToast("Google OAuth saved! Opening your browser to sign in...");
-      await handleSignInYouTube();
-    } else if (res.error) {
-      showToast(res.error);
     }
   };
 
@@ -1438,30 +1389,19 @@ export default function App() {
                           <div className="min-w-0">
                             <div className="text-sm font-bold text-white">Personalize your Home & playlists</div>
                             <div className="text-xs text-[#B3B3B3]">
-                              {signingInProvider === "YTM"
-                                ? "Finish signing in with your Google account in your web browser..."
-                                : "Sign in with Google in your browser so every user gets their own mixes, liked songs & playlists."}
+                              Sign in with your Google account so every user gets their own Daily Mixes, Quick Picks &amp; playlists — just like mobile.
                             </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          {signingInProvider === "YTM" ? (
-                            <button
-                              onClick={() => void handleCancelGoogleSignIn()}
-                              className="px-3.5 py-1.5 rounded-full bg-red-500/20 text-red-300 text-xs font-bold hover:bg-red-500/30 transition cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => void handleSignInYouTube()}
-                              disabled={signingInProvider !== null}
-                              className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              Sign in with Google
-                            </button>
-                          )}
+                          <button
+                            onClick={() => void handleSignInYouTube()}
+                            disabled={signingInProvider !== null}
+                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
+                          >
+                            <LogIn className="w-3.5 h-3.5" />
+                            {signingInProvider === "YTM" ? "Signing in..." : "Sign in with Google"}
+                          </button>
                           <button
                             onClick={() => void handleSignInSpotify()}
                             disabled={signingInProvider !== null}
@@ -2230,7 +2170,7 @@ export default function App() {
                   />
                   <div>
                     <h1 className="text-2xl font-extrabold">Settings & Personalize</h1>
-                    <p className="text-xs text-[#A7A7A7]">Audra Desktop Studio · v1.3.00</p>
+                    <p className="text-xs text-[#A7A7A7]">Audra Desktop Studio · v1.3.01</p>
                   </div>
                 </div>
 
@@ -2243,157 +2183,57 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Google / YouTube Account Row (External Browser OAuth 2.0 + PKCE) */}
-                  <div className="rounded-xl bg-white/[0.04] p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-4 flex-wrap">
-                      <div className="flex items-center gap-3 min-w-0">
-                        {accounts.youtube?.avatarUrl ? (
-                          <img
-                            src={accounts.youtube.avatarUrl}
-                            alt=""
-                            className="w-11 h-11 rounded-full object-cover ring-1 ring-white/20"
-                          />
-                        ) : (
-                          <div className="w-11 h-11 rounded-full bg-white text-black flex items-center justify-center font-black text-base shadow">
-                            G
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-white truncate">
-                            {accounts.youtube?.signedIn ? accounts.youtube.name : "Google Account (YouTube Music)"}
-                          </div>
-                          <div className="text-xs text-[#A7A7A7] truncate">
-                            {accounts.youtube?.signedIn
-                              ? `${accounts.youtube.email || "Signed in"} · ${ytPersonalMixes.length} mixes · ${ytLikedSongs.length} liked · ${ytPlaylists.length} playlists`
-                              : signingInProvider === "YTM"
-                                ? "Waiting for Google sign-in in your web browser..."
-                                : "Opens your default browser (Chrome/Edge/Firefox) to sign in with Google"}
-                          </div>
+                  {/* Google / YouTube Music Account Row — Seamless 1-Click Sign-In (Same as Mobile) */}
+                  <div className="rounded-xl bg-white/[0.04] p-4 flex items-center justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {accounts.youtube?.avatarUrl ? (
+                        <img
+                          src={accounts.youtube.avatarUrl}
+                          alt=""
+                          className="w-11 h-11 rounded-full object-cover ring-1 ring-white/20"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-full bg-white text-black flex items-center justify-center font-black text-base shadow">
+                          G
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {accounts.youtube?.signedIn ? (
-                          <>
-                            <button
-                              onClick={() => void syncPersonalizedFeeds(accounts)}
-                              className="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold cursor-pointer"
-                            >
-                              Refresh
-                            </button>
-                            <button
-                              onClick={() => void handleSignOutYouTube()}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
-                            >
-                              <LogOut className="w-3.5 h-3.5" />
-                              Sign out
-                            </button>
-                          </>
-                        ) : signingInProvider === "YTM" ? (
-                          <button
-                            onClick={() => void handleCancelGoogleSignIn()}
-                            className="px-3.5 py-2 rounded-full bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-bold cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => void handleSignInYouTube()}
-                            disabled={signingInProvider !== null}
-                            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            Sign in with Google
-                          </button>
-                        )}
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-white truncate">
+                          {accounts.youtube?.signedIn ? accounts.youtube.name : "Google / YouTube Music"}
+                        </div>
+                        <div className="text-xs text-[#A7A7A7] truncate">
+                          {accounts.youtube?.signedIn
+                            ? `${accounts.youtube.email || "Signed in"} · ${ytPersonalMixes.length} mixes · ${ytLikedSongs.length} liked · ${ytPlaylists.length} playlists`
+                            : "Sign in seamlessly with your Google account for personal Daily Mixes, Quick Picks & playlists"}
+                        </div>
                       </div>
                     </div>
-
-                    {/* Google OAuth Client Status / 1-Time Setup */}
-                    <div className="pt-2.5 border-t border-white/[0.07]">
-                      {accounts.googleOAuthConfigured && !showGoogleSetup ? (
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#A7A7A7]">
-                          <span className="truncate">
-                            Browser OAuth ready ({accounts.googleClientIdPreview || "configured"})
-                          </span>
+                    <div className="flex items-center gap-2">
+                      {accounts.youtube?.signedIn ? (
+                        <>
                           <button
-                            onClick={() => setShowGoogleSetup(true)}
-                            className="text-zinc-300 hover:text-white font-semibold underline cursor-pointer shrink-0"
+                            onClick={() => void syncPersonalizedFeeds(accounts)}
+                            className="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold cursor-pointer"
                           >
-                            Change credentials
+                            Refresh
                           </button>
-                        </div>
+                          <button
+                            onClick={() => void handleSignOutYouTube()}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            Sign out
+                          </button>
+                        </>
                       ) : (
-                        <div className="rounded-lg bg-black/35 border border-white/[0.08] p-3.5 space-y-3">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="text-xs font-bold text-white">
-                                One-Time Google Browser OAuth Setup
-                              </div>
-                              <div className="text-[11px] text-[#A7A7A7] mt-0.5 leading-relaxed">
-                                1. Enable <span className="text-zinc-200 font-semibold">YouTube Data API v3</span> in Google Cloud Console.
-                                <br />
-                                2. Create <span className="text-zinc-200 font-semibold">Credentials → OAuth client ID → Desktop app</span> (no redirect URL needed).
-                                <br />
-                                3. Click <span className="text-zinc-200 font-semibold">Import JSON</span> below (or paste Client ID &amp; Secret).
-                              </div>
-                            </div>
-                            {accounts.googleOAuthConfigured && (
-                              <button
-                                onClick={() => setShowGoogleSetup(false)}
-                                className="text-[11px] text-[#A7A7A7] hover:text-white cursor-pointer"
-                              >
-                                Close
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <button
-                              onClick={() =>
-                                void window.audra.openExternalUrl(
-                                  "https://console.cloud.google.com/apis/credentials"
-                                )
-                              }
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.1] hover:bg-white/[0.18] text-xs font-bold text-white cursor-pointer"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              Open Google Cloud Console
-                            </button>
-                            <button
-                              onClick={() => void handleImportGoogleJson()}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-black text-xs font-bold hover:scale-[1.02] transition cursor-pointer"
-                            >
-                              <Upload className="w-3.5 h-3.5" />
-                              Import client_secret_*.json
-                            </button>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <input
-                              type="text"
-                              value={googleClientIdInput}
-                              onChange={(e) => setGoogleClientIdInput(e.target.value)}
-                              placeholder="Google Client ID (*.apps.googleusercontent.com)"
-                              className="bg-black/45 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40"
-                            />
-                            <input
-                              type="password"
-                              value={googleClientSecretInput}
-                              onChange={(e) => setGoogleClientSecretInput(e.target.value)}
-                              placeholder="Google Client Secret"
-                              className="bg-black/45 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40"
-                            />
-                          </div>
-                          <div className="flex justify-end">
-                            <button
-                              onClick={() => void handleSaveGoogleOAuthConfig()}
-                              disabled={!googleClientIdInput.trim()}
-                              className="px-3.5 py-1.5 rounded-lg bg-white/[0.14] hover:bg-white/[0.22] disabled:opacity-40 text-xs font-bold text-white cursor-pointer"
-                            >
-                              Save &amp; Sign in with Google
-                            </button>
-                          </div>
-                        </div>
+                        <button
+                          onClick={() => void handleSignInYouTube()}
+                          disabled={signingInProvider !== null}
+                          className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:scale-105 disabled:opacity-50 transition cursor-pointer"
+                        >
+                          <LogIn className="w-3.5 h-3.5" />
+                          {signingInProvider === "YTM" ? "Signing in..." : "Sign in with Google"}
+                        </button>
                       )}
                     </div>
                   </div>

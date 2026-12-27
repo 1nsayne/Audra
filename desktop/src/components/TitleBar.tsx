@@ -197,7 +197,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               ? `w-8 overflow-hidden ${activeTab === "SETTINGS" ? "ring-2 ring-white" : "ring-1 ring-white/25 hover:scale-105"}`
               : "px-3 gap-1.5 bg-white text-black text-xs font-bold hover:scale-105"
           }`}
-          title={profileName ? `${profileName} — Accounts & Settings` : "Sign in with Google in your browser"}
+          title={profileName ? `${profileName} — Accounts & Settings` : "Sign in with Google"}
         >
           {profileAvatar ? (
             <img src={profileAvatar} alt={profileName || "Account"} className="w-full h-full object-cover" />
@@ -208,7 +208,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           ) : (
             <>
               <LogIn className="w-3.5 h-3.5" />
-              <span>{signingInGoogle ? "Browser..." : "Sign in"}</span>
+              <span>{signingInGoogle ? "Signing in..." : "Sign in"}</span>
             </>
           )}
         </button>

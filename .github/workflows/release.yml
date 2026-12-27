@@ -196,9 +196,6 @@ jobs:
 
       - name: Build Windows Setup & Portable installers
         working-directory: desktop
-        env:
-          AUDRA_GOOGLE_CLIENT_ID: ${{ secrets.AUDRA_GOOGLE_CLIENT_ID }}
-          AUDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.AUDRA_GOOGLE_CLIENT_SECRET }}
         run: npm run pack:win
 
       - name: Generate SHA-256 checksums for Windows installers

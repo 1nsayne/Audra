@@ -44,16 +44,8 @@ export interface SpotifyPlaylistSummary {
 }
 
 export interface DesktopAccountsState {
-  youtube: {
-    signedIn: boolean;
-    name: string;
-    email: string;
-    avatarUrl: string | null;
-    authMethod?: "GOOGLE_OAUTH" | "COOKIE";
-  } | null;
+  youtube: { signedIn: boolean; name: string; email: string; avatarUrl: string | null } | null;
   spotify: { signedIn: boolean; name: string; avatarUrl: string | null } | null;
-  googleOAuthConfigured?: boolean;
-  googleClientIdPreview?: string | null;
 }
 
 export interface DesktopArtistSpotlight {
@@ -186,21 +178,8 @@ declare global {
         ok: boolean;
         accounts?: DesktopAccountsState;
         canceled?: boolean;
-        needsSetup?: boolean;
         error?: string;
       }>;
-      cancelGoogleSignIn: () => Promise<void>;
-      saveGoogleOAuthConfig: (
-        clientId: string,
-        clientSecret: string
-      ) => Promise<{ ok: boolean; accounts?: DesktopAccountsState; error?: string }>;
-      importGoogleOAuthJson: () => Promise<{
-        ok: boolean;
-        accounts?: DesktopAccountsState;
-        canceled?: boolean;
-        error?: string;
-      }>;
-      openExternalUrl: (url: string) => Promise<void>;
       signOutYouTubeMusic: () => Promise<DesktopAccountsState>;
       fetchPersonalizedYtm: () => Promise<DesktopPersonalizedHome | null>;
       signInSpotify: () => Promise<{ ok: boolean; accounts?: DesktopAccountsState; canceled?: boolean }>;

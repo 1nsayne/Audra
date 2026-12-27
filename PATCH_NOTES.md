@@ -6,6 +6,16 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.3.01 — *Zero-Setup Seamless Google Sign-In on Windows Desktop*
+**Date:** December 27, 2026
+
+> **Patch Highlights:** Replaced Google Cloud OAuth configuration in Audra Desktop with the exact same zero-setup, 1-click Google / YouTube Music sign-in used on Audra Mobile — no developer keys, no tester limits, and instant per-user `Made For` mixes, Quick Picks, Liked Songs, and playlists for every user.
+
+### Improvements (`BUFFED`)
+- **Zero-Setup Seamless Google Sign-In (Desktop):** Clicking **Sign in** now opens Google's AccountChooser directly to YouTube Music (mirroring Audra Mobile's `YouTubeLoginScreen` with real bundled Chromium User-Agent cleanup, 4-origin cookie merge, and 2FA popup handling) with DPAPI-encrypted local storage — working out of the box for every user with zero configuration.
+
+---
+
 ## Patch 1.3.00 — *Audra Connect (Phone ↔ PC Sync), Windows Desktop App & Chart Match Fix*
 **Date:** December 27, 2026
 

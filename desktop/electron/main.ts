@@ -2,19 +2,9 @@ import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, session } from "electron";
 import { AudraAuthStore } from "./authStore";
 import { AudraConnectEngine } from "./connectEngine";
-import {
-  cancelPendingGoogleSignIn,
-  clearGeneratedMixCache,
-  fetchGooglePersonalizedHome,
-  fetchGooglePlaylistTracks,
-  getGeneratedMixTracks,
-  parseGoogleClientJson,
-  refreshGoogleAccessToken,
-  startGoogleBrowserSignIn,
-} from "./googleOAuth";
 import { scanLocalAudioFolder } from "./localMusic";
 import {
   fetchSpotifyAccessToken,
@@ -31,43 +21,72 @@ import {
   fetchSongRadio,
   fetchSyncedLyrics,
   fetchTopCharts,
+  fetchYouTubeAccountProfile,
   findVerifiedYouTubeTrackMatch,
+  isValidYouTubeAuthCookie,
   resolveAudioStream,
   searchYouTubeMusic,
   setYouTubeAuthCookie,
   VISIONOS_UA,
 } from "./ytmusic";
 
-function loadLocalEnvFile(): void {
-  const candidates = [
-    path.join(__dirname, "../.env"),
-    path.join(process.cwd(), ".env"),
-  ];
-  for (const envPath of candidates) {
-    try {
-      if (!fs.existsSync(envPath)) continue;
-      const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith("#")) continue;
-        const eq = line.indexOf("=");
-        if (eq <= 0) continue;
-        const key = line.slice(0, eq).trim();
-        let val = line.slice(eq + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (key && !(key in process.env)) {
-          process.env[key] = val;
-        }
-      }
-      break;
-    } catch {
-      // ignore invalid .env
-    }
+const YT_LOGIN_URL =
+  "https://accounts.google.com/AccountChooser?service=youtube&hl=en&continue=https%3A%2F%2Fmusic.youtube.com%2F";
+
+/**
+ * Strips only the Electron/app wrapper tokens from Electron's real bundled Chromium UA
+ * (matching Android YouTubeLoginScreen's `; wv` cleanup) so Client Hints match the real browser engine.
+ */
+function buildSeamlessDesktopUserAgent(rawUa: string): string {
+  const cleaned = rawUa
+    .replace(/\s*audra-desktop\/[^\s]+/gi, "")
+    .replace(/\s*Electron\/[^\s]+/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return (
+    cleaned ||
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.205 Safari/537.36"
+  );
+}
+
+function isYouTubeDestinationHost(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
+    return (
+      h === "music.youtube.com" ||
+      h === "m.youtube.com" ||
+      h === "www.youtube.com" ||
+      h === "youtube.com"
+    );
+  } catch {
+    return false;
   }
 }
-loadLocalEnvFile();
+
+async function collectMergedYouTubeCookies(authSession: Electron.Session): Promise<string> {
+  const origins = [
+    "https://youtube.com",
+    "https://www.youtube.com",
+    "https://m.youtube.com",
+    "https://music.youtube.com",
+  ];
+  const merged = new Map<string, string>();
+  for (const origin of origins) {
+    try {
+      const list = await authSession.cookies.get({ url: origin });
+      for (const c of list) {
+        if (c.name && c.value) merged.set(c.name, c.value);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return Array.from(merged.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
+}
 
 let mainWindow: BrowserWindow | null = null;
 let connectEngine: AudraConnectEngine | null = null;
@@ -302,44 +321,13 @@ ipcMain.handle("ytm:findVerified", (_, title: string, artist: string, durationSe
 );
 ipcMain.handle("ytm:charts", () => fetchTopCharts("PH"));
 ipcMain.handle("ytm:newReleases", () => fetchNewReleases("PH"));
-ipcMain.handle("ytm:collection", async (_, browseId: string) => {
-  if (browseId.startsWith("gmix:")) {
-    return getGeneratedMixTracks(browseId) || [];
-  }
-  if (browseId.startsWith("gpl:")) {
-    const playlistId = browseId.slice(4);
-    const token = await ensureGoogleAccessToken();
-    if (token) {
-      const tracks = await fetchGooglePlaylistTracks(playlistId, token);
-      if (tracks.length > 0) return tracks;
-    }
-    return fetchCollectionTracks(`VL${playlistId}`, "PH");
-  }
-  return fetchCollectionTracks(browseId, "PH");
-});
+ipcMain.handle("ytm:collection", (_, browseId: string) => fetchCollectionTracks(browseId, "PH"));
 ipcMain.handle("ytm:artistSpotlight", (_, artistName: string) => fetchArtistSpotlight(artistName, "PH"));
 ipcMain.handle("ytm:radio", (_, videoId: string) => fetchSongRadio(videoId));
 
 // =============================================================================
-// Account Sign-In & Per-User Personalized Recommendations (Google Browser OAuth + Spotify)
+// Seamless Account Sign-In (Matches Audra Mobile — Zero Setup / Zero API Keys)
 // =============================================================================
-async function ensureGoogleAccessToken(): Promise<string | null> {
-  const acct = authStore?.getYouTubeAccount();
-  if (!acct || acct.authMethod === "COOKIE") return null;
-  if (acct.accessToken && acct.expiresAt && Date.now() < acct.expiresAt - 120_000) {
-    return acct.accessToken;
-  }
-  const cfg = authStore?.getGoogleOAuthConfig();
-  if (cfg && acct.refreshToken) {
-    const refreshed = await refreshGoogleAccessToken(cfg, acct.refreshToken);
-    if (refreshed) {
-      authStore!.updateYouTubeAccessToken(refreshed.accessToken, refreshed.expiresAt);
-      return refreshed.accessToken;
-    }
-  }
-  return acct.accessToken || null;
-}
-
 async function ensureSpotifyToken(): Promise<string | null> {
   const spDc = authStore?.getSpotifySpDc();
   if (!spDc) return null;
@@ -353,122 +341,105 @@ async function ensureSpotifyToken(): Promise<string | null> {
   return fresh;
 }
 
-ipcMain.handle(
-  "auth:getState",
-  () =>
-    authStore?.getPublicState() || {
-      youtube: null,
-      spotify: null,
-      googleOAuthConfigured: false,
-      googleClientIdPreview: null,
-    }
-);
-
-ipcMain.handle("auth:openExternal", async (_, rawUrl: string) => {
-  if (typeof rawUrl === "string" && rawUrl.startsWith("https://")) {
-    await shell.openExternal(rawUrl);
-  }
-});
-
-ipcMain.handle("auth:saveGoogleOAuthConfig", (_, clientId: string, clientSecret: string) => {
-  if (!authStore) return { ok: false, error: "Auth store not ready" };
-  const cid = String(clientId || "").trim();
-  const csec = String(clientSecret || "").trim();
-  if (!cid || !cid.includes(".apps.googleusercontent.com")) {
-    return { ok: false, error: "Enter a valid Google OAuth Client ID (*.apps.googleusercontent.com)." };
-  }
-  const accounts = authStore.saveGoogleOAuthConfig({ clientId: cid, clientSecret: csec });
-  return { ok: true, accounts };
-});
-
-ipcMain.handle("auth:importGoogleOAuthJson", async () => {
-  if (!authStore || !mainWindow) return { ok: false, error: "App not ready" };
-  const picked = await dialog.showOpenDialog(mainWindow, {
-    title: "Select Google OAuth client_secret_*.json",
-    properties: ["openFile"],
-    filters: [{ name: "Google OAuth JSON", extensions: ["json"] }],
-  });
-  if (picked.canceled || picked.filePaths.length === 0) {
-    return { ok: false, canceled: true };
-  }
-  try {
-    const raw = fs.readFileSync(picked.filePaths[0], "utf8");
-    const parsed = parseGoogleClientJson(raw);
-    if (!parsed) {
-      return {
-        ok: false,
-        error: "That file does not look like a Google Cloud Desktop OAuth client_secret_*.json file.",
-      };
-    }
-    const accounts = authStore.saveGoogleOAuthConfig(parsed);
-    return { ok: true, accounts };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to read JSON file" };
-  }
-});
-
-ipcMain.handle("auth:cancelGoogleSignIn", () => {
-  cancelPendingGoogleSignIn();
-});
+ipcMain.handle("auth:getState", () => authStore?.getPublicState() || { youtube: null, spotify: null });
 
 ipcMain.handle("auth:signInYtm", async () => {
   if (!authStore) return { ok: false, error: "Auth store not ready" };
-  const cfg = authStore.getGoogleOAuthConfig();
-  if (!cfg || !cfg.clientId) {
-    return {
-      ok: false,
-      needsSetup: true,
-      error: "Add your Google OAuth Desktop Client ID once to enable 1-click browser sign-in.",
+  const partition = "persist:audra_ytm_auth";
+  const authSession = session.fromPartition(partition);
+  // Clear previous Google cookies so each user can seamlessly pick their own Google account
+  await authSession.clearStorageData({ storages: ["cookies", "localstorage"] });
+  const cleanUa = buildSeamlessDesktopUserAgent(authSession.getUserAgent());
+  authSession.setUserAgent(cleanUa);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: any) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(pollTimer);
+      if (!loginWin.isDestroyed()) loginWin.close();
+      resolve(result);
     };
-  }
 
-  const result = await startGoogleBrowserSignIn(cfg, () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    const loginWin = new BrowserWindow({
+      width: 520,
+      height: 700,
+      parent: mainWindow || undefined,
+      modal: false,
+      title: "Sign in with Google — Audra",
+      backgroundColor: "#0f0f0f",
+      autoHideMenuBar: true,
+      webPreferences: {
+        partition,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    loginWin.webContents.setUserAgent(cleanUa);
+
+    // Keep 2FA / account-help popups smoothly inside this same window (mirrors Android YouTubeLoginScreen)
+    loginWin.webContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith("https://")) {
+        void loginWin.loadURL(url, { userAgent: cleanUa });
+      }
+      return { action: "deny" };
+    });
+
+    let inFlight = false;
+    let pendingDetectTicks = 0;
+
+    const checkCookies = async () => {
+      if (settled || inFlight || loginWin.isDestroyed()) return;
+      inFlight = true;
+      try {
+        const currentUrl = loginWin.webContents.getURL();
+        const onYouTube = isYouTubeDestinationHost(currentUrl);
+        const merged = await collectMergedYouTubeCookies(authSession);
+        if (isValidYouTubeAuthCookie(merged) && (onYouTube || pendingDetectTicks >= 2)) {
+          // Brief beat so Set-Cookie headers finish flushing across YouTube subdomains
+          await new Promise((r) => setTimeout(r, 450));
+          const finalCookies = (await collectMergedYouTubeCookies(authSession)) || merged;
+          const profile = (await fetchYouTubeAccountProfile(finalCookies)) || {
+            name: "YouTube Music User",
+            email: "",
+            avatarUrl: null,
+          };
+          setYouTubeAuthCookie(finalCookies);
+          const accounts = authStore!.saveYouTube({
+            cookie: finalCookies,
+            name: profile.name,
+            email: profile.email,
+            avatarUrl: profile.avatarUrl,
+          });
+          finish({ ok: true, accounts });
+        } else if (isValidYouTubeAuthCookie(merged)) {
+          pendingDetectTicks++;
+        }
+      } catch {
+        // retry on next tick
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const pollTimer = setInterval(() => void checkCookies(), 500);
+    loginWin.webContents.on("did-navigate", () => void checkCookies());
+    loginWin.webContents.on("did-navigate-in-page", () => void checkCookies());
+    loginWin.on("closed", () => finish({ ok: false, canceled: true }));
+
+    void loginWin.loadURL(YT_LOGIN_URL, { userAgent: cleanUa });
   });
-
-  if (!result.ok) {
-    return result;
-  }
-
-  const accounts = authStore.saveYouTube({
-    authMethod: "GOOGLE_OAUTH",
-    accessToken: result.tokens.accessToken,
-    refreshToken: result.tokens.refreshToken,
-    expiresAt: result.tokens.expiresAt,
-    cookie: null,
-    name: result.tokens.name,
-    email: result.tokens.email,
-    avatarUrl: result.tokens.avatarUrl,
-  });
-  return { ok: true, accounts };
 });
 
 ipcMain.handle("auth:signOutYtm", async () => {
-  cancelPendingGoogleSignIn();
-  clearGeneratedMixCache();
   setYouTubeAuthCookie(null);
-  return (
-    authStore?.clearYouTube() || {
-      youtube: null,
-      spotify: null,
-      googleOAuthConfigured: false,
-      googleClientIdPreview: null,
-    }
-  );
+  await session.fromPartition("persist:audra_ytm_auth").clearStorageData({ storages: ["cookies", "localstorage"] });
+  return authStore?.clearYouTube() || { youtube: null, spotify: null };
 });
 
 ipcMain.handle("auth:fetchYtmPersonal", async () => {
-  const acct = authStore?.getYouTubeAccount();
-  if (!acct) return null;
-  if (acct.authMethod !== "COOKIE") {
-    const token = await ensureGoogleAccessToken();
-    if (!token) return null;
-    return fetchGooglePersonalizedHome(token, acct.name || "You");
-  }
   const cookie = authStore?.getYouTubeCookie();
   if (!cookie) return null;
   return fetchPersonalizedYouTubeData(cookie, "PH");

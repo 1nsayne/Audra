@@ -38,9 +38,23 @@ object AudraPatchNotes {
         get() = listOf(
             PatchNoteRelease(
                 version = BuildConfig.VERSION_NAME,
-                title = "Audra Connect, Windows Desktop & Chart Accuracy",
+                title = "Seamless Desktop Google Sign-In & Audra Connect",
                 date = "December 27, 2026",
                 isLatest = true,
+                summary = "Zero-setup, mobile-style 1-click Google / YouTube Music sign-in in Audra Desktop for every user, alongside Audra Connect Phone ↔ Windows PC sync and chart matching fixes.",
+                changes = listOf(
+                    PatchChangeItem(
+                        type = PatchChangeType.IMPROVED,
+                        title = "Zero-setup seamless Google sign-in on Desktop",
+                        details = "Removed all Google Cloud OAuth setup and tester locks in Audra Desktop — every user can now click Sign in and log into their Google account just like Audra Mobile to load their personal mixes, liked songs, and playlists."
+                    )
+                )
+            ),
+            PatchNoteRelease(
+                version = "1.3.00",
+                title = "Audra Connect, Windows Desktop & Chart Accuracy",
+                date = "December 27, 2026",
+                isLatest = false,
                 summary = "Spotify Connect–style Audra Connect Phone ↔ Windows PC playback handoff & remote control, the new Audra Desktop for Windows app with external-browser Google Sign-In, and hardened multi-artist chart track matching.",
                 changes = listOf(
                     PatchChangeItem(

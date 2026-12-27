@@ -21,14 +21,9 @@ export const audraApi = {
   fetchLyrics: (title: string, artist: string, durationSec: number) =>
     ipcRenderer.invoke("ytm:lyrics", title, artist, durationSec),
 
-  // Accounts & Personalized Feeds (Google External-Browser OAuth + Spotify)
+  // Accounts & Personalized Feeds (Seamless Google / YouTube Music + Spotify)
   getAccountsState: () => ipcRenderer.invoke("auth:getState"),
   signInYouTubeMusic: () => ipcRenderer.invoke("auth:signInYtm"),
-  cancelGoogleSignIn: () => ipcRenderer.invoke("auth:cancelGoogleSignIn"),
-  saveGoogleOAuthConfig: (clientId: string, clientSecret: string) =>
-    ipcRenderer.invoke("auth:saveGoogleOAuthConfig", clientId, clientSecret),
-  importGoogleOAuthJson: () => ipcRenderer.invoke("auth:importGoogleOAuthJson"),
-  openExternalUrl: (url: string) => ipcRenderer.invoke("auth:openExternal", url),
   signOutYouTubeMusic: () => ipcRenderer.invoke("auth:signOutYtm"),
   fetchPersonalizedYtm: () => ipcRenderer.invoke("auth:fetchYtmPersonal"),
   signInSpotify: () => ipcRenderer.invoke("auth:signInSpotify"),

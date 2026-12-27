@@ -54,25 +54,24 @@ export const AUDRA_LINKS = {
 export const AUDRA_META = {
   name: "Audra",
   tagline: "Native Android & Windows audiophile music player",
-  fallbackVersion: "1.3.00",
-  fallbackTag: "v1.3.00",
-  fallbackBuild: 10300,
+  fallbackVersion: "1.3.01",
+  fallbackTag: "v1.3.01",
+  fallbackBuild: 10301,
   fallbackDate: "December 27, 2026",
-  fallbackPublishedAt: "2026-12-27T07:30:00Z",
+  fallbackPublishedAt: "2026-12-27T07:50:00Z",
   fallbackApkUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.3.00/Audra-v1.3.00.apk",
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.01/Audra-v1.3.01.apk",
   fallbackApkSizeBytes: 19956686,
   fallbackApkSizeLabel: "19.0 MB",
   fallbackSha256Url:
-    "https://github.com/1nsayne/Audra/releases/download/v1.3.00/Audra-v1.3.00.apk.sha256",
-  fallbackSha256Hash:
-    "90313ba0bb775819a35b4247582a8b675308c55b61a2c6718e7b85924f0b4e51",
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.01/Audra-v1.3.01.apk.sha256",
+  fallbackSha256Hash: "",
   fallbackWinSetupUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.3.00/Audra-Windows-v1.3.0-Setup.exe",
-  fallbackWinSetupName: "Audra-Windows-v1.3.0-Setup.exe",
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.01/Audra-Windows-v1.3.1-Setup.exe",
+  fallbackWinSetupName: "Audra-Windows-v1.3.1-Setup.exe",
   fallbackWinPortableUrl:
-    "https://github.com/1nsayne/Audra/releases/download/v1.3.00/Audra-Windows-v1.3.0-Portable.exe",
-  fallbackWinPortableName: "Audra-Windows-v1.3.0-Portable.exe",
+    "https://github.com/1nsayne/Audra/releases/download/v1.3.01/Audra-Windows-v1.3.1-Portable.exe",
+  fallbackWinPortableName: "Audra-Windows-v1.3.1-Portable.exe",
   minAndroid: "Android 8.0+ (API 26)",
   minWindows: "Windows 10 / 11 (x64)",
   developer: "Eljan F. Ajento",
@@ -254,12 +253,28 @@ export const EQ_PRESETS: EqPreset[] = [
 
 export const PATCH_NOTES: PatchEntry[] = [
   {
+    version: "1.3.01",
+    title: "Zero-Setup Seamless Google Sign-In on Windows Desktop",
+    date: "December 27, 2026",
+    highlight:
+      "Replaced Google Cloud OAuth configuration in Audra Desktop with the exact same zero-setup, 1-click Google / YouTube Music sign-in used on Audra Mobile — instant personalized mixes, Quick Picks, Liked Songs, and playlists for every user.",
+    badge: "Latest",
+    items: [
+      {
+        tag: "IMPROVED",
+        label: "Zero-Setup Seamless Google Sign-In on Desktop",
+        detail:
+          "Removed Google Cloud OAuth setup and tester limits in Audra Desktop — clicking Sign in opens Google AccountChooser directly to YouTube Music with DPAPI-encrypted local storage, working out of the box for every user.",
+      },
+    ],
+  },
+  {
     version: "1.3.00",
     title: "Audra Connect (Phone ↔ PC Sync), Windows Desktop & Chart Accuracy",
     date: "December 27, 2026",
     highlight:
       "Seamless Spotify Connect–style playback handoff and remote control between Android and the brand-new Audra Desktop for Windows app, external-browser Google Sign-In for per-user playlists & mixes, and hardened multi-artist chart track verification.",
-    badge: "Latest",
+    badge: "Feature",
     items: [
       {
         tag: "NEW",
