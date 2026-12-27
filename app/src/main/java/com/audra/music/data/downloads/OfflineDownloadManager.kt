@@ -1,7 +1,9 @@
 package com.audra.music.data.downloads
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -242,98 +244,628 @@ class OfflineDownloadManager(
         }.getOrDefault(emptyList())
     }
 
-    suspend fun loadSavedDownloads(favoriteIds: Set<String>): List<Track> = withContext(Dispatchers.IO) {
-        if (!indexFile.exists()) {
-            _downloadedTracks.value = emptyList()
-            return@withContext emptyList()
+    private val supportedAudioExts = setOf("m4a", "mp3", "flac", "wav", "opus", "ogg", "aac", "webm", "alac")
+
+    suspend fun loadSavedDownloads(
+        favoriteIds: Set<String>,
+        flattenToRoot: Boolean = true
+    ): List<Track> = withContext(Dispatchers.IO) {
+        // 1. Relocate any Audra-owned nested subfolders (Music/Audra/Artist/Album/...)
+        //    directly into Music/Audra/ when flat storage is selected, and rescue any
+        //    legacy private fallback files out of app-private storage into Music/Audra/.
+        if (flattenToRoot) {
+            migrateNestedAudraDownloadsToRoot()
+        }
+        migratePrivateFallbackFilesToMusicAudra()
+
+        // 2. Load rich metadata from index.json (preserves YT videoId, hi-res artwork, synced lyrics, loudnessDb)
+        val indexedTracks = if (indexFile.exists()) {
+            runCatching {
+                val arr = JSONArray(indexFile.readText())
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val storedMediaUri = obj.optString("mediaUri").takeIf { it.isNotBlank() }
+                        val legacyFilePath = obj.optString("filePath").takeIf { it.isNotBlank() }
+
+                        val resolvedUriStr = when {
+                            storedMediaUri != null && storedMediaUri.startsWith("content://") -> {
+                                val exists = runCatching {
+                                    appContext.contentResolver.openAssetFileDescriptor(Uri.parse(storedMediaUri), "r")?.use { afd ->
+                                        afd.length != 0L
+                                    } ?: false
+                                }.getOrDefault(false)
+                                if (exists) storedMediaUri else null
+                            }
+                            storedMediaUri != null && storedMediaUri.startsWith("file://") -> {
+                                val p = Uri.parse(storedMediaUri).path
+                                if (p != null && File(p).exists() && File(p).length() > 1024) storedMediaUri else null
+                            }
+                            legacyFilePath != null -> {
+                                val f = File(legacyFilePath)
+                                if (f.exists() && f.length() > 1024) Uri.fromFile(f).toString() else null
+                            }
+                            else -> null
+                        } ?: continue
+
+                        val id = obj.optString("id")
+                        val videoId = obj.optString("youtubeVideoId").takeIf { it.isNotBlank() }
+                        val codec = obj.optString("codec", "AAC")
+                        val sampleRate = obj.optInt("sampleRateHz", 44100)
+                        val bitrate = obj.optInt("bitrateKbps", 128)
+                        val localArtPath = obj.optString("localArtworkPath").takeIf { it.isNotBlank() }
+                        val remoteArtUri = obj.optString("imageUri").takeIf { it.isNotBlank() }
+                        val resolvedArtUri = when {
+                            localArtPath != null && File(localArtPath).let { it.exists() && it.length() > 128L } ->
+                                Uri.fromFile(File(localArtPath)).toString()
+                            else -> remoteArtUri
+                        }
+                        val rawFolder = obj.optString("folderPath").ifBlank { "/Music/Audra" }
+                        val folder = if (flattenToRoot && rawFolder.lowercase().contains("/music/audra")) {
+                            "/Music/Audra"
+                        } else rawFolder
+                        val savedLyrics = parseLyricsArray(obj.optJSONArray("lyrics"))
+                        obj.optDouble("loudnessDb", Double.NaN)
+                            .takeIf { !it.isNaN() && it.isFinite() }
+                            ?.toFloat()
+                            ?.let { storedLoudnessById[id] = it }
+
+                        add(
+                            Track(
+                                id = id,
+                                title = obj.optString("title"),
+                                artist = obj.optString("artist"),
+                                album = obj.optString("album", "Audra Downloads"),
+                                albumId = obj.optString("albumId", "dl_album"),
+                                durationSec = obj.optInt("durationSec", 210),
+                                source = AudioSource.DOWNLOADED,
+                                format = AudioFormatInfo(
+                                    codec = codec,
+                                    bitDepth = null,
+                                    sampleRateHz = sampleRate,
+                                    bitrateKbps = bitrate,
+                                    qualityTier = if (codec == "OPUS" || bitrate >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
+                                    bitPerfectEligible = false
+                                ),
+                                artwork = ArtworkSpec(
+                                    primaryColor = Color(obj.optInt("primaryColor", 0xFF47D7FF.toInt())),
+                                    secondaryColor = Color(obj.optInt("secondaryColor", 0xFF102A43.toInt())),
+                                    accentColor = Color(obj.optInt("accentColor", 0xFF9B7BFF.toInt())),
+                                    style = ArtworkStyle.entries[abs(id.hashCode()) % ArtworkStyle.entries.size],
+                                    monogram = obj.optString("title").take(2).uppercase(),
+                                    imageUri = resolvedArtUri
+                                ),
+                                lyrics = savedLyrics,
+                                mediaUri = resolvedUriStr,
+                                youtubeVideoId = videoId,
+                                folderPath = folder,
+                                isDownloaded = true,
+                                isFavorite = id in favoriteIds
+                            )
+                        )
+                    }
+                }
+            }.getOrElse { emptyList() }
+        } else {
+            emptyList()
         }
 
-        val loaded = runCatching {
-            val arr = JSONArray(indexFile.readText())
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val storedMediaUri = obj.optString("mediaUri").takeIf { it.isNotBlank() }
-                    val legacyFilePath = obj.optString("filePath").takeIf { it.isNotBlank() }
+        // 3. Actively scan MediaStore + public Music/Audra folder so files copied to Music/Audra
+        //    or surviving reinstalls/cache clears are ALWAYS discovered on Downloads Rescan!
+        val discoveredFromAudraDir = scanPublicMusicAudraFiles(favoriteIds)
 
-                    val resolvedUriStr = when {
-                        storedMediaUri != null && storedMediaUri.startsWith("content://") -> {
-                            val exists = runCatching {
-                                appContext.contentResolver.openAssetFileDescriptor(Uri.parse(storedMediaUri), "r")?.use { afd ->
-                                    afd.length != 0L
-                                } ?: false
-                            }.getOrDefault(false)
-                            if (exists) storedMediaUri else null
-                        }
-                        storedMediaUri != null && storedMediaUri.startsWith("file://") -> {
-                            val p = Uri.parse(storedMediaUri).path
-                            if (p != null && File(p).exists() && File(p).length() > 1024) storedMediaUri else null
-                        }
-                        legacyFilePath != null -> {
-                            val f = File(legacyFilePath)
-                            if (f.exists() && f.length() > 1024) Uri.fromFile(f).toString() else null
-                        }
-                        else -> null
-                    } ?: continue
+        val merged = LinkedHashMap<String, Track>()
+        val seenUris = HashSet<String>()
+        val seenNameKeys = HashSet<String>()
 
-                    val id = obj.optString("id")
-                    val videoId = obj.optString("youtubeVideoId").takeIf { it.isNotBlank() }
-                    val codec = obj.optString("codec", "AAC")
-                    val sampleRate = obj.optInt("sampleRateHz", 44100)
-                    val bitrate = obj.optInt("bitrateKbps", 128)
-                    val localArtPath = obj.optString("localArtworkPath").takeIf { it.isNotBlank() }
-                    val remoteArtUri = obj.optString("imageUri").takeIf { it.isNotBlank() }
-                    val resolvedArtUri = when {
-                        localArtPath != null && File(localArtPath).let { it.exists() && it.length() > 128L } ->
-                            Uri.fromFile(File(localArtPath)).toString()
-                        else -> remoteArtUri
+        fun trackNameKey(artist: String, title: String): String {
+            return "${artist.trim().lowercase()}|${title.trim().lowercase()}"
+        }
+
+        indexedTracks.forEach { t ->
+            merged[t.id] = t
+            t.mediaUri?.let { seenUris.add(it) }
+            seenNameKeys.add(trackNameKey(t.artist, t.title))
+        }
+
+        var discoveredNew = false
+        discoveredFromAudraDir.forEach { scanned ->
+            val uriMatch = scanned.mediaUri != null && scanned.mediaUri in seenUris
+            val nameMatch = trackNameKey(scanned.artist, scanned.title) in seenNameKeys
+            if (!uriMatch && !nameMatch) {
+                merged[scanned.id] = scanned
+                scanned.mediaUri?.let { seenUris.add(it) }
+                seenNameKeys.add(trackNameKey(scanned.artist, scanned.title))
+                discoveredNew = true
+            }
+        }
+
+        val finalList = merged.values.toList()
+        synchronized(indexLock) {
+            _downloadedTracks.value = finalList
+            if (discoveredNew || finalList.size != indexedTracks.size) {
+                persistIndex(finalList)
+            }
+        }
+        finalList
+    }
+
+    /**
+     * Atomically relocates Audra-owned audio files inside nested `Music/Audra/<Artist>/<Album>/`
+     * subfolders directly into `Music/Audra/` via MediaStore `RELATIVE_PATH` updates (preserving
+     * each file's `content://` URI), then removes any empty leftover subdirectories.
+     */
+    private fun migrateNestedAudraDownloadsToRoot() {
+        val resolver = appContext.contentResolver
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collectionUri = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.RELATIVE_PATH,
+                MediaStore.Audio.Media.DISPLAY_NAME
+            )
+            val selection = "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
+            val selectionArgs = arrayOf("${Environment.DIRECTORY_MUSIC}/Audra/%")
+            runCatching {
+                resolver.query(collectionUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val relCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+                    while (cursor.moveToNext()) {
+                        val rel = cursor.getString(relCol)?.trim('/') ?: continue
+                        // Already directly inside Music/Audra
+                        if (rel.equals("${Environment.DIRECTORY_MUSIC}/Audra", ignoreCase = true)) continue
+                        val mediaId = cursor.getLong(idCol)
+                        val rowUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, mediaId)
+                        runCatching {
+                            val cv = ContentValues().apply {
+                                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Audra")
+                            }
+                            resolver.update(rowUri, cv, null, null)
+                        }
                     }
-                    val folder = obj.optString("folderPath").ifBlank { "/Music/Audra" }
-                    val savedLyrics = parseLyricsArray(obj.optJSONArray("lyrics"))
-                    obj.optDouble("loudnessDb", Double.NaN)
-                        .takeIf { !it.isNaN() && it.isFinite() }
-                        ?.toFloat()
-                        ?.let { storedLoudnessById[id] = it }
+                }
+            }
+        }
 
-                    add(
-                        Track(
-                            id = id,
-                            title = obj.optString("title"),
-                            artist = obj.optString("artist"),
-                            album = obj.optString("album", "Audra Downloads"),
-                            albumId = obj.optString("albumId", "dl_album"),
-                            durationSec = obj.optInt("durationSec", 210),
-                            source = AudioSource.DOWNLOADED,
-                            format = AudioFormatInfo(
-                                codec = codec,
-                                bitDepth = null,
-                                sampleRateHz = sampleRate,
-                                bitrateKbps = bitrate,
-                                qualityTier = if (codec == "OPUS" || bitrate >= 160) QualityTier.HIGH_RES_STREAM else QualityTier.STANDARD,
-                                bitPerfectEligible = false
-                            ),
-                            artwork = ArtworkSpec(
-                                primaryColor = Color(obj.optInt("primaryColor", 0xFF47D7FF.toInt())),
-                                secondaryColor = Color(obj.optInt("secondaryColor", 0xFF102A43.toInt())),
-                                accentColor = Color(obj.optInt("accentColor", 0xFF9B7BFF.toInt())),
-                                style = ArtworkStyle.entries[abs(id.hashCode()) % ArtworkStyle.entries.size],
-                                monogram = obj.optString("title").take(2).uppercase(),
-                                imageUri = resolvedArtUri
-                            ),
-                            lyrics = savedLyrics,
-                            mediaUri = resolvedUriStr,
-                            youtubeVideoId = videoId,
+        @Suppress("DEPRECATION")
+        runCatching {
+            val publicAudra = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                "Audra"
+            )
+            if (publicAudra.exists() && publicAudra.isDirectory) {
+                deleteEmptySubdirectories(publicAudra, isRoot = true)
+            }
+        }
+    }
+
+    private fun deleteEmptySubdirectories(dir: File, isRoot: Boolean) {
+        val children = dir.listFiles() ?: return
+        for (child in children) {
+            if (child.isDirectory) {
+                deleteEmptySubdirectories(child, isRoot = false)
+            }
+        }
+        if (!isRoot && (dir.listFiles()?.isEmpty() == true)) {
+            runCatching { dir.delete() }
+        }
+    }
+
+    /**
+     * Moves any audio files previously saved to private internal fallback (`files/offline_audio/`)
+     * into public `Music/Audra/` so they can be scanned by Audra and other music apps.
+     */
+    private fun migratePrivateFallbackFilesToMusicAudra() {
+        runCatching {
+            val privateAudioFiles = downloadsDir.listFiles()?.filter { f ->
+                f.isFile && f.length() > 1024L && f.extension.lowercase() in supportedAudioExts
+            }.orEmpty()
+            if (privateAudioFiles.isEmpty()) return
+
+            val indexArr = if (indexFile.exists()) runCatching { JSONArray(indexFile.readText()) }.getOrNull() else null
+            var indexChanged = false
+
+            for (file in privateAudioFiles) {
+                val oldFileUri = Uri.fromFile(file).toString()
+                val mime = mimeTypeForExtension(file.extension)
+                val (parsedArtist, parsedTitle) = parseArtistAndTitleFromFileName(file.nameWithoutExtension)
+                val moved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    commitStagedToPublicMediaStore(
+                        stagedFile = file,
+                        displayName = file.name,
+                        mimeType = mime,
+                        title = parsedTitle,
+                        artist = parsedArtist,
+                        album = "Audra Downloads",
+                        durationMs = 0L,
+                        relativeSubdir = ""
+                    )
+                } else {
+                    commitStagedToLegacyPublicMusic(
+                        stagedFile = file,
+                        displayName = file.name,
+                        mimeType = mime,
+                        relativeSubdir = ""
+                    )
+                }
+                if (moved != null && moved.second.startsWith("/Music/Audra")) {
+                    val newUri = moved.first
+                    if (indexArr != null) {
+                        for (i in 0 until indexArr.length()) {
+                            val obj = indexArr.optJSONObject(i) ?: continue
+                            if (obj.optString("mediaUri") == oldFileUri || obj.optString("filePath") == file.absolutePath) {
+                                obj.put("mediaUri", newUri)
+                                obj.put("folderPath", "/Music/Audra")
+                                obj.remove("filePath")
+                                indexChanged = true
+                            }
+                        }
+                    }
+                    runCatching { file.delete() }
+                }
+            }
+
+            if (indexChanged && indexArr != null) {
+                indexFile.writeText(indexArr.toString())
+            }
+        }
+    }
+
+    /**
+     * Scans both Android MediaStore and the `/sdcard/Music/Audra` folder recursively
+     * so every audio file in `Music/Audra` is discoverable inside Audra's Downloads screen.
+     */
+    private fun scanPublicMusicAudraFiles(favoriteIds: Set<String>): List<Track> {
+        val found = mutableListOf<Track>()
+        val seenPaths = HashSet<String>()
+        val seenDisplayNames = HashSet<String>()
+
+        // Pass A: Query Android MediaStore for anything inside Music/Audra (root or subfolders)
+        val collectionUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.MIME_TYPE)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(MediaStore.Audio.Media.BITRATE)
+            }
+            @Suppress("DEPRECATION")
+            add(MediaStore.Audio.Media.DATA)
+        }.toTypedArray()
+
+        val (selection, selectionArgs) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Audio.Media.SIZE} > 1024" to
+                arrayOf("${Environment.DIRECTORY_MUSIC}/Audra%")
+        } else {
+            @Suppress("DEPRECATION")
+            "${MediaStore.Audio.Media.DATA} LIKE ? AND ${MediaStore.Audio.Media.SIZE} > 1024" to
+                arrayOf("%/${Environment.DIRECTORY_MUSIC}/Audra%")
+        }
+
+        runCatching {
+            appContext.contentResolver.query(
+                collectionUri,
+                projection,
+                selection,
+                selectionArgs,
+                "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else -1
+                val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
+                } else -1
+                @Suppress("DEPRECATION")
+                val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+
+                while (cursor.moveToNext()) {
+                    val mediaId = cursor.getLong(idCol)
+                    val displayName = cursor.getString(nameCol).orEmpty()
+                    val filePath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty().trim('/') else ""
+                    val folder = when {
+                        relPath.isNotBlank() -> "/$relPath"
+                        !filePath.isNullOrBlank() -> File(filePath).parent?.replace("/storage/emulated/0", "") ?: "/Music/Audra"
+                        else -> "/Music/Audra"
+                    }
+                    // Verify strictly inside Music/Audra (avoid accidental match like Music/AudraBackup)
+                    val normFolder = folder.trimEnd('/').lowercase()
+                    if (normFolder != "/music/audra" && !normFolder.startsWith("/music/audra/")) continue
+
+                    val baseName = displayName.substringBeforeLast('.')
+                    val (fileArtist, fileTitle) = parseArtistAndTitleFromFileName(baseName)
+                    val rawTitle = cursor.getString(titleCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                    val rawArtist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                    val title = when {
+                        rawTitle == null -> fileTitle
+                        rawTitle.equals(baseName, ignoreCase = true) && fileArtist != "Unknown Artist" -> fileTitle
+                        else -> rawTitle
+                    }
+                    val artist = rawArtist ?: fileArtist
+                    val album = cursor.getString(albumCol)
+                        ?.takeIf { it.isNotBlank() && it != "<unknown>" && !it.equals("Audra", ignoreCase = true) }
+                        ?: "Audra Downloads"
+                    val durationMs = cursor.getLong(durCol).coerceAtLeast(1000L)
+                    val durationSec = (durationMs / 1000L).toInt()
+                    val sizeBytes = cursor.getLong(sizeCol)
+                    val mime = cursor.getString(mimeCol) ?: mimeTypeForExtension(displayName.substringAfterLast('.', "m4a"))
+                    val rawBps = if (bitrateCol >= 0) cursor.getInt(bitrateCol) else 0
+                    val kbps = when {
+                        rawBps > 0 -> rawBps / 1000
+                        sizeBytes > 0L && durationMs > 0L -> ((sizeBytes * 8L) / durationMs).toInt().coerceIn(64, 9600)
+                        else -> 128
+                    }
+                    val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, mediaId)
+                    val trackId = "audra_dl_$mediaId"
+                    val artUri = extractEmbeddedArtworkIfPresent(trackId, contentUri)
+                    val sidecarLyrics = filePath?.let { loadSidecarLrcForAudioFile(it) }.orEmpty()
+
+                    if (!filePath.isNullOrBlank()) seenPaths.add(File(filePath).absolutePath.lowercase())
+                    if (displayName.isNotBlank()) seenDisplayNames.add(displayName.lowercase())
+
+                    found.add(
+                        buildDiscoveredDownloadTrack(
+                            id = trackId,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            durationSec = durationSec,
+                            mime = mime,
+                            displayName = displayName,
+                            bitrateKbps = kbps,
+                            mediaUri = contentUri.toString(),
+                            artUri = artUri,
                             folderPath = folder,
-                            isDownloaded = true,
-                            isFavorite = id in favoriteIds
+                            lyrics = sidecarLyrics,
+                            isFavorite = trackId in favoriteIds
                         )
                     )
                 }
             }
-        }.getOrElse { emptyList() }
+        }
 
-        _downloadedTracks.value = loaded
-        loaded
+        // Pass B: Direct filesystem walk of /sdcard/Music/Audra for any files not yet indexed by MediaStore
+        @Suppress("DEPRECATION")
+        runCatching {
+            val publicAudra = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                "Audra"
+            )
+            if (publicAudra.exists() && publicAudra.isDirectory) {
+                val unindexedPaths = mutableListOf<String>()
+                publicAudra.walkTopDown().maxDepth(4).forEach { file ->
+                    if (!file.isFile || file.length() <= 1024L) return@forEach
+                    val ext = file.extension.lowercase()
+                    if (ext !in supportedAudioExts) return@forEach
+                    if (file.absolutePath.lowercase() in seenPaths || file.name.lowercase() in seenDisplayNames) {
+                        return@forEach
+                    }
+
+                    unindexedPaths.add(file.absolutePath)
+                    val (fileArtist, fileTitle) = parseArtistAndTitleFromFileName(file.nameWithoutExtension)
+                    var metaTitle = fileTitle
+                    var metaArtist = fileArtist
+                    var metaAlbum = "Audra Downloads"
+                    var durSec = 0
+                    var kbps = 128
+                    val trackId = "audra_fs_${abs(file.absolutePath.hashCode())}"
+                    var artUri: String? = null
+
+                    runCatching {
+                        val mmr = MediaMetadataRetriever()
+                        try {
+                            mmr.setDataSource(file.absolutePath)
+                            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                                ?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                                ?.let { metaTitle = it }
+                            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                                ?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                                ?.let { metaArtist = it }
+                            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                                ?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                                ?.let { metaAlbum = it }
+                            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                ?.toLongOrNull()
+                                ?.let { durMs ->
+                                    durSec = (durMs / 1000L).toInt().coerceAtLeast(1)
+                                    kbps = ((file.length() * 8L) / durMs.coerceAtLeast(1000L)).toInt().coerceIn(64, 9600)
+                                }
+                            mmr.embeddedPicture?.takeIf { it.size > 128 }?.let { bytes ->
+                                val artFile = File(artworkDir, "${safeAssetKey(trackId)}.jpg")
+                                artFile.writeBytes(bytes)
+                                artUri = Uri.fromFile(artFile).toString()
+                            }
+                        } finally {
+                            runCatching { mmr.release() }
+                        }
+                    }
+
+                    val folder = file.parent?.replace("/storage/emulated/0", "") ?: "/Music/Audra"
+                    found.add(
+                        buildDiscoveredDownloadTrack(
+                            id = trackId,
+                            title = metaTitle,
+                            artist = metaArtist,
+                            album = metaAlbum,
+                            durationSec = durSec.coerceAtLeast(1),
+                            mime = mimeTypeForExtension(ext),
+                            displayName = file.name,
+                            bitrateKbps = kbps,
+                            mediaUri = Uri.fromFile(file).toString(),
+                            artUri = artUri,
+                            folderPath = folder,
+                            lyrics = loadSidecarLrcForAudioFile(file.absolutePath),
+                            isFavorite = trackId in favoriteIds
+                        )
+                    )
+                }
+
+                if (unindexedPaths.isNotEmpty()) {
+                    runCatching {
+                        MediaScannerConnection.scanFile(
+                            appContext,
+                            unindexedPaths.toTypedArray(),
+                            null,
+                            null
+                        )
+                    }
+                }
+            }
+        }
+
+        return found
+    }
+
+    private fun buildDiscoveredDownloadTrack(
+        id: String,
+        title: String,
+        artist: String,
+        album: String,
+        durationSec: Int,
+        mime: String,
+        displayName: String,
+        bitrateKbps: Int,
+        mediaUri: String,
+        artUri: String?,
+        folderPath: String,
+        lyrics: List<LyricLine>,
+        isFavorite: Boolean
+    ): Track {
+        val lowerMime = mime.lowercase()
+        val lowerName = displayName.lowercase()
+        val codec = when {
+            lowerMime.contains("flac") || lowerName.endsWith(".flac") -> "FLAC"
+            lowerMime.contains("wav") || lowerName.endsWith(".wav") -> "WAV"
+            lowerMime.contains("opus") || lowerName.endsWith(".opus") || lowerName.endsWith(".webm") -> "OPUS"
+            lowerMime.contains("ogg") || lowerName.endsWith(".ogg") -> "OGG"
+            lowerMime.contains("mpeg") || lowerName.endsWith(".mp3") -> "MP3"
+            else -> "AAC"
+        }
+        val isLossless = codec in setOf("FLAC", "WAV")
+        val qualityTier = when {
+            isLossless -> QualityTier.LOSSLESS
+            codec == "OPUS" || bitrateKbps >= 160 -> QualityTier.HIGH_RES_STREAM
+            else -> QualityTier.STANDARD
+        }
+        return Track(
+            id = id,
+            title = title,
+            artist = artist,
+            album = album,
+            albumId = "dl_${abs(album.hashCode())}",
+            durationSec = durationSec,
+            source = AudioSource.DOWNLOADED,
+            format = AudioFormatInfo(
+                codec = codec,
+                bitDepth = if (isLossless) 16 else null,
+                sampleRateHz = if (codec == "OPUS") 48000 else 44100,
+                bitrateKbps = bitrateKbps,
+                qualityTier = qualityTier,
+                bitPerfectEligible = isLossless
+            ),
+            artwork = ArtworkSpec(
+                primaryColor = Color(0xFF47D7FF),
+                secondaryColor = Color(0xFF102A43),
+                accentColor = Color(0xFF9B7BFF),
+                style = ArtworkStyle.entries[abs(id.hashCode()) % ArtworkStyle.entries.size],
+                monogram = title.take(2).uppercase().ifBlank { "AU" },
+                imageUri = artUri
+            ),
+            lyrics = lyrics,
+            mediaUri = mediaUri,
+            folderPath = folderPath,
+            isDownloaded = true,
+            isFavorite = isFavorite
+        )
+    }
+
+    private fun extractEmbeddedArtworkIfPresent(trackId: String, contentUri: Uri): String? {
+        val cachedArt = File(artworkDir, "${safeAssetKey(trackId)}.jpg")
+        if (cachedArt.exists() && cachedArt.length() > 128L) {
+            return Uri.fromFile(cachedArt).toString()
+        }
+        val bytes = runCatching {
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(appContext, contentUri)
+                mmr.embeddedPicture
+            } finally {
+                runCatching { mmr.release() }
+            }
+        }.getOrNull()
+        if (bytes != null && bytes.size > 128) {
+            runCatching { cachedArt.writeBytes(bytes) }
+            if (cachedArt.exists() && cachedArt.length() > 128L) {
+                return Uri.fromFile(cachedArt).toString()
+            }
+        }
+        return null
+    }
+
+    private fun loadSidecarLrcForAudioFile(audioPath: String): List<LyricLine> {
+        return runCatching {
+            val audioFile = File(audioPath)
+            val lrcFile = File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc")
+            if (!lrcFile.exists() || !lrcFile.canRead()) return emptyList()
+            val regex = Regex("""\[(\d{1,2}):(\d{2})(?:\.\d{1,3})?](.*)""")
+            lrcFile.readLines().mapNotNull { raw ->
+                val match = regex.find(raw.trim()) ?: return@mapNotNull null
+                val mins = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+                val secs = match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
+                val text = match.groupValues[3].trim()
+                if (text.isEmpty()) null else LyricLine(timeSec = mins * 60 + secs, text = text)
+            }.sortedBy { it.timeSec }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parseArtistAndTitleFromFileName(baseName: String): Pair<String, String> {
+        val clean = baseName.trim()
+        val sepIdx = clean.indexOf(" - ")
+        if (sepIdx > 0 && sepIdx + 3 < clean.length) {
+            val left = clean.substring(0, sepIdx).trim()
+            val right = clean.substring(sepIdx + 3).trim()
+            // Handle "01 - Artist - Title"
+            if (left.all { it.isDigit() } && right.contains(" - ")) {
+                val secondIdx = right.indexOf(" - ")
+                val a = right.substring(0, secondIdx).trim().ifBlank { "Unknown Artist" }
+                val t = right.substring(secondIdx + 3).trim().ifBlank { clean }
+                return a to t
+            }
+            return left.ifBlank { "Unknown Artist" } to right.ifBlank { clean }
+        }
+        return "Unknown Artist" to clean.ifBlank { "Untitled Track" }
+    }
+
+    private fun mimeTypeForExtension(ext: String): String = when (ext.lowercase()) {
+        "m4a", "mp4", "alac" -> "audio/mp4"
+        "mp3" -> "audio/mpeg"
+        "flac" -> "audio/flac"
+        "wav" -> "audio/wav"
+        "ogg", "opus" -> "audio/ogg"
+        "aac" -> "audio/aac"
+        "webm" -> "audio/webm"
+        else -> "audio/mp4"
     }
 
     /**
@@ -349,9 +881,9 @@ class OfflineDownloadManager(
         track: Track,
         resolved: ResolvedAudioStream,
         offlineLyrics: List<LyricLine> = track.lyrics,
-        fileFolderTemplate: String = "{albumartist}/{album}/{artist} - {title}",
+        fileFolderTemplate: String = "{artist} - {title}",
         playlistName: String? = null,
-        playlistTemplate: String = "Playlists/{playlist}/{tracknumber} - {artist} - {title}",
+        playlistTemplate: String = "{artist} - {title}",
         trackNumber: Int? = null,
         isOnline: () -> Boolean,
         onProgress: (downloadedBytes: Long, totalBytes: Long, progress: Float) -> Unit
@@ -478,7 +1010,8 @@ class OfflineDownloadManager(
             commitStagedToLegacyPublicMusic(
                 stagedFile = partFile,
                 displayName = displayFileName,
-                mimeType = mimeType
+                mimeType = mimeType,
+                relativeSubdir = relativeSubdir
             )
         }
 
@@ -741,9 +1274,26 @@ class OfflineDownloadManager(
             }
         }
 
-        val targetUri = runCatching {
+        var targetUri = runCatching {
             resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-        }.getOrNull() ?: return commitStagedToPrivateFallback(stagedFile, displayName)
+        }.getOrNull()
+
+        // Some Android OEMs reject audio/webm in MediaStore.Audio.Media; retry as audio/ogg
+        if (targetUri == null && mimeType.equals("audio/webm", ignoreCase = true)) {
+            val retryValues = ContentValues(values).apply {
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/ogg")
+                if (displayName.endsWith(".webm", ignoreCase = true)) {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, displayName.dropLast(5) + ".opus")
+                }
+            }
+            targetUri = runCatching {
+                resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, retryValues)
+            }.getOrNull()
+        }
+
+        if (targetUri == null) {
+            return commitStagedToPrivateFallback(stagedFile, displayName)
+        }
 
         val copied = runCatching {
             val buffer = ByteArray(32 * 1024)
@@ -775,19 +1325,36 @@ class OfflineDownloadManager(
                 resolver.update(targetUri, publish, null, null)
             }
         }
-        return targetUri.toString() to "/Music/Audra"
+
+        // Notify OEM media scanner so the new file in Music/Audra appears immediately everywhere
+        runCatching {
+            @Suppress("DEPRECATION")
+            resolver.query(targetUri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val path = c.getString(0)
+                    if (!path.isNullOrBlank()) {
+                        MediaScannerConnection.scanFile(appContext, arrayOf(path), arrayOf(mimeType), null)
+                    }
+                }
+            }
+        }
+
+        val folderLabel = if (relativeSubdir.isNotBlank()) "/Music/Audra/$relativeSubdir" else "/Music/Audra"
+        return targetUri.toString() to folderLabel
     }
 
     @Suppress("DEPRECATION")
     private fun commitStagedToLegacyPublicMusic(
         stagedFile: File,
         displayName: String,
-        mimeType: String
+        mimeType: String,
+        relativeSubdir: String = ""
     ): Pair<String, String>? {
-        val publicDir = File(
+        val baseDir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
             "Audra"
         )
+        val publicDir = if (relativeSubdir.isNotBlank()) File(baseDir, relativeSubdir) else baseDir
         val canUsePublic = runCatching { publicDir.mkdirs(); publicDir.exists() && publicDir.canWrite() }.getOrDefault(false)
         if (!canUsePublic) {
             return commitStagedToPrivateFallback(stagedFile, displayName)
@@ -801,7 +1368,8 @@ class OfflineDownloadManager(
         runCatching {
             MediaScannerConnection.scanFile(appContext, arrayOf(destFile.absolutePath), arrayOf(mimeType), null)
         }
-        return Uri.fromFile(destFile).toString() to "/Music/Audra"
+        val folderLabel = if (relativeSubdir.isNotBlank()) "/Music/Audra/$relativeSubdir" else "/Music/Audra"
+        return Uri.fromFile(destFile).toString() to folderLabel
     }
 
     private fun commitStagedToPrivateFallback(

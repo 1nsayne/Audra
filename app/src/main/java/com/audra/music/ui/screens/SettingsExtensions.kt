@@ -641,35 +641,39 @@ fun SettingsSubPageHost(
                 item {
                     SubCard(sectionLabel = "FILE ORGANIZATION & AUTOMATION") {
                         val fileTemplates = listOf(
-                            "{albumartist}/{album}/{artist} - {title}",
-                            "{artist} - {title}"
+                            "{artist} - {title}",
+                            "{albumartist}/{album}/{artist} - {title}"
                         )
                         SubSegmentedBlock(
                             icon = Icons.Rounded.FolderOpen,
                             title = "File and folder template",
-                            subtitle = ext.fileFolderTemplate,
-                            options = listOf("Album folders", "Flat artist"),
-                            selected = if (ext.fileFolderTemplate == fileTemplates[0]) "Album folders" else "Flat artist",
+                            subtitle = if (ext.fileFolderTemplate == fileTemplates[0]) {
+                                "Music/Audra/${ext.fileFolderTemplate}"
+                            } else {
+                                "Music/Audra/${ext.fileFolderTemplate}"
+                            },
+                            options = listOf("Music/Audra", "Album folders"),
+                            selected = if (ext.fileFolderTemplate == fileTemplates[1]) "Album folders" else "Music/Audra",
                             onSelect = { choice ->
                                 updateExt {
-                                    it.copy(fileFolderTemplate = if (choice == "Album folders") fileTemplates[0] else fileTemplates[1])
+                                    it.copy(fileFolderTemplate = if (choice == "Album folders") fileTemplates[1] else fileTemplates[0])
                                 }
                             }
                         )
                         SubDivider()
                         val plTemplates = listOf(
-                            "Playlists/{playlist}/{tracknumber} - {artist} - {title}",
-                            "Playlists/{playlist}/{artist} - {title}"
+                            "{artist} - {title}",
+                            "Playlists/{playlist}/{tracknumber} - {artist} - {title}"
                         )
                         SubSegmentedBlock(
                             icon = Icons.Rounded.PlaylistPlay,
                             title = "Playlist template",
-                            subtitle = ext.playlistTemplate,
-                            options = listOf("Numbered", "Artist - Title"),
-                            selected = if (ext.playlistTemplate == plTemplates[0]) "Numbered" else "Artist - Title",
+                            subtitle = "Music/Audra/${ext.playlistTemplate}",
+                            options = listOf("Music/Audra", "Playlist folders"),
+                            selected = if (ext.playlistTemplate == plTemplates[1]) "Playlist folders" else "Music/Audra",
                             onSelect = { choice ->
                                 updateExt {
-                                    it.copy(playlistTemplate = if (choice == "Numbered") plTemplates[0] else plTemplates[1])
+                                    it.copy(playlistTemplate = if (choice == "Playlist folders") plTemplates[1] else plTemplates[0])
                                 }
                             }
                         )

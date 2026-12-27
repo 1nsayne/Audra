@@ -933,15 +933,13 @@ export default function App() {
     engine.setEq(eqEnabled, eqBands);
     engine.setNormalization(normalizationEnabled);
 
-    if (localFolders.length > 0) {
-      void window.audra
-        .scanLocalFolders(localFolders, {
-          filterNonMusicAudio: desktopSettingsRef.current.filterNonMusicAudio,
-          ignoreShortAudioSec: desktopSettingsRef.current.ignoreShortAudioSec,
-          skipNomediaFolders: desktopSettingsRef.current.skipNomediaFolders,
-        })
-        .then(setLocalTracks);
-    }
+    void window.audra
+      .scanLocalFolders(localFolders, {
+        filterNonMusicAudio: desktopSettingsRef.current.filterNonMusicAudio,
+        ignoreShortAudioSec: desktopSettingsRef.current.ignoreShortAudioSec,
+        skipNomediaFolders: desktopSettingsRef.current.skipNomediaFolders,
+      })
+      .then(setLocalTracks);
   }, [syncPersonalizedFeeds]);
 
   // Persistence (including EQ, Normalization & Visualizer!)
@@ -975,9 +973,8 @@ export default function App() {
     void window.audra.setSongCacheLimit?.(desktopSettings.songCacheLimitMb);
   }, [desktopSettings, engine]);
 
-  // Auto-rescan local music whenever local scan filter settings change
+  // Auto-rescan local music (including Music\Audra) whenever folders or filter settings change
   useEffect(() => {
-    if (localFolders.length === 0) return;
     void window.audra
       .scanLocalFolders(localFolders, {
         filterNonMusicAudio: desktopSettings.filterNonMusicAudio,
@@ -1700,6 +1697,12 @@ export default function App() {
     if (res.ok) {
       const list = await window.audra.listDownloads();
       setDownloadedTracks(list);
+      const scanned = await window.audra.scanLocalFolders(localFolders, {
+        filterNonMusicAudio: desktopSettingsRef.current.filterNonMusicAudio,
+        ignoreShortAudioSec: desktopSettingsRef.current.ignoreShortAudioSec,
+        skipNomediaFolders: desktopSettingsRef.current.skipNomediaFolders,
+      });
+      setLocalTracks(scanned);
       showToast(`Saved "${track.title}" to Music\\Audra`);
     } else {
       showToast(res.error || `Could not download "${track.title}"`);

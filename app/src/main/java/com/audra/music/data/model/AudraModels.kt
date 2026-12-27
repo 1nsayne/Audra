@@ -861,8 +861,8 @@ enum class LibraryFastScrollMode(val label: String) {
 data class ExtendedSettings(
     // Downloads
     val downloadQuality: String = "Lossless",
-    val fileFolderTemplate: String = "{albumartist}/{album}/{artist} - {title}",
-    val playlistTemplate: String = "Playlists/{playlist}/{tracknumber} - {artist} - {title}",
+    val fileFolderTemplate: String = "{artist} - {title}",
+    val playlistTemplate: String = "{artist} - {title}",
     val keepPlaylistsUpdated: Boolean = false,
     val downloadLikedSongs: Boolean = false,
     // Playback

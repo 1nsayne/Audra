@@ -210,8 +210,8 @@ export interface DesktopSettings {
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   streamingQuality: "LOSSLESS",
   downloadQuality: "LOSSLESS",
-  fileFolderTemplate: "{albumartist}/{album}/{artist} - {title}",
-  playlistTemplate: "Playlists/{playlist}/{tracknumber} - {artist} - {title}",
+  fileFolderTemplate: "{artist} - {title}",
+  playlistTemplate: "{artist} - {title}",
   keepPlaylistsUpdated: false,
   downloadLikedSongs: false,
   audioOutputDeviceId: "default",

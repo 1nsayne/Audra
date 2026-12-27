@@ -162,16 +162,23 @@ class LocalMusicRepository(private val context: Context) {
                         if (parentDir != null && File(parentDir, ".nomedia").exists()) continue
                     }
 
-                    // Files saved into Music/Audra are managed directly by OfflineDownloadManager
-                    // (Downloads screen & Library → Downloads). Skipping them here prevents
-                    // Android MediaStore from double-indexing downloads as a phantom "Audra" album on Home.
+                    // Normalize any nested Music/Audra subfolder under /Music/Audra for clean folder browsing
                     val normalizedFolder = folder.trimEnd('/').lowercase()
-                    if (normalizedFolder == "/music/audra" ||
-                        normalizedFolder.endsWith("/music/audra") ||
-                        normalizedFolder.contains("/music/audra/")
+                    val displayFolder = if (normalizedFolder == "/music/audra" || normalizedFolder.startsWith("/music/audra/")) {
+                        "/Music/Audra"
+                    } else folder
+
+                    // Parse "Artist - Title" fallback from filename when tags are missing
+                    val baseDisplayName = displayName.substringBeforeLast('.')
+                    val sepIdx = baseDisplayName.indexOf(" - ")
+                    val resolvedArtist = if (rawArtist == "Unknown Artist" && sepIdx > 0 && sepIdx + 3 < baseDisplayName.length) {
+                        baseDisplayName.substring(0, sepIdx).trim().ifBlank { rawArtist }
+                    } else rawArtist
+                    val resolvedTitle = if (sepIdx > 0 && sepIdx + 3 < baseDisplayName.length &&
+                        (title == "Untitled Track" || title.equals(baseDisplayName, ignoreCase = true))
                     ) {
-                        continue
-                    }
+                        baseDisplayName.substring(sepIdx + 3).trim().ifBlank { title }
+                    } else title
 
                     val contentUri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -189,7 +196,7 @@ class LocalMusicRepository(private val context: Context) {
                     val seedIdx = abs(rawAlbum.hashCode()) % paletteSeeds.size
                     val seed = paletteSeeds[seedIdx]
                     val style = ArtworkStyle.entries[abs(albumLongId.hashCode()) % ArtworkStyle.entries.size]
-                    val monogram = title.split(" ").take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                    val monogram = resolvedTitle.split(" ").take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }
                         .joinToString("").ifEmpty { "AU" }
 
                     val format = buildFormatInfo(mime, displayName, estimatedKbps)
@@ -199,8 +206,8 @@ class LocalMusicRepository(private val context: Context) {
                     tracks.add(
                         Track(
                             id = trackId,
-                            title = title,
-                            artist = rawArtist,
+                            title = resolvedTitle,
+                            artist = resolvedArtist,
                             album = rawAlbum,
                             albumId = "album_$albumLongId",
                             durationSec = durationSec,
@@ -215,7 +222,7 @@ class LocalMusicRepository(private val context: Context) {
                                 imageUri = artUri
                             ),
                             mediaUri = contentUri.toString(),
-                            folderPath = folder,
+                            folderPath = displayFolder,
                             isDownloaded = true,
                             isFavorite = trackId in favoriteIds,
                             trackNumber = trackNum,
@@ -229,8 +236,13 @@ class LocalMusicRepository(private val context: Context) {
             return@withContext LocalScanResult(emptyList(), emptyList(), emptyList(), emptyList())
         }
 
-        // Build real Albums
+        // Build real Albums (skip generic folder/bucket names like "Audra", "Downloads", "Singles")
+        val genericAlbumBuckets = setOf(
+            "audra", "audra downloads", "singles", "download", "downloads",
+            "music", "audio", "songs", "unknown", "<unknown>"
+        )
         val albumCollections = tracks
+            .filter { it.album.trim().lowercase() !in genericAlbumBuckets }
             .groupBy { it.albumId }
             .map { (albumId, albumTracks) ->
                 val first = albumTracks.first()

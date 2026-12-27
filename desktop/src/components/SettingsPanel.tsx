@@ -115,12 +115,12 @@ interface SettingsPanelProps {
 
 const LANGUAGES = ["English", "Filipino", "Español", "日本語", "한국어"];
 const FILE_TEMPLATES = [
+  { id: "{artist} - {title}", label: "Music\\Audra" },
   { id: "{albumartist}/{album}/{artist} - {title}", label: "Album folders" },
-  { id: "{artist} - {title}", label: "Flat artist" },
 ];
 const PLAYLIST_TEMPLATES = [
-  { id: "Playlists/{playlist}/{tracknumber} - {artist} - {title}", label: "Numbered" },
-  { id: "Playlists/{playlist}/{artist} - {title}", label: "Artist - Title" },
+  { id: "{artist} - {title}", label: "Music\\Audra" },
+  { id: "Playlists/{playlist}/{tracknumber} - {artist} - {title}", label: "Playlist folders" },
 ];
 
 const ToggleRow: React.FC<{
@@ -632,7 +632,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
                 <SegmentedRow
                   title="File and folder template"
-                  subtitle={settings.fileFolderTemplate}
+                  subtitle={`Music\\Audra\\${settings.fileFolderTemplate}`}
                   value={settings.fileFolderTemplate}
                   options={FILE_TEMPLATES}
                   accentHex={accentHex}
@@ -641,7 +641,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
                 <SegmentedRow
                   title="Playlist template"
-                  subtitle={settings.playlistTemplate}
+                  subtitle={`Music\\Audra\\${settings.playlistTemplate}`}
                   value={settings.playlistTemplate}
                   options={PLAYLIST_TEMPLATES}
                   accentHex={accentHex}

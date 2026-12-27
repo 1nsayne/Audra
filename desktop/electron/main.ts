@@ -751,8 +751,8 @@ ipcMain.handle(
     const trackNo = String(opts?.trackNumber || 1).padStart(2, "0");
 
     const rawTemplate = opts?.playlistName
-      ? opts?.playlistTemplate || "Playlists/{playlist}/{tracknumber} - {artist} - {title}"
-      : opts?.fileFolderTemplate || "{albumartist}/{album}/{artist} - {title}";
+      ? opts?.playlistTemplate || "{artist} - {title}"
+      : opts?.fileFolderTemplate || "{artist} - {title}";
 
     const relPath = rawTemplate
       .replace(/\{albumartist\}/gi, artist)
@@ -1021,7 +1021,11 @@ ipcMain.handle("local:pickFolder", async () => {
 ipcMain.handle("local:scan", (_, folders: string[], options?: LocalScanOptions) => {
   const seen = new Set<string>();
   const all = [];
-  for (const f of folders) {
+  const downloadsDir = getDownloadsRootDir();
+  const effectiveFolders = Array.from(
+    new Set([...(Array.isArray(folders) ? folders : []), downloadsDir])
+  );
+  for (const f of effectiveFolders) {
     for (const track of scanLocalAudioFolder(f, options || {})) {
       if (!seen.has(track.id)) {
         seen.add(track.id);

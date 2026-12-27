@@ -708,7 +708,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 showTimestamps = saved.discordShowTimestamps
             )
             discordRpc.configure(saved.discordRpcEnabled, saved.discordToken)
-            downloadManager.loadSavedDownloads(currentFavoriteIds)
+            val flattenDownloads = !_uiState.value.settings.extended.fileFolderTemplate.contains("/")
+            downloadManager.loadSavedDownloads(currentFavoriteIds, flattenToRoot = flattenDownloads)
             val restoredPendingDownloads = downloadManager.loadPendingQueue(currentFavoriteIds)
             if (restoredPendingDownloads.isNotEmpty() && checkAudioPermission()) {
                 restorePendingDownloadQueue(restoredPendingDownloads)
@@ -972,9 +973,17 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val downloadedUris = downloads.mapNotNull { it.mediaUri }.toSet()
+        val downloadedNameKeys = downloads.map {
+            "${it.artist.trim().lowercase()}|${it.title.trim().lowercase()}"
+        }.toSet()
         if (hasRealLocal) {
             cachedLocalTracks
-                .filterNot { !it.mediaUri.isNullOrBlank() && it.mediaUri in downloadedUris }
+                .filterNot { localTrack ->
+                    val uriDup = !localTrack.mediaUri.isNullOrBlank() && localTrack.mediaUri in downloadedUris
+                    val nameDup = localTrack.folderPath?.lowercase()?.startsWith("/music/audra") == true &&
+                        "${localTrack.artist.trim().lowercase()}|${localTrack.title.trim().lowercase()}" in downloadedNameKeys
+                    uriDup || nameDup
+                }
                 .forEach { absorb(it) }
         }
         downloads.forEach { absorb(it) }
@@ -3725,6 +3734,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rescanLocalLibrary() {
         viewModelScope.launch {
+            val flattenDownloads = !_uiState.value.settings.extended.fileFolderTemplate.contains("/")
+            downloadManager.loadSavedDownloads(currentFavoriteIds, flattenToRoot = flattenDownloads)
             scanLocalLibraryInternal(silent = false)
         }
     }
@@ -3733,7 +3744,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanningLocal = true) }
             try {
-                downloadManager.loadSavedDownloads(currentFavoriteIds)
+                val flattenDownloads = !_uiState.value.settings.extended.fileFolderTemplate.contains("/")
+                downloadManager.loadSavedDownloads(currentFavoriteIds, flattenToRoot = flattenDownloads)
                 if (checkAudioPermission()) {
                     scanLocalLibraryInternal(silent = true)
                 } else {
@@ -3744,7 +3756,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         isScanningLocal = false,
-                        snackbarMessage = "Refreshed · $dlCount downloads, $localCount local songs"
+                        snackbarMessage = "Scanned Music/Audra · $dlCount downloads, $localCount local songs"
                     )
                 }
             } catch (_: Throwable) {
@@ -7438,10 +7450,19 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         return runCatching {
             val j = JSONObject(raw)
             val d = ExtendedSettings()
+            val migratedFlat = j.optBoolean("downloadPathFlatV2", false)
+            val savedFileTemplate = j.optString("fileFolderTemplate", d.fileFolderTemplate)
+            val savedPlaylistTemplate = j.optString("playlistTemplate", d.playlistTemplate)
+            val resolvedFileTemplate = if (!migratedFlat && savedFileTemplate == "{albumartist}/{album}/{artist} - {title}") {
+                d.fileFolderTemplate
+            } else savedFileTemplate
+            val resolvedPlaylistTemplate = if (!migratedFlat && savedPlaylistTemplate == "Playlists/{playlist}/{tracknumber} - {artist} - {title}") {
+                d.playlistTemplate
+            } else savedPlaylistTemplate
             ExtendedSettings(
                 downloadQuality = j.optString("downloadQuality", d.downloadQuality),
-                fileFolderTemplate = j.optString("fileFolderTemplate", d.fileFolderTemplate),
-                playlistTemplate = j.optString("playlistTemplate", d.playlistTemplate),
+                fileFolderTemplate = resolvedFileTemplate,
+                playlistTemplate = resolvedPlaylistTemplate,
                 keepPlaylistsUpdated = j.optBoolean("keepPlaylistsUpdated", d.keepPlaylistsUpdated),
                 downloadLikedSongs = j.optBoolean("downloadLikedSongs", d.downloadLikedSongs),
                 replayGainMode = runCatching { ReplayGainMode.valueOf(j.optString("replayGainMode", d.replayGainMode.name)) }.getOrDefault(d.replayGainMode),
@@ -7484,6 +7505,7 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun serializeExtendedSettings(ext: ExtendedSettings): String = JSONObject().apply {
+        put("downloadPathFlatV2", true)
         put("downloadQuality", ext.downloadQuality)
         put("fileFolderTemplate", ext.fileFolderTemplate)
         put("playlistTemplate", ext.playlistTemplate)

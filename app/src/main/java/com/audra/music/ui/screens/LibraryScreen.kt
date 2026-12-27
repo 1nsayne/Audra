@@ -154,7 +154,8 @@ fun LibraryScreen(
     val filteredTracks = playableBaseTracks.filter { track ->
         when (effectiveSourceFilter) {
             LibrarySourceFilter.ALL -> true
-            LibrarySourceFilter.LOCAL -> track.source == AudioSource.LOCAL
+            LibrarySourceFilter.LOCAL -> track.source == AudioSource.LOCAL ||
+                (track.source == AudioSource.DOWNLOADED && !track.mediaUri.isNullOrBlank())
             LibrarySourceFilter.YOUTUBE_MUSIC -> track.source == AudioSource.YOUTUBE_MUSIC
             LibrarySourceFilter.DOWNLOADED -> track.isDownloaded || track.source == AudioSource.DOWNLOADED
         }
@@ -841,7 +842,12 @@ fun LibraryScreen(
                             .background(AudraSurfaceElevated.copy(alpha = 0.85f))
                             .border(0.75.dp, AudraGlassBorder, RoundedCornerShape(16.dp))
                             .clickable {
-                                val folderTracks = uiState.tracks.filter { it.folderPath == path }
+                                val targetPath = path.trimEnd('/')
+                                val folderTracks = uiState.tracks.filter {
+                                    val tf = it.folderPath?.trimEnd('/').orEmpty()
+                                    tf.equals(targetPath, ignoreCase = true) ||
+                                        tf.startsWith("$targetPath/", ignoreCase = true)
+                                }
                                 if (folderTracks.isNotEmpty()) {
                                     onPlayTrack(folderTracks.first(), folderTracks)
                                 }
