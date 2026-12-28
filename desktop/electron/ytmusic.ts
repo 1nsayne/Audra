@@ -53,6 +53,10 @@ export interface DesktopArtistSpotlight {
   avatarUrl: string | null;
   description: string;
   topTracks: DesktopTrack[];
+  genres?: string[];
+  country?: string;
+  similarArtists?: Array<{ name: string; artworkUrl: string | null; source: "Last.fm" | "Deezer" }>;
+  sourceLabel?: string;
 }
 
 export interface ResolvedStreamInfo {

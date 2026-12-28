@@ -3862,7 +3862,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 title = track.title,
                 artist = track.artist,
                 album = track.album,
-                durationSec = track.durationSec
+                durationSec = track.durationSec,
+                youtubeVideoId = track.youtubeVideoId
             )
             _uiState.update { cur ->
                 if (cur.currentTrack.id != track.id) {
@@ -5649,7 +5650,8 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                         title = track.title,
                         artist = track.artist,
                         album = track.album,
-                        durationSec = track.durationSec
+                        durationSec = track.durationSec,
+                        youtubeVideoId = track.youtubeVideoId
                     )
                 }.orEmpty()
             }.getOrDefault(emptyList())

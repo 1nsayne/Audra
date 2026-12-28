@@ -18,12 +18,21 @@ export const audraApi = {
   fetchTopCharts: () => ipcRenderer.invoke("ytm:charts"),
   fetchNewReleases: () => ipcRenderer.invoke("ytm:newReleases"),
   fetchCollectionTracks: (browseId: string) => ipcRenderer.invoke("ytm:collection", browseId),
-  fetchArtistSpotlight: (artistName: string) => ipcRenderer.invoke("ytm:artistSpotlight", artistName),
+  fetchArtistSpotlight: (artistName: string, lastFmApiKey?: string) =>
+    ipcRenderer.invoke("ytm:artistSpotlight", artistName, lastFmApiKey),
   fetchSongRadio: (videoId: string) => ipcRenderer.invoke("ytm:radio", videoId),
+  fetchDeezerDiscovery: () => ipcRenderer.invoke("meta:deezerDiscovery"),
+  fetchTrackRecommendations: (title: string, artist: string, lastFmApiKey?: string) =>
+    ipcRenderer.invoke("meta:trackRecommendations", title, artist, lastFmApiKey),
   resolveStream: (videoId: string, forceRefresh = false, maxBitrateKbps = 99999) =>
     ipcRenderer.invoke("ytm:resolveStream", videoId, forceRefresh, maxBitrateKbps),
-  fetchLyrics: (title: string, artist: string, durationSec: number) =>
-    ipcRenderer.invoke("ytm:lyrics", title, artist, durationSec),
+  fetchLyrics: (
+    title: string,
+    artist: string,
+    durationSec: number,
+    youtubeVideoId?: string | null,
+    localPath?: string | null
+  ) => ipcRenderer.invoke("ytm:lyrics", title, artist, durationSec, youtubeVideoId, localPath),
 
   // Accounts & Personalized Feeds (Spotify-Style Audra Cloud Account + Optional Spotify)
   getAccountsState: () => ipcRenderer.invoke("auth:getState"),

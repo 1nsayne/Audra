@@ -1904,6 +1904,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   onChange={(v) => onUpdateSettings({ workOutGenres: v })}
                 />
 
+                {/* Metadata, Lyrics & Discovery Sources (MusicBrainz, Cover Art Archive, LRCLIB, YTM, Deezer, Last.fm) */}
+                <div className="rounded-2xl bg-black/25 border border-white/[0.06] p-4 space-y-3">
+                  <div>
+                    <div className="text-[13.5px] font-bold text-white">Metadata, Lyrics &amp; Discovery Sources</div>
+                    <div className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                      Lyrics: Sidecar .lrc · LRCLIB · YouTube Music (Musixmatch &amp; LyricFind timed) · Lyrics.ovh ·
+                      Artwork &amp; Info: MusicBrainz + Cover Art Archive · Discovery &amp; Similar Artists: Deezer API
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-zinc-300">
+                      Optional Last.fm API Key (Similar artists &amp; track recommendations)
+                    </div>
+                    <input
+                      type="password"
+                      value={settings.lastFmApiKey}
+                      onChange={(e) => onUpdateSettings({ lastFmApiKey: e.target.value })}
+                      placeholder="Paste your free Last.fm API key (optional — Deezer works without a key)"
+                      className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/30"
+                    />
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap gap-2.5 pt-1">
                   <button
                     onClick={() => void onExportData()}

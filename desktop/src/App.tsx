@@ -39,6 +39,7 @@ import {
   type AudraConnectSnapshot,
   type ChartSection,
   type CustomPlaylist,
+  type DeezerDiscoveryBundle,
   type DesktopAccentKey,
   type DesktopAccountsState,
   type DesktopArtistSpotlight,
@@ -232,6 +233,11 @@ export default function App() {
   // Catalog & Collections
   const [charts, setCharts] = useState<ChartSection[]>([]);
   const [newReleases, setNewReleases] = useState<DesktopReleaseCard[]>([]);
+  const [deezerDiscovery, setDeezerDiscovery] = useState<DeezerDiscoveryBundle>({
+    trendingTracks: [],
+    topAlbums: [],
+    genres: [],
+  });
   const [loadingCharts, setLoadingCharts] = useState(true);
   const [activeCollection, setActiveCollection] = useState<ActiveCollectionView | null>(null);
 
@@ -491,12 +497,22 @@ export default function App() {
   const hydrateTrackExtras = useCallback((track: DesktopTrack) => {
     setLyrics([]);
     setArtistSpotlight(null);
-    void window.audra.fetchLyrics(track.title, track.artist, track.durationSec || 0).then((lines) => {
-      if (stateRef.current.currentTrack?.id === track.id) setLyrics(lines);
-    });
-    void window.audra.fetchArtistSpotlight(track.artist).then((spot) => {
-      if (stateRef.current.currentTrack?.id === track.id) setArtistSpotlight(spot);
-    });
+    void window.audra
+      .fetchLyrics(
+        track.title,
+        track.artist,
+        track.durationSec || 0,
+        track.youtubeVideoId || null,
+        track.localPath || null
+      )
+      .then((lines) => {
+        if (stateRef.current.currentTrack?.id === track.id) setLyrics(lines);
+      });
+    void window.audra
+      .fetchArtistSpotlight(track.artist, desktopSettingsRef.current.lastFmApiKey)
+      .then((spot) => {
+        if (stateRef.current.currentTrack?.id === track.id) setArtistSpotlight(spot);
+      });
   }, []);
 
   const playTrack = useCallback(
@@ -758,20 +774,35 @@ export default function App() {
         }
       }
 
-      if (nextQueue.length === 0 && resolvedTrack.youtubeVideoId) {
-        void window.audra.fetchSongRadio(resolvedTrack.youtubeVideoId).then((radio) => {
-          if (radio.length > 0 && stateRef.current.currentTrack?.id === resolvedTrack.id) {
+      if (nextQueue.length === 0) {
+        const fillRadio = async () => {
+          const radio = resolvedTrack.youtubeVideoId
+            ? await window.audra.fetchSongRadio(resolvedTrack.youtubeVideoId).catch(() => [])
+            : [];
+          const recs =
+            radio.length < 4
+              ? await window.audra
+                  .fetchTrackRecommendations?.(
+                    resolvedTrack.title,
+                    resolvedTrack.artist,
+                    desktopSettingsRef.current.lastFmApiKey
+                  )
+                  .catch(() => [])
+              : [];
+          const combined = [...radio, ...(recs || [])];
+          if (combined.length > 0 && stateRef.current.currentTrack?.id === resolvedTrack.id) {
             const filtered = desktopSettingsRef.current.dontRepeatSession
-              ? radio.filter(
+              ? combined.filter(
                   (r) =>
                     !sessionPlayedIdsRef.current.has(r.id) &&
                     (!r.youtubeVideoId || !sessionPlayedIdsRef.current.has(r.youtubeVideoId))
                 )
-              : radio;
-            setQueue(filtered.length > 0 ? filtered : radio);
+              : combined;
+            setQueue(filtered.length > 0 ? filtered : combined);
             setQueueLabel(`${resolvedTrack.title} Radio`);
           }
-        });
+        };
+        void fillRadio();
       }
 
       if ("mediaSession" in navigator) {
@@ -1112,10 +1143,15 @@ export default function App() {
       setAccounts(st);
       void syncPersonalizedFeeds(st);
     });
-    void Promise.all([window.audra.fetchTopCharts(), window.audra.fetchNewReleases()])
-      .then(([c, r]) => {
+    void Promise.all([
+      window.audra.fetchTopCharts(),
+      window.audra.fetchNewReleases(),
+      window.audra.fetchDeezerDiscovery?.().catch(() => ({ trendingTracks: [], topAlbums: [], genres: [] })),
+    ])
+      .then(([c, r, dz]) => {
         setCharts(c);
         setNewReleases(r);
+        if (dz) setDeezerDiscovery(dz);
       })
       .finally(() => setLoadingCharts(false));
 
@@ -2436,7 +2472,87 @@ export default function App() {
                   </section>
                 ) : homeChip === "CHARTS" ? (
                   <div className="space-y-7">
-                    {charts.map((sec) => (
+                    {/* Deezer Music Discovery: Genres, Top Albums & Global Trending */}
+                {deezerDiscovery.genres.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xl font-bold">Browse by genre</h2>
+                      <span className="text-[11px] font-semibold text-[#A7A7A7]">Powered by Deezer</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {deezerDiscovery.genres.map((g) => (
+                        <button
+                          key={g.id}
+                          onClick={() =>
+                            void openReleaseCollection({
+                              id: `dz_genre_${g.id}`,
+                              title: g.name,
+                              subtitle: "Deezer Genre Chart",
+                              artworkUrl: g.pictureUrl,
+                              browseId: `dz_genre:${g.id}:${g.name}`,
+                            })
+                          }
+                          className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-xs font-bold text-white transition cursor-pointer"
+                        >
+                          {g.name}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {deezerDiscovery.topAlbums.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xl font-bold">Trending Albums</h2>
+                      <span className="text-[11px] font-semibold text-[#A7A7A7]">Deezer Discovery</span>
+                    </div>
+                    <HorizontalShelf>
+                      {deezerDiscovery.topAlbums.map((alb) => (
+                        <div
+                          key={alb.id}
+                          onClick={() => void openReleaseCollection(alb)}
+                          className="group w-[176px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
+                        >
+                          <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
+                            <ArtworkImg src={alb.artworkUrl} alt={alb.title} className="w-full h-full object-cover" />
+                          </div>
+                          <div className="text-sm font-bold text-white truncate">{alb.title}</div>
+                          <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{alb.subtitle}</div>
+                        </div>
+                      ))}
+                    </HorizontalShelf>
+                  </section>
+                )}
+
+                {deezerDiscovery.trendingTracks.length > 0 && (
+                  <section className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xl font-bold">Global Discovery</h2>
+                      <button
+                        onClick={() =>
+                          deezerDiscovery.trendingTracks[0] &&
+                          void playTrack(
+                            deezerDiscovery.trendingTracks[0],
+                            deezerDiscovery.trendingTracks,
+                            "Deezer Global Discovery"
+                          )
+                        }
+                        className="text-xs font-bold hover:underline cursor-pointer"
+                        style={{ color: accent.hex }}
+                      >
+                        Play all
+                      </button>
+                    </div>
+                    <div className="space-y-0.5">
+                      {deezerDiscovery.trendingTracks
+                        .slice(0, 10)
+                        .map((t, idx) => renderTableRow(t, deezerDiscovery.trendingTracks, "Deezer Global Discovery", idx))}
+                    </div>
+                  </section>
+                )}
+
+                {charts.map((sec) => (
                       <section key={sec.title} className="space-y-2">
                         <div className="flex items-center justify-between">
                           <h2 className="text-xl font-extrabold tracking-tight text-white">{sec.title}</h2>
@@ -2870,6 +2986,86 @@ export default function App() {
                     ))}
                   </div>
                 </section>
+
+                {/* Deezer Music Discovery: Genres, Top Albums & Global Trending */}
+                {deezerDiscovery.genres.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xl font-bold">Browse by genre</h2>
+                      <span className="text-[11px] font-semibold text-[#A7A7A7]">Powered by Deezer</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {deezerDiscovery.genres.map((g) => (
+                        <button
+                          key={g.id}
+                          onClick={() =>
+                            void openReleaseCollection({
+                              id: `dz_genre_${g.id}`,
+                              title: g.name,
+                              subtitle: "Deezer Genre Chart",
+                              artworkUrl: g.pictureUrl,
+                              browseId: `dz_genre:${g.id}:${g.name}`,
+                            })
+                          }
+                          className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-xs font-bold text-white transition cursor-pointer"
+                        >
+                          {g.name}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {deezerDiscovery.topAlbums.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xl font-bold">Trending Albums</h2>
+                      <span className="text-[11px] font-semibold text-[#A7A7A7]">Deezer Discovery</span>
+                    </div>
+                    <HorizontalShelf>
+                      {deezerDiscovery.topAlbums.map((alb) => (
+                        <div
+                          key={alb.id}
+                          onClick={() => void openReleaseCollection(alb)}
+                          className="group w-[176px] shrink-0 p-3 rounded-lg bg-[#181818]/75 hover:bg-[#282828] transition cursor-pointer"
+                        >
+                          <div className="relative w-full aspect-square rounded-md overflow-hidden bg-[#242424] mb-3 shadow-lg">
+                            <ArtworkImg src={alb.artworkUrl} alt={alb.title} className="w-full h-full object-cover" />
+                          </div>
+                          <div className="text-sm font-bold text-white truncate">{alb.title}</div>
+                          <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{alb.subtitle}</div>
+                        </div>
+                      ))}
+                    </HorizontalShelf>
+                  </section>
+                )}
+
+                {deezerDiscovery.trendingTracks.length > 0 && (
+                  <section className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xl font-bold">Global Discovery</h2>
+                      <button
+                        onClick={() =>
+                          deezerDiscovery.trendingTracks[0] &&
+                          void playTrack(
+                            deezerDiscovery.trendingTracks[0],
+                            deezerDiscovery.trendingTracks,
+                            "Deezer Global Discovery"
+                          )
+                        }
+                        className="text-xs font-bold hover:underline cursor-pointer"
+                        style={{ color: accent.hex }}
+                      >
+                        Play all
+                      </button>
+                    </div>
+                    <div className="space-y-0.5">
+                      {deezerDiscovery.trendingTracks
+                        .slice(0, 10)
+                        .map((t, idx) => renderTableRow(t, deezerDiscovery.trendingTracks, "Deezer Global Discovery", idx))}
+                    </div>
+                  </section>
+                )}
 
                 {charts.map((sec) => (
                   <section key={sec.title} className="space-y-2">
@@ -3549,6 +3745,7 @@ export default function App() {
                 setStudioOpen(true);
               }
             }}
+            onSearchArtist={(artistName) => void runSearch(artistName)}
             onOpenConnectFull={() => navigateTo("CONNECT")}
             onTransferToDevice={(id) => void handleTransferToDevice(id)}
             onPullToPc={() => void handlePullToPc()}
@@ -3567,6 +3764,7 @@ export default function App() {
             lyrics={lyrics}
             visualMode={visualMode}
             focus={studioFocus}
+            isLightTheme={desktopSettings.themeMode === "LIGHT"}
             accentHex={accent.hex}
             secondaryHex={dynamicPalette.secondaryHex}
             deepBgHex={dynamicPalette.deepBgHex}

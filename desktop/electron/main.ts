@@ -45,7 +45,6 @@ import {
   fetchNewReleases,
   fetchPersonalizedYouTubeData,
   fetchSongRadio,
-  fetchSyncedLyrics,
   fetchTopCharts,
   fetchYouTubeAccountProfile,
   findVerifiedYouTubeTrackMatch,
@@ -58,6 +57,17 @@ import {
   type DesktopReleaseCard,
   type DesktopTrack,
 } from "./ytmusic";
+import {
+  enrichArtistSpotlight,
+  fetchCoverArtArchiveUrl,
+  fetchDeezerAlbumTracks,
+  fetchDeezerArtistEnrichment,
+  fetchDeezerDiscovery,
+  fetchDeezerGenreTracks,
+  fetchDeezerTrackCover,
+  fetchLastFmSimilarTracks,
+  fetchMultiSourceLyrics,
+} from "./metadataHub";
 
 // Cache for taste-seeded Local PC Profile mixes so clicking any card loads instantaneously
 const localProfileMixCache = new Map<string, DesktopTrack[]>();
@@ -185,7 +195,29 @@ async function lookupOnlineCoverArtwork(title: string, artist: string): Promise<
   if (GENERIC_ART_ARTISTS.has(cleanArtist)) return null;
   const query = `${cleanArtist} ${cleanTitle}`;
 
-  // 1) Try iTunes Search API for crisp square 600x600 album art (strict title+artist match only)
+  // 1) Try Deezer high-res album art (fast, zero-key, accurate)
+  try {
+    const dzUrl = await fetchDeezerTrackCover(title, artist);
+    if (dzUrl) {
+      const img = await fetchImageBuffer(dzUrl, 4500);
+      if (img) return img;
+    }
+  } catch {
+    // ignore
+  }
+
+  // 2) Try MusicBrainz + Cover Art Archive (front-500 release cover)
+  try {
+    const caaUrl = await fetchCoverArtArchiveUrl(title, artist);
+    if (caaUrl) {
+      const img = await fetchImageBuffer(caaUrl, 4500);
+      if (img) return img;
+    }
+  } catch {
+    // ignore
+  }
+
+  // 3) Try iTunes Search API for crisp square 600x600 album art (strict title+artist match only)
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
@@ -1008,10 +1040,42 @@ ipcMain.handle("ytm:collection", (_, browseId: string) => {
   if (browseId.startsWith("lmix:")) {
     return localProfileMixCache.get(browseId) || [];
   }
+  if (browseId.startsWith("dz_album:")) {
+    return fetchDeezerAlbumTracks(browseId.slice("dz_album:".length));
+  }
+  if (browseId.startsWith("dz_genre:")) {
+    const rest = browseId.slice("dz_genre:".length);
+    const sep = rest.indexOf(":");
+    const gid = sep >= 0 ? rest.slice(0, sep) : rest;
+    const gname = sep >= 0 ? rest.slice(sep + 1) : "Deezer Genre";
+    return fetchDeezerGenreTracks(gid, gname);
+  }
   return fetchCollectionTracks(browseId, "PH");
 });
-ipcMain.handle("ytm:artistSpotlight", (_, artistName: string) => fetchArtistSpotlight(artistName, "PH"));
+ipcMain.handle("ytm:artistSpotlight", async (_, artistName: string, lastFmApiKey?: string) => {
+  const base = await fetchArtistSpotlight(artistName, "PH");
+  return enrichArtistSpotlight(base, artistName, lastFmApiKey);
+});
 ipcMain.handle("ytm:radio", (_, videoId: string) => fetchSongRadio(videoId));
+ipcMain.handle("meta:deezerDiscovery", () => fetchDeezerDiscovery());
+ipcMain.handle(
+  "meta:trackRecommendations",
+  async (_, title: string, artist: string, lastFmApiKey?: string) => {
+    const [lfm, dz] = await Promise.all([
+      fetchLastFmSimilarTracks(title, artist, lastFmApiKey).catch(() => []),
+      fetchDeezerArtistEnrichment(artist).catch(() => null),
+    ]);
+    const merged: DesktopTrack[] = [];
+    const seen = new Set<string>();
+    for (const t of [...lfm, ...(dz?.recommendedTracks || [])]) {
+      const k = `${t.title.toLowerCase()}|${t.artist.toLowerCase()}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      merged.push(t);
+    }
+    return merged.slice(0, 12);
+  }
+);
 
 // =============================================================================
 // 1-Tap Phone Sign-In (Audra Connect) + Local PC Profiles + Spotify Import
@@ -1561,8 +1625,10 @@ ipcMain.handle("auth:importSpotifyLink", async (_, rawUrl: string) => importSpot
 ipcMain.handle("ytm:resolveStream", (_, videoId: string, forceRefresh: boolean, maxBitrateKbps = 99999) =>
   resolveAudioStream(videoId, forceRefresh, "PH", maxBitrateKbps)
 );
-ipcMain.handle("ytm:lyrics", (_, title: string, artist: string, durationSec: number) =>
-  fetchSyncedLyrics(title, artist, durationSec)
+ipcMain.handle(
+  "ytm:lyrics",
+  (_, title: string, artist: string, durationSec: number, youtubeVideoId?: string | null, localPath?: string | null) =>
+    fetchMultiSourceLyrics(title, artist, durationSec, youtubeVideoId, localPath)
 );
 
 ipcMain.handle("local:pickFolder", async () => {

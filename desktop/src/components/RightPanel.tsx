@@ -57,6 +57,7 @@ interface RightPanelProps {
   onSeek: (sec: number) => void;
   onOpenStudio: () => void;
   onOpenLyrics?: () => void;
+  onSearchArtist?: (artistName: string) => void;
   onOpenConnectFull: () => void;
   onTransferToDevice: (deviceId: string) => void;
   onPullToPc: () => void;
@@ -96,6 +97,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onSeek,
   onOpenStudio,
   onOpenLyrics,
+  onSearchArtist,
   onOpenConnectFull,
   onTransferToDevice,
   onPullToPc,
@@ -289,8 +291,14 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     alt={artistSpotlight?.name || currentTrack.artist}
                     className="w-full h-full object-cover object-top"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-[#1F1F1F]" />
-                  <div className="absolute top-3 left-3.5 text-xs font-bold text-white drop-shadow">
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background:
+                        "linear-gradient(180deg, rgba(0,0,0,0.48) 0%, transparent 45%, var(--audra-elevated) 100%)",
+                    }}
+                  />
+                  <div className="audra-keep-white absolute top-3 left-3.5 text-xs font-bold text-white drop-shadow">
                     About the artist
                   </div>
                 </div>
@@ -308,6 +316,62 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     {artistSpotlight?.description ||
                       `Streaming ${currentTrack.artist} in high-efficiency studio audio with 10-band DSP EQ and Audra Connect.`}
                   </p>
+
+                  {/* MusicBrainz Genre Tags */}
+                  {artistSpotlight?.genres && artistSpotlight.genres.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1.5">
+                      {artistSpotlight.genres.slice(0, 4).map((g) => (
+                        <span
+                          key={g}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.08] text-zinc-300 capitalize"
+                        >
+                          {g}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Similar Artists (Last.fm + Deezer) */}
+                  {artistSpotlight?.similarArtists && artistSpotlight.similarArtists.length > 0 && (
+                    <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                        Similar artists
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {artistSpotlight.similarArtists.slice(0, 5).map((sim) => (
+                          <button
+                            key={sim.name}
+                            type="button"
+                            onClick={() => onSearchArtist?.(sim.name)}
+                            className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-[11px] font-semibold text-white transition cursor-pointer"
+                            title={`Explore ${sim.name} (${sim.source})`}
+                          >
+                            {sim.artworkUrl ? (
+                              <ArtworkImg
+                                src={sim.artworkUrl}
+                                alt={sim.name}
+                                className="w-4 h-4 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span
+                                className="w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center text-black"
+                                style={{ backgroundColor: accentHex }}
+                              >
+                                {sim.name.slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="max-w-[110px] truncate">{sim.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {artistSpotlight?.sourceLabel && (
+                    <div className="text-[10px] text-zinc-500 pt-1">
+                      Info: {artistSpotlight.sourceLabel}
+                    </div>
+                  )}
                 </div>
               </div>
             </>

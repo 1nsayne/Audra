@@ -25,6 +25,7 @@ interface NowPlayingStudioProps {
   lyrics: DesktopLyricLine[];
   visualMode: VisualMode;
   focus?: "VISUAL" | "LYRICS";
+  isLightTheme?: boolean;
   accentHex: string;
   secondaryHex?: string;
   deepBgHex?: string;
@@ -559,6 +560,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
   lyrics,
   visualMode,
   focus = "VISUAL",
+  isLightTheme = false,
   accentHex,
   secondaryHex = "#0EA5E9",
   deepBgHex = "#0B1418",
@@ -797,6 +799,94 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
 
     const safeArtUrl = track.artworkUrl ? track.artworkUrl.replace(/"/g, "%22") : "";
 
+    if (isLightTheme) {
+      if (playerBgStyle === "BLURRED_ART" && safeArtUrl) {
+        return (
+          <>
+            <div
+              className={`absolute inset-0 bg-cover bg-center pointer-events-none transition-all duration-700 ${
+                reduceDynamicBlur
+                  ? "opacity-20 scale-105"
+                  : "opacity-40 blur-[70px] saturate-150 brightness-110 scale-125"
+              }`}
+              style={{ backgroundImage: `url("${safeArtUrl}")` }}
+            />
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  "radial-gradient(circle at 50% 50%, rgba(255,255,255,0.48) 0%, rgba(246,247,251,0.82) 66%, rgba(242,243,248,0.94) 100%)",
+              }}
+            />
+          </>
+        );
+      }
+
+      if (playerBgStyle === "GRADIENT") {
+        return (
+          <>
+            {safeArtUrl && artworkMeshBackground && (
+              <div
+                className={`absolute inset-0 bg-cover bg-center pointer-events-none ${
+                  reduceDynamicBlur ? "opacity-10 scale-105" : "opacity-22 blur-[100px] saturate-150 scale-125"
+                }`}
+                style={{ backgroundImage: `url("${safeArtUrl}")` }}
+              />
+            )}
+            <div
+              className="absolute inset-0 pointer-events-none transition-all duration-700"
+              style={{
+                background: `radial-gradient(circle at ${isFullLyrics ? "50% 38%" : "72% 46%"}, ${accentHex}2A 0%, transparent 52%), radial-gradient(circle at 18% 82%, ${secondaryHex}24 0%, transparent 56%), linear-gradient(145deg, rgba(255,255,255,0.84) 0%, rgba(244,245,250,0.9) 56%, rgba(235,237,245,0.95) 100%)`,
+              }}
+            />
+          </>
+        );
+      }
+
+      if (playerBgStyle === "REACTIVE") {
+        return (
+          <>
+            <div
+              ref={reactiveGlowRef}
+              className="absolute inset-[-15%] pointer-events-none transition-opacity duration-150"
+              style={{
+                background: `radial-gradient(circle at ${isFullLyrics ? "50% 50%" : "68% 50%"}, ${accentHex}44 0%, ${secondaryHex}28 34%, transparent 66%)`,
+                opacity: 0.42,
+                willChange: "transform, opacity",
+              }}
+            />
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  "linear-gradient(180deg, rgba(255,255,255,0.52) 0%, rgba(244,245,250,0.78) 55%, rgba(238,240,247,0.95) 100%)",
+              }}
+            />
+          </>
+        );
+      }
+
+      if (playerBgStyle === "SPOTLIGHT") {
+        return (
+          <div
+            className="absolute inset-0 pointer-events-none transition-all duration-700"
+            style={{
+              background: `conic-gradient(from 156deg at ${isFullLyrics ? "50% -10%" : "68% -10%"}, transparent 0deg, ${accentHex}22 16deg, rgba(255,255,255,0.65) 24deg, ${accentHex}1C 32deg, transparent 50deg), radial-gradient(circle at ${isFullLyrics ? "50% 48%" : "68% 50%"}, rgba(255,255,255,0.55) 0%, rgba(240,242,248,0.92) 58%, #EAEBF2 100%)`,
+            }}
+          />
+        );
+      }
+
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none transition-all duration-700"
+          style={{
+            background: `radial-gradient(circle at ${isFullLyrics ? "50% 50%" : "68% 52%"}, ${accentHex}18 0%, rgba(245,246,250,0.88) 50%, #F2F3F8 100%)`,
+          }}
+        />
+      );
+    }
+
     if (playerBgStyle === "BLURRED_ART" && safeArtUrl) {
       return (
         <>
@@ -902,8 +992,9 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
           <div
             className="relative w-full h-full rounded-full flex items-center justify-center"
             style={{
-              boxShadow:
-                "0 40px 95px rgba(0, 0, 0, 0.92), 0 14px 32px rgba(0, 0, 0, 0.8), 0 0 0 1.5px rgba(255,255,255,0.12)",
+              boxShadow: isLightTheme
+                ? "0 30px 72px rgba(17, 18, 24, 0.24), 0 12px 28px rgba(17, 18, 24, 0.14), 0 0 0 1.5px rgba(17,18,24,0.12)"
+                : "0 40px 95px rgba(0, 0, 0, 0.92), 0 14px 32px rgba(0, 0, 0, 0.8), 0 0 0 1.5px rgba(255,255,255,0.12)",
               background: "#0B0B0E",
             }}
           >
@@ -997,8 +1088,9 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
           <div
             className="relative w-full h-full rounded-full flex items-center justify-center"
             style={{
-              boxShadow:
-                "0 40px 95px rgba(0, 0, 0, 0.94), 0 14px 32px rgba(0, 0, 0, 0.85), 0 0 0 1.5px rgba(255,255,255,0.14)",
+              boxShadow: isLightTheme
+                ? "0 30px 72px rgba(17, 18, 24, 0.26), 0 12px 28px rgba(17, 18, 24, 0.15), 0 0 0 1.5px rgba(17,18,24,0.14)"
+                : "0 40px 95px rgba(0, 0, 0, 0.94), 0 14px 32px rgba(0, 0, 0, 0.85), 0 0 0 1.5px rgba(255,255,255,0.14)",
               background: "#070709",
             }}
           >
@@ -1072,8 +1164,9 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
           <div
             className="relative w-full h-full rounded-full flex items-center justify-center"
             style={{
-              boxShadow:
-                "0 40px 95px rgba(0, 0, 0, 0.92), 0 0 0 2px rgba(255,255,255,0.22)",
+              boxShadow: isLightTheme
+                ? "0 30px 72px rgba(17, 18, 24, 0.22), 0 0 0 2px rgba(17,18,24,0.14)"
+                : "0 40px 95px rgba(0, 0, 0, 0.92), 0 0 0 2px rgba(255,255,255,0.22)",
             }}
           >
             <div className={`relative w-full h-full rounded-full overflow-hidden ${spinClass}`}>
@@ -1117,7 +1210,13 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                 backdropFilter: "blur(6px)",
               }}
             >
-              <div className="w-[46%] h-[46%] rounded-full bg-[#050507] border-[3px] border-white/30 shadow-[inset_0_4px_12px_rgba(0,0,0,0.95)]" />
+              <div
+                className={`w-[46%] h-[46%] rounded-full border-[3px] ${
+                  isLightTheme
+                    ? "bg-[#F3F4F8] border-black/15 shadow-[inset_0_3px_8px_rgba(17,18,24,0.22)]"
+                    : "bg-[#050507] border-white/30 shadow-[inset_0_4px_12px_rgba(0,0,0,0.95)]"
+                }`}
+              />
             </div>
           </div>
         </div>
@@ -1184,34 +1283,43 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
   };
 
   const activeLyricStyle = (isFull: boolean): React.CSSProperties => {
+    const primaryInk = isLightTheme ? "#111218" : "#FFFFFF";
     if (lyricsHighlightStyle === "ACCENT_GLOW") {
       return {
         color: accentHex,
-        textShadow: isFull
-          ? `0 0 38px ${accentHex}85, 0 2px 18px rgba(0,0,0,0.85)`
-          : `0 0 24px ${accentHex}75`,
+        textShadow: isLightTheme
+          ? `0 2px 18px ${accentHex}44`
+          : isFull
+            ? `0 0 38px ${accentHex}85, 0 2px 18px rgba(0,0,0,0.85)`
+            : `0 0 24px ${accentHex}75`,
       };
     }
     if (lyricsHighlightStyle === "PILL") {
       return {
-        color: "#FFFFFF",
+        color: primaryInk,
         backgroundColor: `${accentHex}24`,
         border: `1px solid ${accentHex}55`,
         borderRadius: "14px",
         padding: isFull ? "12px 24px" : "8px 14px",
-        textShadow: `0 0 24px ${accentHex}55`,
+        textShadow: isLightTheme ? "none" : `0 0 24px ${accentHex}55`,
       };
     }
     return {
-      color: "#FFFFFF",
-      textShadow: isFull
-        ? `0 0 38px ${accentHex}75, 0 2px 18px rgba(0,0,0,0.85)`
-        : `0 0 24px ${accentHex}66`,
+      color: primaryInk,
+      textShadow: isLightTheme
+        ? `0 2px 16px ${accentHex}33`
+        : isFull
+          ? `0 0 38px ${accentHex}75, 0 2px 18px rgba(0,0,0,0.85)`
+          : `0 0 24px ${accentHex}66`,
     };
   };
 
   return (
-    <div className="audra-studio-stage absolute inset-0 z-40 rounded-xl bg-[#050507] text-white overflow-hidden flex flex-col">
+    <div
+      className={`audra-studio-stage absolute inset-0 z-40 rounded-xl overflow-hidden flex flex-col ${
+        isLightTheme ? "bg-[#F5F6FA] text-[#111218]" : "bg-[#050507] text-white"
+      }`}
+    >
       {/* Dynamic Player Background (Gradient, Blurred Art, Music Reactive, Spotlight, Subtle, Solid) */}
       {renderPlayerBackground()}
 
@@ -1274,7 +1382,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
       {isFullLyrics ? (
         <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center overflow-hidden">
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden">
-            <div className="opacity-[0.20] scale-100 transition-opacity duration-500">
+            <div className={isLightTheme ? "opacity-[0.16] scale-100 transition-opacity duration-500" : "opacity-[0.20] scale-100 transition-opacity duration-500"}>
               {renderVisualizerDeck(
                 backgroundDiscStyle,
                 visualMode === "CLASSIC_VINYL" || visualMode === "CD" ? visualMode : "VINYL"
@@ -1283,8 +1391,9 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             <div
               className="absolute inset-0 pointer-events-none"
               style={{
-                background:
-                  "radial-gradient(circle at 50% 50%, rgba(5,5,7,0.22) 0%, rgba(5,5,7,0.58) 58%, rgba(5,5,7,0.92) 100%)",
+                background: isLightTheme
+                  ? "radial-gradient(circle at 50% 50%, rgba(245,246,250,0.28) 0%, rgba(245,246,250,0.64) 58%, rgba(245,246,250,0.92) 100%)"
+                  : "radial-gradient(circle at 50% 50%, rgba(5,5,7,0.22) 0%, rgba(5,5,7,0.58) 58%, rgba(5,5,7,0.92) 100%)",
               }}
             />
           </div>
@@ -1314,7 +1423,11 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                       active
                         ? `${fullLyricsActiveSize} font-black tracking-tight leading-[1.16] scale-[1.03]`
                         : syncedLyricsEnabled
-                          ? `${fullLyricsIdleSize} font-bold leading-snug text-white/35 hover:text-white/85 ${
+                          ? `${fullLyricsIdleSize} font-bold leading-snug ${
+                              isLightTheme
+                                ? "text-[#111218]/35 hover:text-[#111218]/80"
+                                : "text-white/35 hover:text-white/85"
+                            } ${
                               blurUnfocusedLyrics && activeLyricIdx >= 0 && distance >= 2
                                 ? "blur-[0.7px] hover:blur-none opacity-65 hover:opacity-100"
                                 : ""
@@ -1354,9 +1467,9 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                           color: accentHex,
                         }
                       : {
-                          backgroundColor: "rgba(255,255,255,0.04)",
-                          borderColor: "rgba(255,255,255,0.12)",
-                          color: "#A1A1AA",
+                          backgroundColor: isLightTheme ? "rgba(17,18,24,0.05)" : "rgba(255,255,255,0.04)",
+                          borderColor: isLightTheme ? "rgba(17,18,24,0.12)" : "rgba(255,255,255,0.12)",
+                          color: isLightTheme ? "#585A6A" : "#A1A1AA",
                         }
                   }
                 >
@@ -1375,9 +1488,9 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                           color: accentHex,
                         }
                       : {
-                          backgroundColor: "rgba(255,255,255,0.04)",
-                          borderColor: "rgba(255,255,255,0.12)",
-                          color: "#A1A1AA",
+                          backgroundColor: isLightTheme ? "rgba(17,18,24,0.05)" : "rgba(255,255,255,0.04)",
+                          borderColor: isLightTheme ? "rgba(17,18,24,0.12)" : "rgba(255,255,255,0.12)",
+                          color: isLightTheme ? "#585A6A" : "#A1A1AA",
                         }
                   }
                 >
@@ -1518,8 +1631,8 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                             }
                           : {
                               backgroundColor: "transparent",
-                              borderColor: "rgba(255,255,255,0.12)",
-                              color: "#71717A",
+                              borderColor: isLightTheme ? "rgba(17,18,24,0.14)" : "rgba(255,255,255,0.12)",
+                              color: isLightTheme ? "#585A6A" : "#71717A",
                             }
                       }
                     >
@@ -1539,8 +1652,8 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                             }
                           : {
                               backgroundColor: "transparent",
-                              borderColor: "rgba(255,255,255,0.12)",
-                              color: "#71717A",
+                              borderColor: isLightTheme ? "rgba(17,18,24,0.14)" : "rgba(255,255,255,0.12)",
+                              color: isLightTheme ? "#585A6A" : "#71717A",
                             }
                       }
                     >

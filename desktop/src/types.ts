@@ -79,6 +79,16 @@ export interface DesktopArtistSpotlight {
   avatarUrl: string | null;
   description: string;
   topTracks: DesktopTrack[];
+  genres?: string[];
+  country?: string;
+  similarArtists?: Array<{ name: string; artworkUrl: string | null; source: "Last.fm" | "Deezer" }>;
+  sourceLabel?: string;
+}
+
+export interface DeezerDiscoveryBundle {
+  trendingTracks: DesktopTrack[];
+  topAlbums: DesktopReleaseCard[];
+  genres: Array<{ id: string; name: string; pictureUrl: string | null }>;
 }
 
 export interface ChartSection {
@@ -255,6 +265,7 @@ export interface DesktopSettings {
   songCacheLimitMb: number;
   // Data
   workOutGenres: boolean;
+  lastFmApiKey: string;
   // Misc
   playNextOnSwipe: boolean;
   dontRepeatSession: boolean;
@@ -333,6 +344,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   showCachedSongsFolder: false,
   songCacheLimitMb: 512,
   workOutGenres: true,
+  lastFmApiKey: "",
   playNextOnSwipe: false,
   dontRepeatSession: false,
   showQueueHistory: false,
@@ -394,10 +406,18 @@ declare global {
       fetchTopCharts: () => Promise<ChartSection[]>;
       fetchNewReleases: () => Promise<DesktopReleaseCard[]>;
       fetchCollectionTracks: (browseId: string) => Promise<DesktopTrack[]>;
-      fetchArtistSpotlight: (artistName: string) => Promise<DesktopArtistSpotlight | null>;
+      fetchArtistSpotlight: (artistName: string, lastFmApiKey?: string) => Promise<DesktopArtistSpotlight | null>;
       fetchSongRadio: (videoId: string) => Promise<DesktopTrack[]>;
+      fetchDeezerDiscovery: () => Promise<DeezerDiscoveryBundle>;
+      fetchTrackRecommendations: (title: string, artist: string, lastFmApiKey?: string) => Promise<DesktopTrack[]>;
       resolveStream: (videoId: string, forceRefresh?: boolean, maxBitrateKbps?: number) => Promise<any>;
-      fetchLyrics: (title: string, artist: string, durationSec: number) => Promise<DesktopLyricLine[]>;
+      fetchLyrics: (
+        title: string,
+        artist: string,
+        durationSec: number,
+        youtubeVideoId?: string | null,
+        localPath?: string | null
+      ) => Promise<DesktopLyricLine[]>;
       getAccountsState: () => Promise<DesktopAccountsState>;
       cloudSignIn: (
         email: string,
