@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type {
+  ArtworkCornerStyle,
   AudraConnectSnapshot,
   DesktopArtistSpotlight,
   DesktopLyricLine,
@@ -50,6 +51,7 @@ interface RightPanelProps {
   autoRomanizeLyrics?: boolean;
   reduceAnimation?: boolean;
   highPerformanceMode?: boolean;
+  artworkCornerStyle?: ArtworkCornerStyle;
   appLanguage?: string;
   backStack?: DesktopTrack[];
   onToggleFavorite: () => void;
@@ -88,6 +90,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   autoRomanizeLyrics = true,
   reduceAnimation = false,
   highPerformanceMode = false,
+  artworkCornerStyle = "ROUNDED",
   appLanguage = "English",
   backStack = [],
   onToggleFavorite,
@@ -219,7 +222,15 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           ) : (
             <>
               {/* Interactive Artwork / Audra Vinyl / 512-pt FFT Deck */}
-              <div className="relative group rounded-xl overflow-hidden bg-[#1D1D1D] aspect-square flex items-center justify-center">
+              <div
+                className={`relative group ${
+                  artworkCornerStyle === "SQUARE"
+                    ? "rounded-md"
+                    : artworkCornerStyle === "CIRCULAR"
+                      ? "rounded-full"
+                      : "rounded-xl"
+                } overflow-hidden bg-[#1D1D1D] aspect-square flex items-center justify-center`}
+              >
                 {deckMode === "ART" && (
                   <ArtworkImg
                     src={currentTrack.artworkUrl}

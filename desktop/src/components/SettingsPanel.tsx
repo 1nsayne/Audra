@@ -35,13 +35,22 @@ import {
 } from "lucide-react";
 import {
   DESKTOP_ACCENTS,
+  type ArtworkCornerStyle,
   type AudraConnectSnapshot,
   type DesktopAccentKey,
   type DesktopAccountsState,
+  type DesktopAppFont,
   type DesktopSettings,
   type DesktopThemeMode,
   type DesktopTrack,
+  type DesktopUiDensity,
+  type LyricsHighlightStyle,
+  type LyricsTextSize,
+  type PlayerBgStyle,
+  type PlayerParticleEffect,
   type ReplayGainMode,
+  type TonearmColorStyle,
+  type TonearmStyle,
   type VisualMode,
 } from "../types";
 import { ArtworkImg } from "./UiPrimitives";
@@ -299,7 +308,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       { id: "DOWNLOADS" as const, label: tr(lang, "downloads"), icon: <Download className="w-4 h-4" />, keywords: "download quality folder template playlist liked offline music audra" },
       { id: "PLAYBACK" as const, label: tr(lang, "playback"), icon: <PlayCircle className="w-4 h-4" />, keywords: "output device dac gapless replaygain shuffle crossfade fade automix silence sleep timer spatial eq normalization" },
       { id: "CONTENT" as const, label: tr(lang, "content"), icon: <Video className="w-4 h-4" />, keywords: "video music only square thumbnails home" },
-      { id: "APPEARANCE" as const, label: tr(lang, "appearance"), icon: <Palette className="w-4 h-4" />, keywords: "theme accent amoled dark light visualizer lyrics blur romanize duration animation covers mesh blend" },
+      { id: "APPEARANCE" as const, label: tr(lang, "appearance"), icon: <Palette className="w-4 h-4" />, keywords: "theme accent dynamic custom color picker amoled dark light background gradient blurred art reactive spotlight solid visualizer vinyl tonearm particles artwork shape font density lyrics size highlight blur romanize duration animation covers mesh blend" },
       { id: "PERFORMANCE" as const, label: tr(lang, "performance"), icon: <Gauge className="w-4 h-4" />, keywords: "high performance refresh animation blur fps" },
       { id: "LOCAL" as const, label: tr(lang, "localMusic"), icon: <FileMusic className="w-4 h-4" />, keywords: "local folder scan flac wav mp3 short audio nomedia filter" },
       { id: "STORAGE" as const, label: tr(lang, "storage"), icon: <HardDrive className="w-4 h-4" />, keywords: "cache limit clear image song storage mb folder" },
@@ -1314,11 +1323,28 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 />
 
                 <div className="py-3 border-b border-white/[0.06] space-y-2.5">
-                  <div className="text-[13.5px] font-semibold text-white">Accent color</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[13.5px] font-semibold text-white">Accent color</div>
+                      <div className="text-xs text-zinc-400">
+                        {accentKey === "DYNAMIC"
+                          ? "Automatically adapts to the currently playing song's album artwork"
+                          : accentKey === "CUSTOM"
+                            ? "Pick any custom hex color for buttons, sliders, and glow"
+                            : "Choose Dynamic, Custom, or a curated studio preset"}
+                      </div>
+                    </div>
+                  </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     {(Object.keys(DESKTOP_ACCENTS) as DesktopAccentKey[]).map((key) => {
                       const item = DESKTOP_ACCENTS[key];
                       const active = accentKey === key;
+                      const chipBg =
+                        key === "DYNAMIC"
+                          ? accentHex
+                          : key === "CUSTOM"
+                            ? settings.customAccentHex || "#1ED760"
+                            : item.hex;
                       return (
                         <button
                           key={key}
@@ -1328,18 +1354,73 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                               ? "text-black border-transparent"
                               : "bg-white/[0.05] text-zinc-300 border-white/10 hover:bg-white/[0.1]"
                           }`}
-                          style={active ? { backgroundColor: item.hex } : undefined}
+                          style={active ? { backgroundColor: chipBg } : undefined}
                         >
                           <span
                             className="w-3 h-3 rounded-full border border-black/25"
-                            style={{ backgroundColor: item.hex }}
+                            style={
+                              key === "DYNAMIC"
+                                ? {
+                                    background:
+                                      "conic-gradient(#FF3B6B, #F59E0B, #1ED760, #38BDF8, #A855F7, #FF3B6B)",
+                                  }
+                                : { backgroundColor: chipBg }
+                            }
                           />
                           {item.label}
                         </button>
                       );
                     })}
                   </div>
+
+                  {accentKey === "CUSTOM" && (
+                    <div className="pt-2 flex items-center gap-3 flex-wrap">
+                      <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/[0.05] border border-white/10 text-xs font-semibold text-zinc-200 cursor-pointer">
+                        <input
+                          type="color"
+                          value={settings.customAccentHex || "#1ED760"}
+                          onChange={(e) => onUpdateSettings({ customAccentHex: e.target.value.toUpperCase() })}
+                          className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                        />
+                        <span className="font-mono">{(settings.customAccentHex || "#1ED760").toUpperCase()}</span>
+                      </label>
+                      {["#1ED760", "#FF3B6B", "#38BDF8", "#A855F7", "#F59E0B", "#FB7185", "#2DD4BF", "#FACC15"].map(
+                        (hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => onUpdateSettings({ customAccentHex: hex })}
+                            className="w-6 h-6 rounded-full border transition hover:scale-110 cursor-pointer"
+                            style={{
+                              backgroundColor: hex,
+                              borderColor:
+                                (settings.customAccentHex || "").toUpperCase() === hex
+                                  ? "#FFFFFF"
+                                  : "rgba(255,255,255,0.2)",
+                            }}
+                            title={hex}
+                          />
+                        )
+                      )}
+                    </div>
+                  )}
                 </div>
+
+                <SegmentedRow<PlayerBgStyle>
+                  title="Player background"
+                  subtitle="Backdrop style for Now Playing Studio & Full-Screen Lyrics"
+                  value={settings.playerBgStyle}
+                  options={[
+                    { id: "GRADIENT", label: "Gradient" },
+                    { id: "BLURRED_ART", label: "Blurred Art" },
+                    { id: "REACTIVE", label: "Reactive" },
+                    { id: "SPOTLIGHT", label: "Spotlight" },
+                    { id: "SUBTLE", label: "Subtle" },
+                    { id: "SOLID", label: "Solid" },
+                  ]}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ playerBgStyle: v })}
+                />
 
                 <SegmentedRow<VisualMode>
                   title="Audra Visualizer style"
@@ -1355,6 +1436,120 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   ]}
                   accentHex={accentHex}
                   onChange={onChangeVisualMode}
+                />
+
+                <SegmentedRow<TonearmStyle>
+                  title="Tonearm style"
+                  subtitle="Turntable tonearm design for Picture Vinyl and Black LP"
+                  value={settings.tonearmStyle}
+                  options={[
+                    { id: "REALISTIC", label: "Realistic" },
+                    { id: "CLASSIC", label: "Classic" },
+                    { id: "MINIMAL", label: "Minimal" },
+                    { id: "NONE", label: "Hidden" },
+                  ]}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ tonearmStyle: v })}
+                />
+
+                {settings.tonearmStyle !== "NONE" && (
+                  <SegmentedRow<TonearmColorStyle>
+                    title="Tonearm finish"
+                    subtitle="Anodized metal finish for the turntable arm and gimbal"
+                    value={settings.tonearmColor}
+                    options={[
+                      { id: "SILVER", label: "Silver" },
+                      { id: "STEALTH", label: "Stealth" },
+                      { id: "GOLD", label: "Warm Gold" },
+                      { id: "COPPER", label: "Copper" },
+                      { id: "ACCENT", label: "Accent" },
+                    ]}
+                    accentHex={accentHex}
+                    onChange={(v) => onUpdateSettings({ tonearmColor: v })}
+                  />
+                )}
+
+                <SegmentedRow<PlayerParticleEffect>
+                  title="Ambient particles"
+                  subtitle="Subtle animated atmosphere floating behind Now Playing Studio"
+                  value={settings.playerParticles}
+                  options={[
+                    { id: "NONE", label: "Off" },
+                    { id: "SPARKLES", label: "Sparkles" },
+                    { id: "EMBERS", label: "Embers" },
+                    { id: "COSMIC", label: "Cosmic" },
+                    { id: "PETALS", label: "Petals" },
+                  ]}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ playerParticles: v })}
+                />
+
+                <SegmentedRow<ArtworkCornerStyle>
+                  title="Album artwork shape"
+                  subtitle="Corner style for Now Playing cover art and player thumbnails"
+                  value={settings.artworkCornerStyle}
+                  options={[
+                    { id: "ROUNDED", label: "Rounded" },
+                    { id: "SQUARE", label: "Square" },
+                    { id: "CIRCULAR", label: "Circular" },
+                  ]}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ artworkCornerStyle: v })}
+                />
+
+                <SegmentedRow<DesktopUiDensity>
+                  title="UI density"
+                  subtitle="Adjust overall desktop layout density and typography scale"
+                  value={settings.uiDensity}
+                  options={[
+                    { id: "COMPACT", label: "Compact" },
+                    { id: "COMFORTABLE", label: "Comfortable" },
+                    { id: "SPACIOUS", label: "Spacious" },
+                  ]}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ uiDensity: v })}
+                />
+
+                <SegmentedRow<DesktopAppFont>
+                  title="App font"
+                  subtitle="Choose your preferred typography across the desktop interface"
+                  value={settings.appFont}
+                  options={[
+                    { id: "SYSTEM", label: "System" },
+                    { id: "YT_MUSIC", label: "YT Music" },
+                    { id: "APPLE_MUSIC", label: "Apple Music" },
+                    { id: "SPOTIFY", label: "Spotify" },
+                    { id: "EDITORIAL", label: "Editorial" },
+                    { id: "STUDIO_MONO", label: "Studio Mono" },
+                  ]}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ appFont: v })}
+                />
+
+                <SegmentedRow<LyricsTextSize>
+                  title="Lyrics text size"
+                  subtitle="Adjust lyric font scale in Split View and Full-Screen Lyrics"
+                  value={settings.lyricsTextSize}
+                  options={[
+                    { id: "SMALL", label: "Compact" },
+                    { id: "MEDIUM", label: "Standard" },
+                    { id: "LARGE", label: "Large" },
+                  ]}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ lyricsTextSize: v })}
+                />
+
+                <SegmentedRow<LyricsHighlightStyle>
+                  title="Lyrics highlight style"
+                  subtitle="How the active sung line stands out in synced lyrics"
+                  value={settings.lyricsHighlightStyle}
+                  options={[
+                    { id: "BRIGHT", label: "Crisp White" },
+                    { id: "ACCENT_GLOW", label: "Accent Color" },
+                    { id: "PILL", label: "Highlighted Card" },
+                  ]}
+                  accentHex={accentHex}
+                  onChange={(v) => onUpdateSettings({ lyricsHighlightStyle: v })}
                 />
 
                 <ToggleRow

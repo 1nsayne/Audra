@@ -30,6 +30,7 @@ import { Sidebar } from "./components/Sidebar";
 import { SignInModal } from "./components/SignInModal";
 import { TitleBar } from "./components/TitleBar";
 import { ArtworkImg, HorizontalShelf } from "./components/UiPrimitives";
+import { extractArtworkPalette, hexToRgba, type ExtractedPalette } from "./utils/artworkPalette";
 import {
   AUDRA_MOODS,
   DEFAULT_DESKTOP_SETTINGS,
@@ -219,9 +220,14 @@ export default function App() {
   const [hasSearchedOnce, setHasSearchedOnce] = useState(false);
   const [accentKey, setAccentKey] = useState<DesktopAccentKey>(() => {
     const saved = localStorage.getItem(STORAGE_ACCENT_KEY) as DesktopAccentKey | null;
-    return saved && saved in DESKTOP_ACCENTS ? saved : "EMERALD";
+    return saved && saved in DESKTOP_ACCENTS ? saved : "DYNAMIC";
   });
-  const accent = DESKTOP_ACCENTS[accentKey];
+  const [dynamicPalette, setDynamicPalette] = useState<ExtractedPalette>({
+    accentHex: "#1ED760",
+    secondaryHex: "#0EA5E9",
+    deepBgHex: "#0B1612",
+    glowRgba: "rgba(30, 215, 96, 0.24)",
+  });
 
   // Catalog & Collections
   const [charts, setCharts] = useState<ChartSection[]>([]);
@@ -250,6 +256,26 @@ export default function App() {
   const updateDesktopSettings = useCallback((patch: Partial<DesktopSettings>) => {
     setDesktopSettings((prev) => ({ ...prev, ...patch }));
   }, []);
+  const accent = useMemo(() => {
+    if (accentKey === "DYNAMIC") {
+      return {
+        label: "Dynamic (Album)",
+        hex: dynamicPalette.accentHex,
+        glow: dynamicPalette.glowRgba,
+      };
+    }
+    if (accentKey === "CUSTOM") {
+      const hex = /^#[0-9A-Fa-f]{6}$/.test(desktopSettings.customAccentHex || "")
+        ? desktopSettings.customAccentHex.toUpperCase()
+        : "#1ED760";
+      return {
+        label: "Custom",
+        hex,
+        glow: hexToRgba(hex, 0.24),
+      };
+    }
+    return DESKTOP_ACCENTS[accentKey] || DESKTOP_ACCENTS.EMERALD;
+  }, [accentKey, dynamicPalette, desktopSettings.customAccentHex]);
   const [ytQuickPicks, setYtQuickPicks] = useState<DesktopTrack[]>([]);
   const [ytPersonalMixes, setYtPersonalMixes] = useState<DesktopReleaseCard[]>([]);
   const [ytPlaylists, setYtPlaylists] = useState<DesktopReleaseCard[]>([]);
@@ -1052,14 +1078,27 @@ export default function App() {
       JSON.stringify({ visualMode, eqEnabled, eqBands, normalizationEnabled })
     );
   }, [visualMode, eqEnabled, eqBands, normalizationEnabled]);
+  // Extract live 3-tone album artwork palette whenever active track artwork changes
+  useEffect(() => {
+    let cancelled = false;
+    void extractArtworkPalette(currentTrack?.artworkUrl, proxyBase).then((pal) => {
+      if (!cancelled) setDynamicPalette(pal);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack?.artworkUrl, proxyBase]);
+
   useEffect(() => {
     localStorage.setItem(STORAGE_ACCENT_KEY, accentKey);
-    document.documentElement.style.setProperty("--audra-accent", DESKTOP_ACCENTS[accentKey].hex);
-  }, [accentKey]);
+    document.documentElement.style.setProperty("--audra-accent", accent.hex);
+  }, [accentKey, accent.hex]);
   useEffect(() => {
     localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(desktopSettings));
-    // Theme surface tokens + native Electron window background
+    // Theme surface tokens + font + UI density + native Electron window background
     document.documentElement.dataset.theme = desktopSettings.themeMode.toLowerCase();
+    document.documentElement.dataset.font = (desktopSettings.appFont || "SYSTEM").toLowerCase();
+    document.documentElement.dataset.density = (desktopSettings.uiDensity || "COMFORTABLE").toLowerCase();
     document.documentElement.dataset.reduceMotion = String(desktopSettings.reduceAnimation);
     document.documentElement.dataset.reduceBlur = String(desktopSettings.reduceDynamicBlur);
     void window.audra.setTheme?.(desktopSettings.themeMode);
@@ -3410,6 +3449,7 @@ export default function App() {
             autoRomanizeLyrics={desktopSettings.autoRomanizeLyrics}
             reduceAnimation={desktopSettings.reduceAnimation}
             highPerformanceMode={desktopSettings.highPerformanceMode}
+            artworkCornerStyle={desktopSettings.artworkCornerStyle}
             appLanguage={desktopSettings.appLanguage}
             backStack={backStack}
             onToggleFavorite={() => currentTrack && toggleFavorite(currentTrack)}
@@ -3447,6 +3487,15 @@ export default function App() {
             visualMode={visualMode}
             focus={studioFocus}
             accentHex={accent.hex}
+            secondaryHex={dynamicPalette.secondaryHex}
+            deepBgHex={dynamicPalette.deepBgHex}
+            playerBgStyle={desktopSettings.playerBgStyle}
+            tonearmStyle={desktopSettings.tonearmStyle}
+            tonearmColor={desktopSettings.tonearmColor}
+            playerParticles={desktopSettings.playerParticles}
+            artworkCornerStyle={desktopSettings.artworkCornerStyle}
+            lyricsTextSize={desktopSettings.lyricsTextSize}
+            lyricsHighlightStyle={desktopSettings.lyricsHighlightStyle}
             onChangeFocus={setStudioFocus}
             audioEngine={engine}
             remoteDeviceName={isControllingRemote ? connectState?.activeDeviceName || "Mobile" : null}
@@ -3597,6 +3646,7 @@ export default function App() {
         connectState={connectState}
         isControllingRemote={isControllingRemote}
         showTotalDuration={desktopSettings.showTotalDuration}
+        artworkCornerStyle={desktopSettings.artworkCornerStyle}
         onTogglePlay={() => togglePlayPause()}
         onPrev={() => skipPrev()}
         onNext={() => skipNext()}

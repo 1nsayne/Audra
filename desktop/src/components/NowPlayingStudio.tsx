@@ -9,7 +9,18 @@ import {
   Mic2,
   Sliders,
 } from "lucide-react";
-import type { DesktopLyricLine, DesktopTrack, VisualMode } from "../types";
+import type {
+  ArtworkCornerStyle,
+  DesktopLyricLine,
+  DesktopTrack,
+  LyricsHighlightStyle,
+  LyricsTextSize,
+  PlayerBgStyle,
+  PlayerParticleEffect,
+  TonearmColorStyle,
+  TonearmStyle,
+  VisualMode,
+} from "../types";
 import type { AudraDesktopAudioEngine } from "../audio/audioEngine";
 import { ArtworkImg } from "./UiPrimitives";
 import { romanizeLyricsLine, tr } from "../utils/i18n";
@@ -24,6 +35,15 @@ interface NowPlayingStudioProps {
   visualMode: VisualMode;
   focus?: "VISUAL" | "LYRICS";
   accentHex: string;
+  secondaryHex?: string;
+  deepBgHex?: string;
+  playerBgStyle?: PlayerBgStyle;
+  tonearmStyle?: TonearmStyle;
+  tonearmColor?: TonearmColorStyle;
+  playerParticles?: PlayerParticleEffect;
+  artworkCornerStyle?: ArtworkCornerStyle;
+  lyricsTextSize?: LyricsTextSize;
+  lyricsHighlightStyle?: LyricsHighlightStyle;
   onChangeFocus?: (focus: "VISUAL" | "LYRICS") => void;
   audioEngine: AudraDesktopAudioEngine;
   remoteDeviceName: string | null;
@@ -48,20 +68,117 @@ interface NowPlayingStudioProps {
   onSeek: (sec: number) => void;
 }
 
+const TONEARM_METAL_PALETTES: Record<
+  Exclude<TonearmColorStyle, "ACCENT">,
+  {
+    housingTop: string;
+    housingMid: string;
+    housingBot: string;
+    swivelHi: string;
+    swivelMid: string;
+    swivelDark: string;
+    wandDark: string;
+    wandHi: string;
+    wandMid: string;
+    wandEdge: string;
+    headTop: string;
+    headMid: string;
+  }
+> = {
+  SILVER: {
+    housingTop: "#2A2D35",
+    housingMid: "#14161B",
+    housingBot: "#08090C",
+    swivelHi: "#F4F5F8",
+    swivelMid: "#C4C8D0",
+    swivelDark: "#3B3F47",
+    wandDark: "#7A7F8A",
+    wandHi: "#F8FAFC",
+    wandMid: "#D4D8E0",
+    wandEdge: "#4B505A",
+    headTop: "#373A44",
+    headMid: "#181A20",
+  },
+  STEALTH: {
+    housingTop: "#1D1F26",
+    housingMid: "#0E1014",
+    housingBot: "#050608",
+    swivelHi: "#646975",
+    swivelMid: "#3A3E47",
+    swivelDark: "#14161B",
+    wandDark: "#1D2028",
+    wandHi: "#5B6170",
+    wandMid: "#343842",
+    wandEdge: "#111318",
+    headTop: "#262932",
+    headMid: "#101217",
+  },
+  GOLD: {
+    housingTop: "#30291D",
+    housingMid: "#1A150E",
+    housingBot: "#0B0906",
+    swivelHi: "#FEF3C7",
+    swivelMid: "#E5B95B",
+    swivelDark: "#6E4C12",
+    wandDark: "#8B641E",
+    wandHi: "#FFF4CC",
+    wandMid: "#E3B85B",
+    wandEdge: "#5B3E0E",
+    headTop: "#42341C",
+    headMid: "#1E170D",
+  },
+  COPPER: {
+    housingTop: "#33221D",
+    housingMid: "#1C120F",
+    housingBot: "#0C0706",
+    swivelHi: "#FFE4D6",
+    swivelMid: "#E19A7C",
+    swivelDark: "#6E3A26",
+    wandDark: "#8A4D36",
+    wandHi: "#FFD8C7",
+    wandMid: "#D88E70",
+    wandEdge: "#5A2F20",
+    headTop: "#442A22",
+    headMid: "#1E130F",
+  },
+};
+
 /**
- * Photorealistic machined aluminum turntable tonearm.
- * - Fixed dark anodized gimbal housing with recessed brushed-silver swivel cup & hex bolts
- * - Rotating tubular aluminum wand, knurled rear counterweight, headshell & stylus
- * - Smoothly parks off-disc when paused and tracks from outer to inner groove as playback progresses
+ * Photorealistic turntable tonearm supporting 4 styles (Realistic, Classic, Minimal, Hidden)
+ * and 5 metallic finishes (Silver, Stealth, Warm Gold, Copper, Accent).
  */
 const RealisticTonearm: React.FC<{
   isPlaying: boolean;
   progress: number;
   accentHex: string;
+  tonearmStyle: TonearmStyle;
+  tonearmColor: TonearmColorStyle;
   reduceAnimation: boolean;
-}> = ({ isPlaying, progress, accentHex, reduceAnimation }) => {
+}> = ({ isPlaying, progress, accentHex, tonearmStyle, tonearmColor, reduceAnimation }) => {
+  if (tonearmStyle === "NONE") return null;
+
   const clampedProgress = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
   const armAngleDeg = isPlaying ? 7 + clampedProgress * 16 : -14;
+
+  const metal =
+    tonearmColor === "ACCENT"
+      ? {
+          housingTop: "#252832",
+          housingMid: "#12141A",
+          housingBot: "#07080B",
+          swivelHi: "#FFFFFF",
+          swivelMid: accentHex,
+          swivelDark: "#242830",
+          wandDark: "#3F4452",
+          wandHi: "#FFFFFF",
+          wandMid: accentHex,
+          wandEdge: "#1F232C",
+          headTop: "#2E323D",
+          headMid: "#121419",
+        }
+      : TONEARM_METAL_PALETTES[tonearmColor];
+
+  const gradId = `audraArm_${tonearmStyle}_${tonearmColor}`;
 
   return (
     <div
@@ -79,36 +196,28 @@ const RealisticTonearm: React.FC<{
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="audraGimbalHousing" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#2A2D35" />
-            <stop offset="48%" stopColor="#14161B" />
+          <linearGradient id={`${gradId}_housing`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={metal.housingTop} />
+            <stop offset="48%" stopColor={metal.housingMid} />
+            <stop offset="100%" stopColor={metal.housingBot} />
+          </linearGradient>
+          <radialGradient id={`${gradId}_swivel`} cx="42%" cy="38%" r="60%">
+            <stop offset="0%" stopColor={metal.swivelHi} />
+            <stop offset="45%" stopColor={metal.swivelMid} />
+            <stop offset="100%" stopColor={metal.swivelDark} />
+          </radialGradient>
+          <linearGradient id={`${gradId}_wand`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={metal.wandDark} />
+            <stop offset="28%" stopColor={metal.wandHi} />
+            <stop offset="56%" stopColor={metal.wandMid} />
+            <stop offset="100%" stopColor={metal.wandEdge} />
+          </linearGradient>
+          <linearGradient id={`${gradId}_head`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={metal.headTop} />
+            <stop offset="55%" stopColor={metal.headMid} />
             <stop offset="100%" stopColor="#08090C" />
           </linearGradient>
-          <radialGradient id="audraSwivelWell" cx="42%" cy="38%" r="60%">
-            <stop offset="0%" stopColor="#F4F5F8" />
-            <stop offset="42%" stopColor="#C4C8D0" />
-            <stop offset="78%" stopColor="#7C818C" />
-            <stop offset="100%" stopColor="#3B3F47" />
-          </radialGradient>
-          <linearGradient id="audraArmWand" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#7A7F8A" />
-            <stop offset="28%" stopColor="#F8FAFC" />
-            <stop offset="56%" stopColor="#D4D8E0" />
-            <stop offset="84%" stopColor="#8E94A0" />
-            <stop offset="100%" stopColor="#4B505A" />
-          </linearGradient>
-          <linearGradient id="audraCounterweight" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#4A4E58" />
-            <stop offset="30%" stopColor="#E5E7EB" />
-            <stop offset="62%" stopColor="#9CA3AF" />
-            <stop offset="100%" stopColor="#2D3038" />
-          </linearGradient>
-          <linearGradient id="audraHeadshell" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#373A44" />
-            <stop offset="50%" stopColor="#181A20" />
-            <stop offset="100%" stopColor="#090A0E" />
-          </linearGradient>
-          <filter id="audraArmShadow" x="-40%" y="-20%" width="180%" height="150%">
+          <filter id={`${gradId}_armShadow`} x="-40%" y="-20%" width="180%" height="150%">
             <feDropShadow
               dx={isPlaying ? "-6" : "-12"}
               dy={isPlaying ? "9" : "18"}
@@ -117,73 +226,103 @@ const RealisticTonearm: React.FC<{
               floodOpacity={isPlaying ? "0.72" : "0.52"}
             />
           </filter>
-          <filter id="audraBaseShadow" x="-30%" y="-20%" width="160%" height="150%">
+          <filter id={`${gradId}_baseShadow`} x="-30%" y="-20%" width="160%" height="150%">
             <feDropShadow dx="0" dy="10" stdDeviation="8" floodColor="#000000" floodOpacity="0.82" />
           </filter>
         </defs>
 
-        {/* Fixed oval gimbal base housing */}
-        <g filter="url(#audraBaseShadow)">
-          <rect
-            x="64"
-            y="24"
-            width="68"
-            height="108"
-            rx="34"
-            fill="url(#audraGimbalHousing)"
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth="1.5"
-          />
-          <rect
-            x="70"
-            y="30"
-            width="56"
-            height="96"
-            rx="28"
-            fill="none"
-            stroke="rgba(0,0,0,0.65)"
-            strokeWidth="2"
-          />
-          <circle cx="98" cy="39" r="3" fill="#464A54" stroke="#18191E" strokeWidth="1" />
-          <circle cx="98" cy="117" r="3" fill="#464A54" stroke="#18191E" strokeWidth="1" />
-          <circle
-            cx="98"
-            cy="78"
-            r="23"
-            fill="url(#audraSwivelWell)"
-            stroke="#15171C"
-            strokeWidth="2.5"
-          />
-          <circle
-            cx="98"
-            cy="78"
-            r="16"
-            fill="none"
-            stroke="rgba(20,22,28,0.45)"
-            strokeWidth="1.5"
-          />
-          <path
-            d="M 80 78 A 18 18 0 0 1 86 64"
-            fill="none"
-            stroke="rgba(15,17,22,0.55)"
-            strokeWidth="1.2"
-            strokeDasharray="2 2.5"
-          />
-          <rect
-            x="114"
-            y="108"
-            width="10"
-            height="6"
-            rx="2"
-            fill="#525763"
-            stroke="#14161B"
-            strokeWidth="1"
-          />
-        </g>
+        {/* 1. FIXED BASE HOUSING */}
+        {tonearmStyle === "REALISTIC" && (
+          <g filter={`url(#${gradId}_baseShadow)`}>
+            <rect
+              x="64"
+              y="24"
+              width="68"
+              height="108"
+              rx="34"
+              fill={`url(#${gradId}_housing)`}
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth="1.5"
+            />
+            <rect
+              x="70"
+              y="30"
+              width="56"
+              height="96"
+              rx="28"
+              fill="none"
+              stroke="rgba(0,0,0,0.65)"
+              strokeWidth="2"
+            />
+            <circle cx="98" cy="39" r="3" fill={metal.wandDark} stroke="#18191E" strokeWidth="1" />
+            <circle cx="98" cy="117" r="3" fill={metal.wandDark} stroke="#18191E" strokeWidth="1" />
+            <circle
+              cx="98"
+              cy="78"
+              r="23"
+              fill={`url(#${gradId}_swivel)`}
+              stroke="#15171C"
+              strokeWidth="2.5"
+            />
+            <circle cx="98" cy="78" r="16" fill="none" stroke="rgba(20,22,28,0.45)" strokeWidth="1.5" />
+            <path
+              d="M 80 78 A 18 18 0 0 1 86 64"
+              fill="none"
+              stroke="rgba(15,17,22,0.55)"
+              strokeWidth="1.2"
+              strokeDasharray="2 2.5"
+            />
+            <rect
+              x="114"
+              y="108"
+              width="10"
+              height="6"
+              rx="2"
+              fill={metal.wandDark}
+              stroke="#14161B"
+              strokeWidth="1"
+            />
+          </g>
+        )}
 
-        {/* Rotating precision tonearm assembly */}
+        {tonearmStyle === "CLASSIC" && (
+          <g filter={`url(#${gradId}_baseShadow)`}>
+            <circle
+              cx="98"
+              cy="78"
+              r="30"
+              fill={`url(#${gradId}_housing)`}
+              stroke="rgba(255,255,255,0.18)"
+              strokeWidth="1.5"
+            />
+            <circle
+              cx="98"
+              cy="78"
+              r="18"
+              fill={`url(#${gradId}_swivel)`}
+              stroke="#12141A"
+              strokeWidth="2"
+            />
+          </g>
+        )}
+
+        {tonearmStyle === "MINIMAL" && (
+          <g filter={`url(#${gradId}_baseShadow)`}>
+            <circle
+              cx="98"
+              cy="78"
+              r="14"
+              fill={`url(#${gradId}_housing)`}
+              stroke={metal.wandMid}
+              strokeWidth="1.6"
+            />
+            <circle cx="98" cy="78" r="5" fill={metal.swivelHi} />
+          </g>
+        )}
+
+        {/* 2. ROTATING TONEARM ASSEMBLY */}
         <g
-          filter="url(#audraArmShadow)"
+          filter={`url(#${gradId}_armShadow)`}
           style={{
             transformOrigin: "98px 78px",
             transform: `rotate(${armAngleDeg}deg)`,
@@ -192,87 +331,231 @@ const RealisticTonearm: React.FC<{
               : "transform 850ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
         >
-          <rect
-            x="90"
-            y="26"
-            width="16"
-            height="24"
-            rx="4"
-            fill="url(#audraCounterweight)"
-            stroke="rgba(255,255,255,0.22)"
-            strokeWidth="1"
-          />
-          <line x1="91" y1="32" x2="105" y2="32" stroke="rgba(0,0,0,0.4)" strokeWidth="1" />
-          <line x1="91" y1="38" x2="105" y2="38" stroke="rgba(0,0,0,0.4)" strokeWidth="1" />
-          <line x1="91" y1="44" x2="105" y2="44" stroke="rgba(0,0,0,0.4)" strokeWidth="1" />
+          {tonearmStyle === "REALISTIC" && (
+            <>
+              <rect
+                x="90"
+                y="26"
+                width="16"
+                height="24"
+                rx="4"
+                fill={`url(#${gradId}_wand)`}
+                stroke="rgba(255,255,255,0.22)"
+                strokeWidth="1"
+              />
+              <line x1="91" y1="32" x2="105" y2="32" stroke="rgba(0,0,0,0.4)" strokeWidth="1" />
+              <line x1="91" y1="38" x2="105" y2="38" stroke="rgba(0,0,0,0.4)" strokeWidth="1" />
+              <line x1="91" y1="44" x2="105" y2="44" stroke="rgba(0,0,0,0.4)" strokeWidth="1" />
+              <rect x="94.5" y="48" width="7" height="20" fill={`url(#${gradId}_wand)`} />
+              <rect
+                x="87"
+                y="66"
+                width="22"
+                height="24"
+                rx="6"
+                fill={metal.housingTop}
+                stroke="rgba(255,255,255,0.25)"
+                strokeWidth="1.2"
+              />
+              <circle cx="98" cy="78" r="7.5" fill={`url(#${gradId}_swivel)`} stroke="#181A20" strokeWidth="1.5" />
+              <circle cx="98" cy="78" r="2.6" fill="#181A20" />
+              <path
+                d="M 98 88 L 98 258 Q 98 286 82 312 L 66 338"
+                fill="none"
+                stroke={`url(#${gradId}_wand)`}
+                strokeWidth="7.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 96.5 90 L 96.5 258 Q 96.5 285 81 311 L 65.5 336"
+                fill="none"
+                stroke="rgba(255,255,255,0.72)"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+              <g transform="translate(66, 338) rotate(32)">
+                <rect x="-6" y="-6" width="12" height="10" rx="2" fill={metal.wandMid} stroke="#1E2028" strokeWidth="1" />
+                <path d="M 8 10 Q 19 11 21 20" fill="none" stroke={metal.wandHi} strokeWidth="2.2" strokeLinecap="round" />
+                <path
+                  d="M -9 4 L 9 4 L 11 32 Q 11 38 5 40 L -5 40 Q -11 38 -11 32 Z"
+                  fill={`url(#${gradId}_head)`}
+                  stroke="rgba(255,255,255,0.22)"
+                  strokeWidth="1.2"
+                />
+                <rect x="-5.5" y="12" width="2.2" height="9" rx="1" fill={metal.wandMid} />
+                <rect x="3.3" y="12" width="2.2" height="9" rx="1" fill={metal.wandMid} />
+                <rect x="-5" y="34" width="10" height="8" rx="1.5" fill="#2A2D36" stroke="#0C0D11" strokeWidth="1" />
+                <circle cx="0" cy="41" r="2.4" fill={isPlaying ? accentHex : "#A1A1AA"} />
+              </g>
+            </>
+          )}
 
-          <rect x="94.5" y="48" width="7" height="20" fill="url(#audraArmWand)" />
+          {tonearmStyle === "CLASSIC" && (
+            <>
+              <rect x="92" y="42" width="12" height="18" rx="5" fill={`url(#${gradId}_wand)`} />
+              <line
+                x1="98"
+                y1="56"
+                x2="68"
+                y2="340"
+                stroke={`url(#${gradId}_wand)`}
+                strokeWidth="6.5"
+                strokeLinecap="round"
+              />
+              <circle cx="98" cy="78" r="8" fill={`url(#${gradId}_swivel)`} stroke="#14161B" strokeWidth="1.5" />
+              <g transform="translate(68, 340) rotate(24)">
+                <rect
+                  x="-8"
+                  y="0"
+                  width="16"
+                  height="32"
+                  rx="5"
+                  fill={`url(#${gradId}_head)`}
+                  stroke="rgba(255,255,255,0.2)"
+                  strokeWidth="1.2"
+                />
+                <circle cx="0" cy="30" r="2.5" fill={isPlaying ? accentHex : "#A1A1AA"} />
+              </g>
+            </>
+          )}
 
-          <rect
-            x="87"
-            y="66"
-            width="22"
-            height="24"
-            rx="6"
-            fill="#2B2E36"
-            stroke="rgba(255,255,255,0.25)"
-            strokeWidth="1.2"
-          />
-          <circle cx="98" cy="78" r="7.5" fill="url(#audraSwivelWell)" stroke="#181A20" strokeWidth="1.5" />
-          <circle cx="98" cy="78" r="2.6" fill="#181A20" />
-
-          <path
-            d="M 98 88 L 98 258 Q 98 286 82 312 L 66 338"
-            fill="none"
-            stroke="url(#audraArmWand)"
-            strokeWidth="7.5"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 96.5 90 L 96.5 258 Q 96.5 285 81 311 L 65.5 336"
-            fill="none"
-            stroke="rgba(255,255,255,0.72)"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-
-          <g transform="translate(66, 338) rotate(32)">
-            <rect
-              x="-6"
-              y="-6"
-              width="12"
-              height="10"
-              rx="2"
-              fill="#B4BAC6"
-              stroke="#1E2028"
-              strokeWidth="1"
-            />
-            <path
-              d="M 8 10 Q 19 11 21 20"
-              fill="none"
-              stroke="#D1D5DB"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M -9 4 L 9 4 L 11 32 Q 11 38 5 40 L -5 40 Q -11 38 -11 32 Z"
-              fill="url(#audraHeadshell)"
-              stroke="rgba(255,255,255,0.22)"
-              strokeWidth="1.2"
-            />
-            <rect x="-5.5" y="12" width="2.2" height="9" rx="1" fill="#8B92A0" />
-            <rect x="3.3" y="12" width="2.2" height="9" rx="1" fill="#8B92A0" />
-            <rect x="-5" y="34" width="10" height="8" rx="1.5" fill="#2A2D36" stroke="#0C0D11" strokeWidth="1" />
-            <circle
-              cx="0"
-              cy="41"
-              r="2.4"
-              fill={isPlaying ? accentHex : "#A1A1AA"}
-            />
-          </g>
+          {tonearmStyle === "MINIMAL" && (
+            <>
+              <path
+                d="M 98 78 L 98 256 Q 98 286 78 318 L 62 346"
+                fill="none"
+                stroke={`url(#${gradId}_wand)`}
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+              <circle cx="62" cy="346" r="5" fill={metal.headTop} stroke={metal.wandHi} strokeWidth="1.2" />
+              <circle cx="62" cy="346" r="2.2" fill={isPlaying ? accentHex : "#A1A1AA"} />
+            </>
+          )}
         </g>
       </svg>
     </div>
+  );
+};
+
+/** Lightweight ambient particle canvas (Sparkles, Embers, Cosmic, Petals) for NowPlayingStudio. */
+const StudioParticlesCanvas: React.FC<{
+  effect: PlayerParticleEffect;
+  accentHex: string;
+  secondaryHex: string;
+  isPlaying: boolean;
+  reduceAnimation: boolean;
+  highPerformanceMode: boolean;
+}> = ({ effect, accentHex, secondaryHex, isPlaying, reduceAnimation, highPerformanceMode }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (effect === "NONE" || reduceAnimation) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      canvas.width = Math.max(320, parent.clientWidth);
+      canvas.height = Math.max(240, parent.clientHeight);
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    if (canvas.parentElement) ro.observe(canvas.parentElement);
+
+    const count = highPerformanceMode ? 48 : 30;
+    const particles = Array.from({ length: count }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: effect === "PETALS" ? 2.5 + Math.random() * 3.8 : 1.1 + Math.random() * 2.6,
+      vx: effect === "PETALS" ? -0.35 + Math.random() * 0.9 : (Math.random() - 0.5) * 0.4,
+      vy:
+        effect === "EMBERS"
+          ? -(0.35 + Math.random() * 0.95)
+          : effect === "PETALS"
+            ? 0.35 + Math.random() * 0.75
+            : (Math.random() - 0.5) * 0.32,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.015 + Math.random() * 0.03,
+      alt: Math.random() > 0.5,
+      rot: Math.random() * Math.PI * 2,
+    }));
+
+    let raf = 0;
+    let lastMs = 0;
+    const minFrameMs = highPerformanceMode ? 16 : 33;
+
+    const tick = (now: number) => {
+      if (now - lastMs >= minFrameMs) {
+        lastMs = now;
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        const speedMul = isPlaying ? 1 : 0.25;
+
+        for (const pt of particles) {
+          pt.phase += pt.speed * speedMul;
+          pt.x += (pt.vx + (effect === "PETALS" ? Math.sin(pt.phase) * 0.35 : 0)) * speedMul;
+          pt.y += pt.vy * speedMul;
+          pt.rot += 0.015 * speedMul;
+
+          if (pt.x < -12) pt.x = w + 12;
+          if (pt.x > w + 12) pt.x = -12;
+          if (pt.y < -12) pt.y = h + 12;
+          if (pt.y > h + 12) pt.y = -12;
+
+          const twinkle = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(pt.phase));
+          ctx.save();
+          ctx.globalAlpha = twinkle;
+          ctx.fillStyle =
+            effect === "EMBERS"
+              ? pt.alt
+                ? "#FF7A38"
+                : "#FFD166"
+              : pt.alt
+                ? accentHex
+                : secondaryHex;
+
+          if (effect === "PETALS") {
+            ctx.translate(pt.x, pt.y);
+            ctx.rotate(pt.rot);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, pt.r * 1.6, pt.r * 0.75, 0, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+            ctx.fill();
+            if (effect === "SPARKLES" || effect === "COSMIC") {
+              ctx.globalAlpha = twinkle * 0.35;
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, pt.r * 2.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [effect, accentHex, secondaryHex, isPlaying, reduceAnimation, highPerformanceMode]);
+
+  if (effect === "NONE" || reduceAnimation) return null;
+  return (
+    <canvas
+      ref={canvasRef}
+      className="absolute inset-0 w-full h-full pointer-events-none z-[5]"
+      aria-hidden="true"
+    />
   );
 };
 
@@ -286,6 +569,15 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
   visualMode,
   focus = "VISUAL",
   accentHex,
+  secondaryHex = "#0EA5E9",
+  deepBgHex = "#0B1418",
+  playerBgStyle = "GRADIENT",
+  tonearmStyle = "REALISTIC",
+  tonearmColor = "SILVER",
+  playerParticles = "NONE",
+  artworkCornerStyle = "ROUNDED",
+  lyricsTextSize = "MEDIUM",
+  lyricsHighlightStyle = "BRIGHT",
   onChangeFocus,
   audioEngine,
   remoteDeviceName,
@@ -310,6 +602,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
   onSeek,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const reactiveGlowRef = useRef<HTMLDivElement | null>(null);
   const peaksRef = useRef<number[]>(new Array(64).fill(0));
   const lyricsScrollRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -325,6 +618,39 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  // Music-reactive live bass/mid energy background pulse (direct DOM transform for 0 React re-renders!)
+  useEffect(() => {
+    if (playerBgStyle !== "REACTIVE" || disableBlendEffects || reduceAnimation) return;
+    let raf = 0;
+    let smoothEnergy = 0.15;
+    let lastMs = 0;
+    const minFrameMs = highPerformanceMode ? 20 : 40;
+
+    const tick = (now: number) => {
+      if (now - lastMs >= minFrameMs) {
+        lastMs = now;
+        const bars = isPlaying ? audioEngine.sampleSpectrum64() : null;
+        let bass = 0.12;
+        if (bars) {
+          let sum = 0;
+          for (let i = 0; i < 12; i++) sum += bars[i] || 0;
+          bass = sum / 12;
+        }
+        smoothEnergy = smoothEnergy * 0.8 + bass * 0.2;
+        const el = reactiveGlowRef.current;
+        if (el) {
+          const scale = 1 + smoothEnergy * 0.42;
+          const opacity = Math.min(0.85, 0.28 + smoothEnergy * 0.72);
+          el.style.transform = `scale(${scale.toFixed(3)})`;
+          el.style.opacity = opacity.toFixed(3);
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playerBgStyle, disableBlendEffects, reduceAnimation, isPlaying, highPerformanceMode, audioEngine]);
 
   useEffect(() => {
     if (visualMode !== "SPECTRUM") return;
@@ -410,6 +736,38 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
 
   const spinClass = isPlaying && !reduceAnimation ? "animate-vinyl" : "animate-vinyl-paused";
   const videoWide = Boolean(track.isVideo && !squareVideoThumbnails);
+  const artRadiusClass =
+    artworkCornerStyle === "SQUARE"
+      ? "rounded-md"
+      : artworkCornerStyle === "CIRCULAR"
+        ? "rounded-full"
+        : "rounded-2xl";
+
+  const fullLyricsActiveSize =
+    lyricsTextSize === "SMALL"
+      ? "text-2xl sm:text-3xl lg:text-[36px]"
+      : lyricsTextSize === "LARGE"
+        ? "text-4xl sm:text-5xl lg:text-[56px]"
+        : "text-3xl sm:text-4xl lg:text-[46px]";
+  const fullLyricsIdleSize =
+    lyricsTextSize === "SMALL"
+      ? "text-lg sm:text-xl lg:text-[22px]"
+      : lyricsTextSize === "LARGE"
+        ? "text-2xl sm:text-3xl lg:text-[34px]"
+        : "text-xl sm:text-2xl lg:text-[28px]";
+
+  const splitLyricsActiveSize =
+    lyricsTextSize === "SMALL"
+      ? "text-lg lg:text-[19px]"
+      : lyricsTextSize === "LARGE"
+        ? "text-2xl lg:text-[26px]"
+        : "text-xl lg:text-[22px]";
+  const splitLyricsIdleSize =
+    lyricsTextSize === "SMALL"
+      ? "text-[13.5px] lg:text-sm"
+      : lyricsTextSize === "LARGE"
+        ? "text-[17px] lg:text-lg"
+        : "text-[15px] lg:text-base";
 
   const specPills = useMemo(() => {
     const pills: string[] = [];
@@ -439,6 +797,100 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
   const backgroundDiscStyle: React.CSSProperties = {
     width: "clamp(440px, min(78vh, 68vw), 760px)",
     height: "clamp(440px, min(78vh, 68vw), 760px)",
+  };
+
+  const renderPlayerBackground = () => {
+    if (disableBlendEffects || playerBgStyle === "SOLID") {
+      return null;
+    }
+
+    const safeArtUrl = track.artworkUrl ? track.artworkUrl.replace(/"/g, "%22") : "";
+
+    if (playerBgStyle === "BLURRED_ART" && safeArtUrl) {
+      return (
+        <>
+          <div
+            className={`absolute inset-0 bg-cover bg-center pointer-events-none transition-all duration-700 ${
+              reduceDynamicBlur
+                ? "opacity-25 scale-105"
+                : "opacity-55 blur-[64px] saturate-150 brightness-[0.62] scale-125"
+            }`}
+            style={{ backgroundImage: `url("${safeArtUrl}")` }}
+          />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                "radial-gradient(circle at 50% 50%, rgba(5,5,7,0.28) 0%, rgba(5,5,7,0.68) 65%, rgba(4,4,6,0.92) 100%)",
+            }}
+          />
+        </>
+      );
+    }
+
+    if (playerBgStyle === "GRADIENT") {
+      return (
+        <>
+          {safeArtUrl && artworkMeshBackground && (
+            <div
+              className={`absolute inset-0 bg-cover bg-center pointer-events-none ${
+                reduceDynamicBlur ? "opacity-10 scale-105" : "opacity-22 blur-[110px] scale-125"
+              }`}
+              style={{ backgroundImage: `url("${safeArtUrl}")` }}
+            />
+          )}
+          <div
+            className="absolute inset-0 pointer-events-none transition-all duration-700"
+            style={{
+              background: `radial-gradient(circle at ${isFullLyrics ? "50% 38%" : "72% 46%"}, ${accentHex}40 0%, transparent 52%), radial-gradient(circle at 18% 82%, ${secondaryHex}36 0%, transparent 56%), linear-gradient(145deg, ${deepBgHex} 0%, #07070B 56%, #040406 100%)`,
+            }}
+          />
+        </>
+      );
+    }
+
+    if (playerBgStyle === "REACTIVE") {
+      return (
+        <>
+          <div
+            ref={reactiveGlowRef}
+            className="absolute inset-[-15%] pointer-events-none transition-opacity duration-150"
+            style={{
+              background: `radial-gradient(circle at ${isFullLyrics ? "50% 50%" : "68% 50%"}, ${accentHex}58 0%, ${secondaryHex}30 34%, transparent 66%)`,
+              opacity: 0.42,
+              willChange: "transform, opacity",
+            }}
+          />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `linear-gradient(180deg, ${deepBgHex}AA 0%, rgba(5,5,7,0.72) 55%, rgba(4,4,6,0.96) 100%)`,
+            }}
+          />
+        </>
+      );
+    }
+
+    if (playerBgStyle === "SPOTLIGHT") {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none transition-all duration-700"
+          style={{
+            background: `conic-gradient(from 156deg at ${isFullLyrics ? "50% -10%" : "68% -10%"}, transparent 0deg, ${accentHex}30 16deg, rgba(255,255,255,0.14) 24deg, ${accentHex}24 32deg, transparent 50deg), radial-gradient(circle at ${isFullLyrics ? "50% 48%" : "68% 50%"}, ${accentHex}28 0%, rgba(5,5,7,0.88) 54%, #030305 100%)`,
+          }}
+        />
+      );
+    }
+
+    // SUBTLE
+    return (
+      <div
+        className="absolute inset-0 pointer-events-none transition-all duration-700"
+        style={{
+          background: `radial-gradient(circle at ${isFullLyrics ? "50% 50%" : "68% 52%"}, ${accentHex}1A 0%, rgba(5,5,7,0.82) 48%, rgba(4,4,6,0.98) 100%)`,
+        }}
+      />
+    );
   };
 
   const renderVisualizerDeck = (discStyle: React.CSSProperties, modeOverride?: VisualMode) => {
@@ -506,7 +958,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
               />
             </div>
 
-            {/* Static studio light reflection */}
             <div
               className="absolute inset-0 rounded-full pointer-events-none"
               style={{
@@ -523,7 +974,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
               }}
             />
 
-            {/* Machined Center Spindle */}
             <div className="absolute inset-0 m-auto w-[6.2%] h-[6.2%] rounded-full bg-[#090A0D] border-[2.5px] border-white/25 shadow-[inset_0_2px_6px_rgba(0,0,0,0.95),0_2px_8px_rgba(0,0,0,0.85)] flex items-center justify-center pointer-events-none">
               <div
                 className="w-[46%] h-[46%] rounded-full"
@@ -539,6 +989,8 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             isPlaying={isPlaying}
             progress={playbackProgress}
             accentHex={accentHex}
+            tonearmStyle={tonearmStyle}
+            tonearmColor={tonearmColor}
             reduceAnimation={reduceAnimation}
           />
         </div>
@@ -612,6 +1064,8 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             isPlaying={isPlaying}
             progress={playbackProgress}
             accentHex={accentHex}
+            tonearmStyle={tonearmStyle}
+            tonearmColor={tonearmColor}
             reduceAnimation={reduceAnimation}
           />
         </div>
@@ -715,7 +1169,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
           <div
             className={`${
               videoWide ? "w-[420px] aspect-video" : "w-64 h-64"
-            } rounded-2xl overflow-hidden shadow-[0_28px_70px_rgba(0,0,0,0.85)] border border-white/15`}
+            } ${artRadiusClass} overflow-hidden shadow-[0_28px_70px_rgba(0,0,0,0.85)] border border-white/15`}
           >
             <ArtworkImg src={track.artworkUrl} alt={track.title} className="w-full h-full object-cover" />
           </div>
@@ -726,7 +1180,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
 
     return (
       <div
-        className="rounded-2xl overflow-hidden shadow-[0_38px_90px_rgba(0,0,0,0.9)] border border-white/15"
+        className={`${artRadiusClass} overflow-hidden shadow-[0_38px_90px_rgba(0,0,0,0.9)] border border-white/15`}
         style={
           videoWide
             ? { width: "clamp(380px, 50vw, 680px)", aspectRatio: "16 / 9" }
@@ -738,27 +1192,47 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
     );
   };
 
+  const activeLyricStyle = (isFull: boolean): React.CSSProperties => {
+    if (lyricsHighlightStyle === "ACCENT_GLOW") {
+      return {
+        color: accentHex,
+        textShadow: isFull
+          ? `0 0 38px ${accentHex}85, 0 2px 18px rgba(0,0,0,0.85)`
+          : `0 0 24px ${accentHex}75`,
+      };
+    }
+    if (lyricsHighlightStyle === "PILL") {
+      return {
+        color: "#FFFFFF",
+        backgroundColor: `${accentHex}24`,
+        border: `1px solid ${accentHex}55`,
+        borderRadius: "14px",
+        padding: isFull ? "12px 24px" : "8px 14px",
+        textShadow: `0 0 24px ${accentHex}55`,
+      };
+    }
+    return {
+      color: "#FFFFFF",
+      textShadow: isFull
+        ? `0 0 38px ${accentHex}75, 0 2px 18px rgba(0,0,0,0.85)`
+        : `0 0 24px ${accentHex}66`,
+    };
+  };
+
   return (
     <div className="absolute inset-0 z-40 rounded-xl bg-[#050507] text-white overflow-hidden flex flex-col">
-      {/* Subtle studio ambient backdrop */}
-      {track.artworkUrl && artworkMeshBackground && !disableBlendEffects && (
-        <div
-          className={`absolute inset-0 bg-cover bg-center pointer-events-none ${
-            reduceDynamicBlur ? "opacity-10 scale-105" : "opacity-20 blur-[110px] scale-125"
-          }`}
-          style={{ backgroundImage: `url("${track.artworkUrl.replace(/"/g, "%22")}")` }}
-        />
-      )}
-      {!disableBlendEffects && (
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: artworkMeshBackground
-              ? `radial-gradient(circle at ${isFullLyrics ? "50% 50%" : "68% 52%"}, ${accentHex}18 0%, rgba(5,5,7,0.74) 48%, rgba(4,4,6,0.97) 100%)`
-              : "radial-gradient(circle at 50% 50%, rgba(255,255,255,0.04) 0%, rgba(4,4,6,0.97) 80%)",
-          }}
-        />
-      )}
+      {/* Dynamic Player Background (Gradient, Blurred Art, Music Reactive, Spotlight, Subtle, Solid) */}
+      {renderPlayerBackground()}
+
+      {/* Optional Ambient Particles Layer */}
+      <StudioParticlesCanvas
+        effect={playerParticles}
+        accentHex={accentHex}
+        secondaryHex={secondaryHex}
+        isPlaying={isPlaying}
+        reduceAnimation={reduceAnimation}
+        highPerformanceMode={highPerformanceMode}
+      />
 
       {/* Minimal Studio Top Bar (Visualizer deck choice lives cleanly in Settings -> Appearance) */}
       <div className="relative z-30 flex items-center justify-between px-7 pt-4 pb-2 gap-3 shrink-0">
@@ -767,7 +1241,13 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             <ArtworkImg
               src={track.artworkUrl}
               alt={track.title}
-              className="w-10 h-10 rounded-lg object-cover border border-white/15 shadow-lg shrink-0"
+              className={`w-10 h-10 ${
+                artworkCornerStyle === "CIRCULAR"
+                  ? "rounded-full"
+                  : artworkCornerStyle === "SQUARE"
+                    ? "rounded-sm"
+                    : "rounded-lg"
+              } object-cover border border-white/15 shadow-lg shrink-0`}
             />
             <div className="min-w-0">
               <div className="text-sm font-bold text-white truncate">{track.title}</div>
@@ -832,7 +1312,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
       {/* ===================================================================== */}
       {isFullLyrics ? (
         <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center overflow-hidden">
-          {/* Centered Low-Opacity Spinning Vinyl Backdrop (100% locked in middle!) */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden">
             <div className="opacity-[0.20] scale-100 transition-opacity duration-500">
               {renderVisualizerDeck(
@@ -840,7 +1319,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                 visualMode === "CLASSIC_VINYL" || visualMode === "CD" ? visualMode : "VINYL"
               )}
             </div>
-            {/* Soft radial darkening so centered lyrics stay ultra-crisp */}
             <div
               className="absolute inset-0 pointer-events-none"
               style={{
@@ -850,7 +1328,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             />
           </div>
 
-          {/* Full-Screen Centered Large Karaoke Lyrics */}
           <div
             ref={lyricsScrollRef}
             className="relative z-10 w-full max-w-4xl flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain lyrics-fade-mask px-6 sm:px-12 py-[34vh] flex flex-col items-center gap-6"
@@ -874,23 +1351,16 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                     onClick={() => onSeek(line.timeSec)}
                     className={`w-full text-center transition-all duration-300 cursor-pointer px-4 ${
                       active
-                        ? "text-3xl sm:text-4xl lg:text-[46px] font-black tracking-tight leading-[1.16] scale-[1.03]"
+                        ? `${fullLyricsActiveSize} font-black tracking-tight leading-[1.16] scale-[1.03]`
                         : syncedLyricsEnabled
-                          ? `text-xl sm:text-2xl lg:text-[28px] font-bold leading-snug text-white/35 hover:text-white/85 ${
+                          ? `${fullLyricsIdleSize} font-bold leading-snug text-white/35 hover:text-white/85 ${
                               blurUnfocusedLyrics && activeLyricIdx >= 0 && distance >= 2
                                 ? "blur-[0.7px] hover:blur-none opacity-65 hover:opacity-100"
                                 : ""
                             }`
-                          : "text-xl sm:text-2xl lg:text-[28px] font-bold leading-snug text-zinc-200 hover:text-white"
+                          : `${fullLyricsIdleSize} font-bold leading-snug text-zinc-200 hover:text-white`
                     }`}
-                    style={
-                      active
-                        ? {
-                            color: "#FFFFFF",
-                            textShadow: `0 0 38px ${accentHex}75, 0 2px 18px rgba(0,0,0,0.85)`,
-                          }
-                        : undefined
-                    }
+                    style={active ? activeLyricStyle(true) : undefined}
                   >
                     <div>{line.text}</div>
                     {romanized && (
@@ -909,7 +1379,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             )}
           </div>
 
-          {/* Subtle Centered Bottom Controls */}
           <div className="relative z-20 shrink-0 flex items-center justify-center gap-2 pb-4 pt-2">
             {onToggleSyncedLyrics && (
               <button
@@ -988,7 +1457,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
               : "grid-cols-1"
           }`}
         >
-          {/* LEFT COLUMN: Editorial Metadata + Spec Pills + Scroll-Isolated Lyrics */}
           <div
             className={`flex flex-col min-h-0 overflow-hidden ${
               lyricsVisible
@@ -996,7 +1464,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                 : "absolute left-8 top-4 z-20 max-w-md pointer-events-auto"
             }`}
           >
-            {/* Track Header & Pills */}
             <div className="shrink-0 space-y-2.5">
               <div>
                 <h1 className="text-2xl lg:text-[32px] font-extrabold text-white tracking-tight leading-tight line-clamp-2">
@@ -1070,7 +1537,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                   )}
               </div>
 
-              {/* Lyrics Action Bar: Hide Lyrics + Full-Screen Centered Lyrics */}
               <div className="flex items-center gap-2 max-w-md">
                 <button
                   onClick={() => setLyricsVisible((v) => !v)}
@@ -1091,7 +1557,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
               </div>
             </div>
 
-            {/* Strictly Isolated Synced Lyrics Scroll Container */}
             {lyricsVisible && (
               <>
                 <div
@@ -1113,26 +1578,19 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                           onClick={() => onSeek(line.timeSec)}
                           className={`text-left transition-all duration-300 cursor-pointer leading-snug ${
                             active
-                              ? "text-xl lg:text-[22px] font-extrabold tracking-tight"
+                              ? `${splitLyricsActiveSize} font-extrabold tracking-tight`
                               : syncedLyricsEnabled
-                                ? `text-zinc-500 hover:text-zinc-200 text-[15px] lg:text-base font-medium ${
+                                ? `text-zinc-500 hover:text-zinc-200 ${splitLyricsIdleSize} font-medium ${
                                     blurUnfocusedLyrics && activeLyricIdx >= 0
                                       ? "opacity-55 hover:opacity-100"
                                       : ""
                                   }`
-                                : "text-zinc-300 hover:text-white text-[15px] font-medium"
+                                : `text-zinc-300 hover:text-white ${splitLyricsIdleSize} font-medium`
                           }`}
-                          style={
-                            active
-                              ? {
-                                  color: "#FFFFFF",
-                                  textShadow: `0 0 24px ${accentHex}66`,
-                                }
-                              : undefined
-                          }
+                          style={active ? activeLyricStyle(false) : undefined}
                         >
                           <div>
-                            {active ? (
+                            {active && lyricsHighlightStyle === "BRIGHT" ? (
                               <span style={{ color: "#FFFFFF" }}>
                                 <span style={{ color: accentHex }}>
                                   {line.text.split(" ").slice(0, 2).join(" ")}
@@ -1159,7 +1617,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                   )}
                 </div>
 
-                {/* Compact Bottom Lyrics Pills */}
                 <div className="shrink-0 flex items-center gap-2 pt-2 border-t border-white/[0.06]">
                   {onToggleSyncedLyrics && (
                     <button
@@ -1208,7 +1665,6 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             )}
           </div>
 
-          {/* RIGHT STAGE: MASSIVE OVERSIZE PHOTOREALISTIC DISC / TURNTABLE (100% scroll-locked!) */}
           <div className="flex flex-col items-center justify-center min-h-0 h-full relative overflow-visible">
             {renderVisualizerDeck(splitDiscStyle)}
           </div>

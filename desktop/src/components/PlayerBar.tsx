@@ -21,7 +21,7 @@ import {
   Disc3,
   Moon,
 } from "lucide-react";
-import type { AudraConnectSnapshot, DesktopTrack, RepeatMode, RightPanelTab } from "../types";
+import type { ArtworkCornerStyle, AudraConnectSnapshot, DesktopTrack, RepeatMode, RightPanelTab } from "../types";
 import { ArtworkImg } from "./UiPrimitives";
 
 interface PlayerBarProps {
@@ -44,6 +44,7 @@ interface PlayerBarProps {
   connectState: AudraConnectSnapshot | null;
   isControllingRemote: boolean;
   showTotalDuration?: boolean;
+  artworkCornerStyle?: ArtworkCornerStyle;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -90,6 +91,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   connectState,
   isControllingRemote,
   showTotalDuration = true,
+  artworkCornerStyle = "ROUNDED",
   onTogglePlay,
   onPrev,
   onNext,
@@ -144,7 +146,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <>
               <button
                 onClick={onOpenStudio}
-                className="relative group w-14 h-14 rounded-md overflow-hidden bg-[#242424] shrink-0 cursor-pointer"
+                className={`relative group w-14 h-14 ${
+                  artworkCornerStyle === "SQUARE"
+                    ? "rounded-none"
+                    : artworkCornerStyle === "CIRCULAR"
+                      ? "rounded-full"
+                      : "rounded-md"
+                } overflow-hidden bg-[#242424] shrink-0 cursor-pointer`}
                 title="Open Audra Now Playing Studio"
               >
                 <ArtworkImg src={track.artworkUrl} alt={track.title} className="w-full h-full object-cover" />
