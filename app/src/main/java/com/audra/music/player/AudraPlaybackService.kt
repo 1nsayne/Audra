@@ -635,21 +635,25 @@ class AudraPlaybackService : MediaSessionService() {
             audioManager.getSupportedMixerAttributes(targetInfo)
         }.getOrNull().orEmpty()
 
-        if (supported.isEmpty()) {
-            AudraEngineBridge.setLiveMixerSummary(null)
+        // SAFETY: Never request MIXER_BEHAVIOR_BIT_PERFECT on Android 14+.
+        // Android AudioFlinger completely bypasses software volume attenuation in
+        // MIXER_BEHAVIOR_BIT_PERFECT, blasting 100% full-scale 0 dBFS into USB-C DACs/earphones
+        // that lack hardware UAC2 volume knobs. Use MIXER_BEHAVIOR_DEFAULT at native sample rate
+        // + Float32/24-bit precision instead so Hi-Res stays unresampled AND volume stays safe!
+        val safeMixers = supported.filter {
+            it.mixerBehavior != AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+        }
+
+        if (safeMixers.isEmpty()) {
+            runCatching { audioManager.clearPreferredMixerAttributes(platformAttrs, targetInfo) }
+            clearPreferredHiResMixer()
             return
         }
 
-        val best = supported.maxByOrNull { attr ->
+        val best = safeMixers.maxByOrNull { attr ->
             val af = attr.format
             val rate = af.sampleRate
             val enc = af.encoding
-            val isBitPerfect = attr.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
-            val bitPerfectScore = when {
-                cfg.bitPerfectEnabled && isBitPerfect -> 10_000_000
-                !cfg.bitPerfectEnabled && isBitPerfect -> -10_000_000
-                else -> 0
-            }
             val rateScore = when {
                 rate == trackRate -> 1_000_000
                 rate in 48_001..trackRate -> 500_000 + rate
@@ -663,7 +667,7 @@ class AudraPlaybackService : MediaSessionService() {
                 AudioFormat.ENCODING_PCM_16BIT -> 10_000
                 else -> 0
             }
-            bitPerfectScore + rateScore + encScore
+            rateScore + encScore
         } ?: return
 
         if (lastPreferredMixerDevice != null && lastPreferredMixerDevice?.id != targetInfo.id) {
@@ -684,11 +688,7 @@ class AudraPlaybackService : MediaSessionService() {
                 AudioFormat.ENCODING_PCM_24BIT_PACKED -> "24-bit"
                 else -> "16-bit"
             }
-            val modeStr = if (best.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT) {
-                "Bit-Perfect"
-            } else {
-                "Direct Mixer"
-            }
+            val modeStr = if (cfg.bitPerfectEnabled) "Direct Hi-Res" else "Hi-Res Mixer"
             AudraEngineBridge.setLiveMixerSummary("$modeStr · $bitsStr / $rateStr")
         } else {
             AudraEngineBridge.setLiveMixerSummary(null)

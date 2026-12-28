@@ -264,6 +264,27 @@ function startAudioProxy(): Promise<number> {
         return;
       }
 
+      res.on("error", () => {
+        // Ignore client-aborted socket errors during audio seeks / track skips
+      });
+
+      const pipeFileSafe = (
+        filePath: string,
+        opts?: { start?: number; end?: number }
+      ) => {
+        const rs = opts ? fs.createReadStream(filePath, opts) : fs.createReadStream(filePath);
+        const cleanup = () => {
+          if (!rs.destroyed) rs.destroy();
+        };
+        rs.on("error", () => {
+          if (!res.headersSent) res.writeHead(500);
+          if (!res.writableEnded) res.end();
+        });
+        req.on("close", cleanup);
+        res.on("close", cleanup);
+        rs.pipe(res);
+      };
+
       const urlObj = new URL(req.url || "/", "http://127.0.0.1");
 
       // 1) Local audio file endpoint (supports instant 206 seeking)
@@ -288,14 +309,14 @@ function startAudioProxy(): Promise<number> {
             "Content-Length": end - start + 1,
             "Content-Type": mime,
           });
-          fs.createReadStream(filePath, { start, end }).pipe(res);
+          pipeFileSafe(filePath, { start, end });
         } else {
           res.writeHead(200, {
             "Content-Length": total,
             "Accept-Ranges": "bytes",
             "Content-Type": mime,
           });
-          fs.createReadStream(filePath).pipe(res);
+          pipeFileSafe(filePath);
         }
         return;
       }
@@ -330,7 +351,7 @@ function startAudioProxy(): Promise<number> {
                 "Content-Length": end - start + 1,
                 "Content-Type": cached.mime,
               });
-              fs.createReadStream(cached.filePath, { start, end }).pipe(res);
+              pipeFileSafe(cached.filePath, { start, end });
             } else {
               res.writeHead(200, {
                 "Access-Control-Allow-Origin": "*",
@@ -338,7 +359,7 @@ function startAudioProxy(): Promise<number> {
                 "Accept-Ranges": "bytes",
                 "Content-Type": cached.mime,
               });
-              fs.createReadStream(cached.filePath).pipe(res);
+              pipeFileSafe(cached.filePath);
             }
             return;
           }
@@ -353,7 +374,8 @@ function startAudioProxy(): Promise<number> {
 
         const isFullStartRange = !req.headers.range || req.headers.range === "bytes=0-";
         const ext = /webm|opus/i.test(resolved.mimeType) ? "webm" : "m4a";
-        const cachePartPath = path.join(getSongCacheDir(), `${videoId}.${ext}.part`);
+        const uniq = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const cachePartPath = path.join(getSongCacheDir(), `${videoId}.${ext}.${uniq}.part`);
         const cacheFinalPath = path.join(getSongCacheDir(), `${videoId}.${ext}`);
 
         const upstreamHeaders: Record<string, string> = {
@@ -382,38 +404,88 @@ function startAudioProxy(): Promise<number> {
             };
             if (upRes.headers["content-length"]) headers["Content-Length"] = upRes.headers["content-length"];
             if (upRes.headers["content-range"]) headers["Content-Range"] = upRes.headers["content-range"];
-            res.writeHead(upRes.statusCode || 200, headers);
+            if (!res.headersSent) {
+              res.writeHead(upRes.statusCode || 200, headers);
+            }
 
             let cacheWriter: fs.WriteStream | null = null;
+            let aborted = false;
+            const unlinkPartSafe = () => {
+              try {
+                if (fs.existsSync(cachePartPath)) fs.unlinkSync(cachePartPath);
+              } catch {
+                // ignore
+              }
+            };
+            const abortCache = () => {
+              if (aborted) return;
+              aborted = true;
+              const writer = cacheWriter;
+              cacheWriter = null;
+              if (writer) {
+                writer.once("close", unlinkPartSafe);
+                try {
+                  if (!writer.destroyed) writer.destroy();
+                  else unlinkPartSafe();
+                } catch {
+                  unlinkPartSafe();
+                }
+              } else {
+                unlinkPartSafe();
+              }
+            };
+
             const shouldTee =
               isFullStartRange &&
               (upRes.statusCode === 200 || upRes.statusCode === 206) &&
               !fs.existsSync(cacheFinalPath);
             if (shouldTee) {
               try {
-                cacheWriter = fs.createWriteStream(cachePartPath);
+                const w = fs.createWriteStream(cachePartPath);
+                // Always attach an error listener so async fs.open/write after destroy
+                // (ERR_STREAM_DESTROYED) can NEVER crash the Electron main process!
+                w.on("error", () => {
+                  abortCache();
+                });
+                cacheWriter = w;
               } catch {
                 cacheWriter = null;
               }
             }
 
-            let aborted = false;
+            upRes.on("error", () => {
+              abortCache();
+              if (!res.writableEnded) res.end();
+            });
             upRes.on("data", (chunk: Buffer) => {
-              if (cacheWriter && !aborted) {
+              const writer = cacheWriter;
+              if (writer && !aborted && !writer.destroyed && !writer.writableEnded) {
                 try {
-                  cacheWriter.write(chunk);
+                  writer.write(chunk, (err) => {
+                    if (err) abortCache();
+                  });
                 } catch {
-                  aborted = true;
+                  abortCache();
                 }
               }
             });
             upRes.on("end", () => {
-              if (cacheWriter && !aborted) {
-                cacheWriter.end(() => {
+              const writer = cacheWriter;
+              if (writer && !aborted && !writer.destroyed && !writer.writableEnded) {
+                cacheWriter = null;
+                writer.end(() => {
+                  if (aborted) {
+                    unlinkPartSafe();
+                    return;
+                  }
                   try {
                     const expectedLen = Number.parseInt(String(upRes.headers["content-length"] || "0"), 10);
                     const actualLen = fs.existsSync(cachePartPath) ? fs.statSync(cachePartPath).size : 0;
-                    if (actualLen >= 16384 && (expectedLen <= 0 || actualLen >= expectedLen * 0.96)) {
+                    if (
+                      actualLen >= 16384 &&
+                      (expectedLen <= 0 || actualLen >= expectedLen * 0.96) &&
+                      !fs.existsSync(cacheFinalPath)
+                    ) {
                       fs.renameSync(cachePartPath, cacheFinalPath);
                       fs.writeFileSync(
                         path.join(getSongCacheDir(), `${videoId}.json`),
@@ -426,32 +498,26 @@ function startAudioProxy(): Promise<number> {
                         })
                       );
                       evictSongCacheLru();
-                    } else if (fs.existsSync(cachePartPath)) {
-                      fs.unlinkSync(cachePartPath);
+                    } else {
+                      unlinkPartSafe();
                     }
                   } catch {
-                    // ignore
+                    unlinkPartSafe();
                   }
                 });
               }
             });
             req.on("close", () => {
-              aborted = true;
-              upReq.destroy();
-              if (cacheWriter) {
-                cacheWriter.destroy();
-                try {
-                  if (fs.existsSync(cachePartPath)) fs.unlinkSync(cachePartPath);
-                } catch {
-                  // ignore
-                }
+              if (!res.writableEnded) {
+                abortCache();
+                upReq.destroy();
               }
             });
             upRes.pipe(res);
           });
           upReq.on("error", () => {
             if (!res.headersSent) res.writeHead(502);
-            res.end();
+            if (!res.writableEnded) res.end();
           });
         };
         proxyUpstream(resolved.streamUrl);
@@ -492,7 +558,12 @@ function startAudioProxy(): Promise<number> {
             if (upRes.headers["content-length"]) outHeaders["Content-Length"] = upRes.headers["content-length"];
             if (upRes.headers["content-range"]) outHeaders["Content-Range"] = upRes.headers["content-range"];
             if (upRes.headers["accept-ranges"]) outHeaders["Accept-Ranges"] = upRes.headers["accept-ranges"];
-            res.writeHead(upRes.statusCode || 200, outHeaders);
+            if (!res.headersSent) {
+              res.writeHead(upRes.statusCode || 200, outHeaders);
+            }
+            upRes.on("error", () => {
+              if (!res.writableEnded) res.end();
+            });
             req.on("close", () => upReq.destroy());
             upRes.pipe(res);
           });

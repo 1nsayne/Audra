@@ -6951,11 +6951,30 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
                 audioEngine = state.audioEngine.copy(
                     bitPerfectEnabled = enabled,
                     eqEnabled = if (enabled) false else state.audioEngine.eqEnabled
-                )
+                ),
+                snackbarMessage = if (enabled) {
+                    "Direct mode on — DSP bypassed with safe volume control"
+                } else {
+                    "Direct mode off — DSP restored"
+                }
             )
         }
-        pushDspToBridge()
         persistEngine()
+
+        // Smooth click-free & shock-free volume dip across DSP bypass transition
+        val mc = controller
+        if (mc != null && mc.isPlaying) {
+            val startVol = mc.volume.coerceIn(0.15f, 1f)
+            rampControllerVolume(mc, from = startVol, to = 0.18f, durationMs = 140L) {
+                pushDspToBridge()
+                volumeFadeJob = viewModelScope.launch {
+                    delay(65L)
+                    rampControllerVolume(mc, from = 0.18f, to = 1f, durationMs = 340L)
+                }
+            }
+        } else {
+            pushDspToBridge()
+        }
     }
 
     fun toggleEqEnabled(enabled: Boolean) {

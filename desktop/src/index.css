@@ -278,10 +278,28 @@ input[type="range"].audra-vertical-slider {
 }
 
 .animate-vinyl {
-  animation: vinylSpin 14s linear infinite;
+  animation: vinylSpin 18s linear infinite;
+  will-change: transform;
 }
 
 .animate-vinyl-paused {
-  animation: vinylSpin 14s linear infinite;
+  animation: vinylSpin 18s linear infinite;
   animation-play-state: paused;
+}
+
+.lyrics-fade-mask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 11%,
+    black 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 11%,
+    black 86%,
+    transparent 100%
+  );
 }

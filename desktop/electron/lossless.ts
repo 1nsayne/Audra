@@ -738,6 +738,19 @@ export class PcLosslessLanServer {
                     : "audio/mp4";
 
           const range = req.headers.range;
+          const pipeLanFile = (opts?: { start?: number; end?: number }) => {
+            const rs = opts ? fs.createReadStream(filePath, opts) : fs.createReadStream(filePath);
+            const cleanup = () => {
+              if (!rs.destroyed) rs.destroy();
+            };
+            rs.on("error", () => {
+              if (!res.headersSent) res.writeHead(500);
+              if (!res.writableEnded) res.end();
+            });
+            req.on("close", cleanup);
+            res.on("close", cleanup);
+            rs.pipe(res);
+          };
           if (range) {
             const match = /bytes=(\d*)-(\d*)/.exec(range);
             const start = match && match[1] ? Number.parseInt(match[1], 10) : 0;
@@ -748,14 +761,14 @@ export class PcLosslessLanServer {
               "Content-Length": end - start + 1,
               "Content-Type": mime,
             });
-            fs.createReadStream(filePath, { start, end }).pipe(res);
+            pipeLanFile({ start, end });
           } else {
             res.writeHead(200, {
               "Content-Length": total,
               "Accept-Ranges": "bytes",
               "Content-Type": mime,
             });
-            fs.createReadStream(filePath).pipe(res);
+            pipeLanFile();
           }
           return;
         }

@@ -142,7 +142,7 @@ export interface AudraConnectSnapshot {
 }
 
 export type RepeatMode = "OFF" | "ALL" | "ONE";
-export type VisualMode = "VINYL" | "CD" | "CASSETTE" | "SPECTRUM" | "ARTWORK";
+export type VisualMode = "VINYL" | "CLASSIC_VINYL" | "CD" | "CASSETTE" | "SPECTRUM" | "ARTWORK";
 export type NavTab = "HOME" | "SEARCH" | "EXPLORE" | "COLLECTION" | "LOCAL" | "LIKED" | "CONNECT" | "SETTINGS";
 export type RightPanelTab = "NOW_PLAYING" | "QUEUE" | "DEVICES";
 export type DesktopAccentKey = "EMERALD" | "CRIMSON" | "CYAN" | "VIOLET" | "AMBER";

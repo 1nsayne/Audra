@@ -3391,6 +3391,8 @@ export default function App() {
             track={currentTrack}
             isPlaying={isPlaying}
             positionSec={positionSec}
+            durationSec={durationSec}
+            isFavorite={likedIdSet.has(currentTrack.id)}
             lyrics={lyrics}
             visualMode={visualMode}
             accentHex={accent.hex}
@@ -3408,6 +3410,11 @@ export default function App() {
             highPerformanceMode={desktopSettings.highPerformanceMode}
             showStatsForNerds={desktopSettings.showStatsForNerds}
             appLanguage={desktopSettings.appLanguage}
+            onToggleFavorite={() => toggleFavorite(currentTrack)}
+            onOpenEq={() => setEqOpen(true)}
+            onDownloadTrack={() => void downloadSingleTrack(currentTrack)}
+            onToggleSyncedLyrics={(enabled) => updateDesktopSettings({ syncedLyricsEnabled: enabled })}
+            onToggleRomanize={(enabled) => updateDesktopSettings({ autoRomanizeLyrics: enabled })}
             onClose={() => setStudioOpen(false)}
             onOpenConnect={() => {
               setStudioOpen(false);

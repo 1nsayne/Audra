@@ -1346,8 +1346,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   subtitle="Persists across restarts for full-screen Now Playing Studio"
                   value={visualMode}
                   options={[
-                    { id: "VINYL", label: "Vinyl" },
-                    { id: "CD", label: "Clear CD" },
+                    { id: "VINYL", label: "Picture Vinyl" },
+                    { id: "CLASSIC_VINYL", label: "Black LP" },
+                    { id: "CD", label: "Oversize CD" },
                     { id: "CASSETTE", label: "Cassette" },
                     { id: "SPECTRUM", label: "512-pt FFT" },
                     { id: "ARTWORK", label: "Artwork" },

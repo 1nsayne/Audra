@@ -45,7 +45,7 @@ class AudraLoudnessAudioProcessor : BaseAudioProcessor() {
 
         private const val LIMITER_CEILING = 0.891f           // -1.0 dBFS clean headroom for downstream EQ
         private const val LIMITER_RELEASE_SEC = 0.12f        // 120ms smooth musical release (zero distortion)
-        private const val RAMP_DURATION_SEC = 0.14f          // 140ms click-free ramp on toggle / late hint
+        private const val RAMP_DURATION_SEC = 0.36f          // 360ms smooth click-free ramp on toggle / bypass
 
         private const val INV_INT8 = 1f / 128f
         private const val INV_INT16 = 1f / 32768f

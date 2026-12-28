@@ -472,7 +472,7 @@ fun AudioEngineBottomSheet(
                             title = "Bit-perfect / Direct mode",
                             subtitle = if (engine.activeOutputDevice.supportsBitPerfect) {
                                 val codecSuffix = engine.activeOutputDevice.codecSpecLabel?.let { " ($it)" } ?: ""
-                                "Bypass DSP for pure Hi-Res PCM to ${engine.activeOutputDevice.name}$codecSuffix"
+                                "Bypass EQ & DSP for pure native Hi-Res PCM to ${engine.activeOutputDevice.name}$codecSuffix (volume-safe)"
                             } else {
                                 "Available on USB-C DAC or Hi-Res Bluetooth (LHDCv5 / LDAC / aptX)"
                             },
