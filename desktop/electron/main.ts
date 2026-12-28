@@ -591,6 +591,34 @@ function startAudioProxy(): Promise<number> {
         return;
       }
 
+      // 1c) CORS-safe image proxy so Dynamic Accent canvas extraction works on any remote album cover
+      if (urlObj.pathname === "/img-proxy") {
+        const rawUrl = urlObj.searchParams.get("url") || "";
+        if (!/^https?:\/\//i.test(rawUrl)) {
+          res.writeHead(400);
+          res.end("Invalid URL");
+          return;
+        }
+        try {
+          const img = await fetchImageBuffer(rawUrl, 5000);
+          if (!img) {
+            res.writeHead(404);
+            res.end("Image unavailable");
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": img.mime,
+            "Content-Length": img.data.length,
+            "Cache-Control": "public, max-age=86400",
+          });
+          res.end(img.data);
+        } catch {
+          if (!res.headersSent) res.writeHead(502);
+          if (!res.writableEnded) res.end();
+        }
+        return;
+      }
+
       // 2) YouTube Music stream proxy endpoint (with bounded LRU disk cache + bitrate cap!)
       if (urlObj.pathname === "/stream") {
         const videoId = urlObj.searchParams.get("videoId") || "";

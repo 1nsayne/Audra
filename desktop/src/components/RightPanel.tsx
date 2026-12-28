@@ -57,6 +57,7 @@ interface RightPanelProps {
   onRemoveFromQueue: (trackId: string) => void;
   onSeek: (sec: number) => void;
   onOpenStudio: () => void;
+  onOpenLyrics?: () => void;
   onOpenConnectFull: () => void;
   onTransferToDevice: (deviceId: string) => void;
   onPullToPc: () => void;
@@ -94,6 +95,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onRemoveFromQueue,
   onSeek,
   onOpenStudio,
+  onOpenLyrics,
   onOpenConnectFull,
   onTransferToDevice,
   onPullToPc,
@@ -323,9 +325,15 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 }}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white/90">{tr(appLanguage, "lyrics")}</span>
                   <button
-                    onClick={onOpenStudio}
+                    type="button"
+                    onClick={onOpenLyrics || onOpenStudio}
+                    className="text-xs font-bold text-white/90 hover:text-white transition cursor-pointer"
+                  >
+                    {tr(appLanguage, "lyrics")}
+                  </button>
+                  <button
+                    onClick={onOpenLyrics || onOpenStudio}
                     className="text-[11px] font-bold text-white/85 hover:text-white px-2.5 py-0.5 rounded-full bg-black/25 hover:bg-black/40 transition cursor-pointer"
                   >
                     Expand

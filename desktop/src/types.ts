@@ -145,10 +145,39 @@ export type RepeatMode = "OFF" | "ALL" | "ONE";
 export type VisualMode = "VINYL" | "CLASSIC_VINYL" | "CD" | "CASSETTE" | "SPECTRUM" | "ARTWORK";
 export type NavTab = "HOME" | "SEARCH" | "EXPLORE" | "COLLECTION" | "LOCAL" | "LIKED" | "CONNECT" | "SETTINGS";
 export type RightPanelTab = "NOW_PLAYING" | "QUEUE" | "DEVICES";
-export type DesktopAccentKey = "EMERALD" | "CRIMSON" | "CYAN" | "VIOLET" | "AMBER";
+export type DesktopAccentKey =
+  | "DYNAMIC"
+  | "CUSTOM"
+  | "EMERALD"
+  | "CRIMSON"
+  | "CYAN"
+  | "VIOLET"
+  | "AMBER"
+  | "MONO";
 export type ReplayGainMode = "OFF" | "TRACK" | "ALBUM" | "SMART";
 export type AutomixPerfMode = "BATTERY" | "BALANCED" | "HIGH";
 export type DesktopThemeMode = "AMOLED" | "DARK" | "LIGHT";
+export type PlayerBgStyle =
+  | "GRADIENT"
+  | "BLURRED_ART"
+  | "REACTIVE"
+  | "SPOTLIGHT"
+  | "SUBTLE"
+  | "SOLID";
+export type TonearmStyle = "REALISTIC" | "CLASSIC" | "MINIMAL" | "NONE";
+export type TonearmColorStyle = "SILVER" | "STEALTH" | "GOLD" | "COPPER" | "ACCENT";
+export type PlayerParticleEffect = "NONE" | "SPARKLES" | "EMBERS" | "COSMIC" | "PETALS";
+export type ArtworkCornerStyle = "ROUNDED" | "SQUARE" | "CIRCULAR";
+export type DesktopUiDensity = "COMPACT" | "COMFORTABLE" | "SPACIOUS";
+export type DesktopAppFont =
+  | "SYSTEM"
+  | "YT_MUSIC"
+  | "APPLE_MUSIC"
+  | "SPOTIFY"
+  | "EDITORIAL"
+  | "STUDIO_MONO";
+export type LyricsTextSize = "SMALL" | "MEDIUM" | "LARGE";
+export type LyricsHighlightStyle = "BRIGHT" | "ACCENT_GLOW" | "PILL";
 
 export interface DesktopSettings {
   // Streaming & Downloads & Lossless Audio
@@ -195,6 +224,16 @@ export interface DesktopSettings {
   squareVideoThumbnails: boolean;
   // Appearance & Lyrics
   themeMode: DesktopThemeMode;
+  customAccentHex: string;
+  playerBgStyle: PlayerBgStyle;
+  tonearmStyle: TonearmStyle;
+  tonearmColor: TonearmColorStyle;
+  playerParticles: PlayerParticleEffect;
+  artworkCornerStyle: ArtworkCornerStyle;
+  uiDensity: DesktopUiDensity;
+  appFont: DesktopAppFont;
+  lyricsTextSize: LyricsTextSize;
+  lyricsHighlightStyle: LyricsHighlightStyle;
   reduceAnimation: boolean;
   reduceDynamicBlur: boolean;
   disableBlendEffects: boolean;
@@ -267,6 +306,16 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   hideVideosFromHome: false,
   squareVideoThumbnails: false,
   themeMode: "AMOLED",
+  customAccentHex: "#1ED760",
+  playerBgStyle: "GRADIENT",
+  tonearmStyle: "REALISTIC",
+  tonearmColor: "SILVER",
+  playerParticles: "NONE",
+  artworkCornerStyle: "ROUNDED",
+  uiDensity: "COMFORTABLE",
+  appFont: "SYSTEM",
+  lyricsTextSize: "MEDIUM",
+  lyricsHighlightStyle: "BRIGHT",
   reduceAnimation: false,
   reduceDynamicBlur: false,
   disableBlendEffects: false,
@@ -309,11 +358,14 @@ export const EQ_PRESETS: EqPreset[] = [
 ];
 
 export const DESKTOP_ACCENTS: Record<DesktopAccentKey, { label: string; hex: string; glow: string }> = {
+  DYNAMIC: { label: "Dynamic (Album)", hex: "#1ED760", glow: "rgba(30, 215, 96, 0.24)" },
+  CUSTOM: { label: "Custom", hex: "#1ED760", glow: "rgba(30, 215, 96, 0.24)" },
   EMERALD: { label: "Audra Emerald", hex: "#1ED760", glow: "rgba(30, 215, 96, 0.22)" },
   CRIMSON: { label: "Studio Crimson", hex: "#FF3B6B", glow: "rgba(255, 59, 107, 0.22)" },
   CYAN: { label: "Hi-Res Cyan", hex: "#38BDF8", glow: "rgba(56, 189, 248, 0.22)" },
   VIOLET: { label: "Midnight Violet", hex: "#A78BFA", glow: "rgba(167, 139, 250, 0.24)" },
   AMBER: { label: "Warm Analog", hex: "#F59E0B", glow: "rgba(245, 158, 11, 0.22)" },
+  MONO: { label: "Studio Mono", hex: "#F4F4F6", glow: "rgba(244, 244, 246, 0.18)" },
 };
 
 export const AUDRA_MOODS = [

@@ -3422,6 +3422,12 @@ export default function App() {
                 setStudioOpen(true);
               }
             }}
+            onOpenLyrics={() => {
+              if (currentTrack) {
+                setStudioFocus("LYRICS");
+                setStudioOpen(true);
+              }
+            }}
             onOpenConnectFull={() => navigateTo("CONNECT")}
             onTransferToDevice={(id) => void handleTransferToDevice(id)}
             onPullToPc={() => void handlePullToPc()}
@@ -3439,8 +3445,9 @@ export default function App() {
             isFavorite={likedIdSet.has(currentTrack.id)}
             lyrics={lyrics}
             visualMode={visualMode}
+            focus={studioFocus}
             accentHex={accent.hex}
-            onChangeVisualMode={setVisualMode}
+            onChangeFocus={setStudioFocus}
             audioEngine={engine}
             remoteDeviceName={isControllingRemote ? connectState?.activeDeviceName || "Mobile" : null}
             syncedLyricsEnabled={desktopSettings.syncedLyricsEnabled}

@@ -61,8 +61,41 @@ body {
   margin: 0;
   background: var(--audra-bg);
   color: var(--audra-text);
-  font-family: "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  font-family: var(--audra-font, "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif);
   transition: background-color 180ms ease, color 180ms ease;
+}
+
+/* App Font Families (matching Audra Mobile AppFontStyle) */
+:root,
+:root[data-font="system"] {
+  --audra-font: "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+:root[data-font="yt_music"] {
+  --audra-font: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-font="apple_music"] {
+  --audra-font: "Segoe UI Variable Text", -apple-system, "SF Pro Display", "Helvetica Neue", sans-serif;
+}
+:root[data-font="spotify"] {
+  --audra-font: "Trebuchet MS", "Segoe UI Variable", "Segoe UI", sans-serif;
+}
+:root[data-font="editorial"] {
+  --audra-font: "Georgia", "Cambria", "Times New Roman", serif;
+}
+:root[data-font="studio_mono"] {
+  --audra-font: "Cascadia Code", "Consolas", "Courier New", monospace;
+}
+
+/* UI Density scaling (Compact / Comfortable / Spacious) */
+:root[data-density="compact"] {
+  font-size: 14.5px;
+}
+:root,
+:root[data-density="comfortable"] {
+  font-size: 16px;
+}
+:root[data-density="spacious"] {
+  font-size: 17px;
 }
 
 /* Global Light Theme contrast harmonization across Tailwind dark utility classes */

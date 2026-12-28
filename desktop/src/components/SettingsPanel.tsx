@@ -1342,8 +1342,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
 
                 <SegmentedRow<VisualMode>
-                  title="Default Studio visualizer"
-                  subtitle="Persists across restarts for full-screen Now Playing Studio"
+                  title="Audra Visualizer style"
+                  subtitle="Choose your Now Playing Studio deck (Picture Vinyl, Black LP, Oversize CD, Cassette, FFT, or Artwork)"
                   value={visualMode}
                   options={[
                     { id: "VINYL", label: "Picture Vinyl" },
