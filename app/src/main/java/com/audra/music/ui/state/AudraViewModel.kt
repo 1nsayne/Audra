@@ -1886,14 +1886,6 @@ class AudraViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (st.audraConnect.activeDeviceId == targetDeviceId) return
 
-        // Local-only device audio files without a YouTube ID can't stream to PC
-        if (st.hasActiveTrack && st.currentTrack.source == AudioSource.LOCAL && st.currentTrack.youtubeVideoId.isNullOrBlank()) {
-            _uiState.update {
-                it.copy(snackbarMessage = "Local phone files can't stream to PC — play an online track to switch output")
-            }
-            return
-        }
-
         connectPullFallbackJob?.cancel()
         val snap = buildLocalConnectSnapshot(forceActive = true)
         val targetName = st.audraConnect.devices.find { it.deviceId == targetDeviceId }?.name ?: "Audra PC"

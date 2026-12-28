@@ -401,6 +401,7 @@ export default function App() {
     likedTracks,
     customPlaylists,
     recentTracks,
+    localTracks,
   });
   stateRef.current = {
     currentTrack,
@@ -419,7 +420,10 @@ export default function App() {
     likedTracks,
     customPlaylists,
     recentTracks,
+    localTracks,
   };
+  const playSeqRef = useRef(0);
+  const localTakeoverGraceUntilRef = useRef(0);
   const lastAutoSyncAtRef = useRef(0);
   const lastVolBroadcastAtRef = useRef(0);
   const lastRemoteVolThrottleRef = useRef(0);
@@ -534,6 +538,8 @@ export default function App() {
       }
 
       if (!bypass) await window.audra.setLocalActiveDevice();
+      const myPlaySeq = ++playSeqRef.current;
+      localTakeoverGraceUntilRef.current = Date.now() + 8_000;
 
       if (s.currentTrack && s.currentTrack.id !== track.id) {
         setBackStack((prev) => [s.currentTrack!, ...prev.filter((p) => p.id !== s.currentTrack!.id)].slice(0, 40));
@@ -620,66 +626,136 @@ export default function App() {
           setCurrentTrack(resolvedTrack);
           playUrl = `${base}/lossless-stream?url=${encodeURIComponent(losslessUpgrade.streamUrl)}`;
         } else {
-          let vid = track.youtubeVideoId;
+          let vid = resolvedTrack.youtubeVideoId;
+          // If transferred from phone without a YouTube ID (e.g. phone local file), check PC's local Hi-Res library first!
           if (!vid) {
-            const verified = await window.audra.findVerifiedTrack(
-              track.title,
-              track.artist,
-              track.durationSec || 0
-            );
-            vid = verified?.youtubeVideoId || null;
-            if (!vid) {
-              const found = await window.audra.searchMusic(`${track.title} ${track.artist}`);
-              vid = found[0]?.youtubeVideoId || null;
+            const norm = (str: string) =>
+              String(str || "")
+                .toLowerCase()
+                .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+                .replace(/[^a-z0-9\s]/g, " ")
+                .replace(/\s+/g, " ")
+                .trim();
+            const wantT = norm(resolvedTrack.title);
+            const wantA = norm(resolvedTrack.artist);
+            const localMatch = (stateRef.current.localTracks || []).find((lt) => {
+              if (!lt.localPath) return false;
+              const ltT = norm(lt.title);
+              const ltA = norm(lt.artist);
+              return (
+                wantT.length >= 2 &&
+                (ltT === wantT || ltT.includes(wantT) || wantT.includes(ltT)) &&
+                (!wantA || wantA === "unknown artist" || ltA.includes(wantA) || wantA.includes(ltA))
+              );
+            });
+            if (localMatch?.localPath) {
+              resolvedTrack = withLiveLocalArt(localMatch, base);
+              setCurrentTrack(resolvedTrack);
+              setDurationSec(resolvedTrack.durationSec || 0);
+              playUrl = `${base}/local?path=${encodeURIComponent(localMatch.localPath)}`;
             }
           }
-          if (!vid) {
-            setIsLoadingStream(false);
-            showToast(`Could not find stream for "${track.title}"`);
-            return;
+
+          if (!playUrl) {
+            if (!vid) {
+              const verified = await window.audra.findVerifiedTrack(
+                resolvedTrack.title,
+                resolvedTrack.artist,
+                resolvedTrack.durationSec || 0
+              );
+              vid = verified?.youtubeVideoId || null;
+              if (!vid) {
+                const found = await window.audra.searchMusic(`${resolvedTrack.title} ${resolvedTrack.artist}`);
+                vid = found[0]?.youtubeVideoId || null;
+              }
+            }
+            if (playSeqRef.current !== myPlaySeq) return;
+            if (!vid) {
+              setIsLoadingStream(false);
+              showToast(`Could not find stream for "${resolvedTrack.title}"`);
+              return;
+            }
+            let info = await window.audra.resolveStream(vid, false, maxBitrate);
+            if (!info) {
+              info = await window.audra.resolveStream(vid, true, maxBitrate);
+            }
+            if (playSeqRef.current !== myPlaySeq) return;
+            if (!info) {
+              setIsLoadingStream(false);
+              showToast(`Stream unavailable for "${resolvedTrack.title}"`);
+              return;
+            }
+            loudnessDb = info.loudnessDb ?? null;
+            resolvedTrack = {
+              ...resolvedTrack,
+              youtubeVideoId: vid,
+              durationSec: info.durationSec || resolvedTrack.durationSec,
+              codecLabel: `${info.codec} · ${info.bitrateKbps}k · YouTube`,
+              bitrateKbps: info.bitrateKbps,
+              sampleRateHz: info.sampleRateHz,
+            };
+            setCurrentTrack(resolvedTrack);
+            setDurationSec(resolvedTrack.durationSec || 0);
+            playUrl = `${base}/stream?videoId=${encodeURIComponent(vid)}&maxBitrate=${maxBitrate}`;
           }
-          const info = await window.audra.resolveStream(vid, false, maxBitrate);
-          if (!info) {
-            setIsLoadingStream(false);
-            showToast(`Stream unavailable for "${track.title}"`);
-            return;
-          }
-          loudnessDb = info.loudnessDb ?? null;
-          resolvedTrack = {
-            ...track,
-            youtubeVideoId: vid,
-            durationSec: info.durationSec || track.durationSec,
-            codecLabel: `${info.codec} · ${info.bitrateKbps}k · YouTube`,
-            bitrateKbps: info.bitrateKbps,
-            sampleRateHz: info.sampleRateHz,
-          };
-          setCurrentTrack(resolvedTrack);
-          setDurationSec(resolvedTrack.durationSec || 0);
-          playUrl = `${base}/stream?videoId=${encodeURIComponent(vid)}&maxBitrate=${maxBitrate}`;
         }
       }
 
+      if (playSeqRef.current !== myPlaySeq) return;
       const curSettings = desktopSettingsRef.current;
       const effectiveCrossfade = curSettings.automixEnabled ? 5 : curSettings.crossfadeSec;
       crossfadeFiredForTrackRef.current = null;
       preloadedNextVidRef.current = null;
 
-      try {
-        await engine.loadAndPlay(playUrl, opts?.startPosSec || 0, opts?.autoPlay !== false, loudnessDb, {
+      const startEnginePlayback = async (targetUrl: string) => {
+        await engine.loadAndPlay(targetUrl, opts?.startPosSec || 0, opts?.autoPlay !== false, loudnessDb, {
           crossfadeSec: effectiveCrossfade,
           replayGainTrackDb: resolvedTrack.replayGainTrackDb ?? null,
           replayGainAlbumDb: resolvedTrack.replayGainAlbumDb ?? null,
           isAlbumContext: Boolean(label && !/radio|search|liked/i.test(label)),
         });
+      };
+
+      try {
+        await startEnginePlayback(playUrl);
+        if (playSeqRef.current !== myPlaySeq) return;
         setIsPlaying(opts?.autoPlay !== false);
         void window.audra.getCachedSongs?.().then((c) => {
           if (c) setCachedSongsInfo({ count: c.items.length, totalMb: c.totalMb });
         });
-      } catch {
-        setIsPlaying(false);
-        showToast(`Playback failed for "${track.title}"`);
+      } catch (firstErr: any) {
+        if (playSeqRef.current !== myPlaySeq) return;
+        if (firstErr?.name === "AbortError") {
+          setIsLoadingStream(false);
+          return;
+        }
+        // Auto-retry once with a freshly resolved YouTube URL (handles expired CDN signatures / stale cache)
+        let recovered = false;
+        if (resolvedTrack.youtubeVideoId) {
+          try {
+            const maxBitrate = streamingMaxBitrate(desktopSettingsRef.current.streamingQuality);
+            const freshInfo = await window.audra.resolveStream(resolvedTrack.youtubeVideoId, true, maxBitrate);
+            if (playSeqRef.current !== myPlaySeq) return;
+            if (freshInfo) {
+              const freshUrl = `${base}/stream?videoId=${encodeURIComponent(resolvedTrack.youtubeVideoId)}&maxBitrate=${maxBitrate}&refresh=1`;
+              await startEnginePlayback(freshUrl);
+              if (playSeqRef.current !== myPlaySeq) return;
+              recovered = true;
+              setIsPlaying(opts?.autoPlay !== false);
+            }
+          } catch {
+            recovered = false;
+          }
+        }
+        if (!recovered) {
+          setIsPlaying(false);
+          const reason = firstErr?.name === "NotAllowedError" ? " (audio permission blocked)" : "";
+          showToast(`Playback failed for "${resolvedTrack.title}"${reason}`);
+        }
       } finally {
-        setIsLoadingStream(false);
+        if (playSeqRef.current === myPlaySeq) {
+          setIsLoadingStream(false);
+        }
       }
 
       if (nextQueue.length === 0 && resolvedTrack.youtubeVideoId) {
@@ -1237,6 +1313,8 @@ export default function App() {
     const unsubs = [
       window.audra.onConnectState(setConnectState),
       window.audra.onRemoteStateUpdate((ev) => {
+        // Ignore stale in-flight phone STATE_UPDATEs while this PC is actively taking over playback
+        if (Date.now() < localTakeoverGraceUntilRef.current) return;
         if (!engine.audio.paused) engine.pause();
         const remoteTrack = fromWireTrack(ev.track);
         const elapsedSec = ev.isPlaying
@@ -1266,11 +1344,14 @@ export default function App() {
           pullFallbackTimerRef.current = null;
         }
         const myId = stateRef.current.connectState?.myDeviceId;
-        if (ev.targetDeviceId !== myId) {
+        const isForMe = Boolean(ev.isTargetMe) || (Boolean(myId) && ev.targetDeviceId === myId);
+        if (!isForMe) {
+          localTakeoverGraceUntilRef.current = 0;
           engine.pause();
           setIsPlaying(Boolean(ev.isPlaying));
           return;
         }
+        localTakeoverGraceUntilRef.current = Date.now() + 8_000;
         const incoming = fromWireTrack(ev.track);
         if (!incoming) return;
         const incomingQueue = (ev.queue || []).map(fromWireTrack).filter(Boolean) as DesktopTrack[];

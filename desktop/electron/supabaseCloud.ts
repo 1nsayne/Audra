@@ -87,6 +87,7 @@ export interface AudraCloudCallbacks {
     fromDeviceId: string;
     fromDeviceName: string;
     targetDeviceId: string;
+    isTargetMe: boolean;
     track: ConnectTrackWire | null;
     isPlaying: boolean;
     positionMs: number;
@@ -1039,7 +1040,7 @@ h1{font-size:20px;margin:0 0 8px}p{font-size:13px;color:#a1a1aa;margin:0;line-he
   public setLocalAsActive(): void {
     this.activeDeviceId = this.myDeviceId;
     this.activeDeviceName = this.myDeviceName;
-    this.localClaimGraceUntilMs = Date.now() + 3_500;
+    this.localClaimGraceUntilMs = Date.now() + 8_000;
     this.latestLocalState = {
       ...this.latestLocalState,
       isActivePlayer: true,
@@ -1632,10 +1633,11 @@ h1{font-size:20px;margin:0 0 8px}p{font-size:13px;color:#a1a1aa;margin:0;line-he
       }
       case "TRANSFER_PLAYBACK": {
         const targetId = String(msg.targetDeviceId || "");
-        if (targetId === this.myDeviceId) {
+        const isTargetMe = targetId === this.myDeviceId;
+        if (isTargetMe) {
           this.activeDeviceId = this.myDeviceId;
           this.activeDeviceName = this.myDeviceName;
-          this.localClaimGraceUntilMs = Date.now() + 3_500;
+          this.localClaimGraceUntilMs = Date.now() + 8_000;
           this.latestLocalState = {
             ...this.latestLocalState,
             isActivePlayer: true,
@@ -1657,6 +1659,7 @@ h1{font-size:20px;margin:0 0 8px}p{font-size:13px;color:#a1a1aa;margin:0;line-he
           fromDeviceId: senderId,
           fromDeviceName: senderName,
           targetDeviceId: targetId,
+          isTargetMe,
           track: this.parseWireTrack(msg.track),
           isPlaying: msg.isPlaying !== false,
           positionMs: Math.max(0, Number(msg.positionMs) || 0),

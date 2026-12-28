@@ -33,6 +33,8 @@ export class AudraDesktopAudioEngine {
   private spatialEnabled = false;
   private skipSilenceEnabled = false;
   private sleepFadeMultiplier = 1.0;
+  private preferredOutputDeviceId = "";
+  private pendingStartSeekCleanup: (() => void) | null = null;
 
   private trackLoudnessDb: number | null = null;
   private trackReplayGainTrackDb: number | null = null;
@@ -57,6 +59,15 @@ export class AudraDesktopAudioEngine {
     this.secondaryAudio.volume = 0.8;
 
     this.startSilenceMonitor();
+
+    // Auto-recover if a Bluetooth headset disconnects from Windows (e.g. switched to phone!)
+    if (typeof navigator !== "undefined" && navigator.mediaDevices?.addEventListener) {
+      navigator.mediaDevices.addEventListener("devicechange", () => {
+        if (this.preferredOutputDeviceId) {
+          void this.setOutputDevice(this.preferredOutputDeviceId);
+        }
+      });
+    }
   }
 
   private getActiveElement(): HTMLAudioElement {
@@ -175,6 +186,9 @@ export class AudraDesktopAudioEngine {
     this.fftData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     this.timeData = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
     this.applyNormalizationGain();
+    if (this.preferredOutputDeviceId) {
+      void this.setOutputDevice(this.preferredOutputDeviceId);
+    }
   }
 
   private cancelPendingPause(): void {
@@ -296,30 +310,66 @@ export class AudraDesktopAudioEngine {
       }
     }
 
+    if (this.pendingStartSeekCleanup) {
+      this.pendingStartSeekCleanup();
+      this.pendingStartSeekCleanup = null;
+    }
+
     this.audio.src = url;
     this.audio.load();
 
     if (startTimeSec > 0.5) {
-      await new Promise<void>((resolve) => {
-        const onMeta = () => {
-          this.audio.removeEventListener("loadedmetadata", onMeta);
-          this.audio.removeEventListener("error", onMeta);
-          try {
-            if (Number.isFinite(this.audio.duration) && startTimeSec < this.audio.duration) {
-              this.audio.currentTime = startTimeSec;
-            }
-          } catch {
-            // ignore
+      const applyStartSeek = () => {
+        try {
+          if (Number.isFinite(this.audio.duration) && startTimeSec < this.audio.duration - 0.5) {
+            this.audio.currentTime = startTimeSec;
+            return true;
           }
+        } catch {
+          // ignore
+        }
+        return false;
+      };
+
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          this.audio.removeEventListener("loadedmetadata", onMeta);
+          this.audio.removeEventListener("canplay", onMeta);
+          this.audio.removeEventListener("error", onErr);
           resolve();
         };
+        const onMeta = () => {
+          applyStartSeek();
+          done();
+        };
+        const onErr = () => done();
         this.audio.addEventListener("loadedmetadata", onMeta, { once: true });
-        this.audio.addEventListener("error", onMeta, { once: true });
-        setTimeout(resolve, 1800);
+        this.audio.addEventListener("canplay", onMeta, { once: true });
+        this.audio.addEventListener("error", onErr, { once: true });
+        timer = setTimeout(() => {
+          // If metadata is still arriving on slow Wi-Fi, seek automatically once it arrives
+          if (!applyStartSeek()) {
+            const lateSeek = () => {
+              applyStartSeek();
+              this.pendingStartSeekCleanup = null;
+            };
+            this.audio.addEventListener("loadedmetadata", lateSeek, { once: true });
+            this.pendingStartSeekCleanup = () => this.audio.removeEventListener("loadedmetadata", lateSeek);
+          }
+          done();
+        }, 6000);
       });
     }
 
     if (autoPlay) {
+      if (this.ctx && this.ctx.state === "suspended") {
+        await this.ctx.resume().catch(() => {});
+      }
       if (this.ctx && this.deckGainA) {
         const now = this.ctx.currentTime;
         this.deckGainA.gain.cancelScheduledValues(now);
@@ -340,7 +390,17 @@ export class AudraDesktopAudioEngine {
         this.fadeGain.gain.cancelScheduledValues(this.ctx.currentTime);
         this.fadeGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
       }
-      await this.audio.play();
+      try {
+        await this.audio.play();
+      } catch (err: any) {
+        if (err?.name === "AbortError") throw err;
+        // Recover from disconnected Bluetooth / changed Windows default audio endpoint
+        await this.setOutputDevice("default");
+        if (this.ctx && this.ctx.state === "suspended") {
+          await this.ctx.resume().catch(() => {});
+        }
+        await this.audio.play();
+      }
     } else {
       this.audio.pause();
     }
@@ -375,16 +435,29 @@ export class AudraDesktopAudioEngine {
   }
 
   public async setOutputDevice(deviceId: string): Promise<boolean> {
-    const id = deviceId === "default" ? "" : deviceId;
-    try {
+    const id = !deviceId || deviceId === "default" ? "" : deviceId;
+    this.preferredOutputDeviceId = id;
+    const applySink = async (sinkId: string) => {
       const a1 = this.audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
       const a2 = this.secondaryAudio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
-      if (typeof a1.setSinkId === "function") await a1.setSinkId(id);
-      if (typeof a2.setSinkId === "function") await a2.setSinkId(id);
+      if (typeof a1.setSinkId === "function") await a1.setSinkId(sinkId);
+      if (typeof a2.setSinkId === "function") await a2.setSinkId(sinkId);
       const ctxAny = this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
-      if (ctxAny && typeof ctxAny.setSinkId === "function") await ctxAny.setSinkId(id);
+      if (ctxAny && typeof ctxAny.setSinkId === "function") await ctxAny.setSinkId(sinkId);
+    };
+    try {
+      await applySink(id);
       return true;
     } catch {
+      // Stale/disconnected device (e.g. Bluetooth headset moved to phone) -> fall back to Windows default output
+      if (id !== "") {
+        this.preferredOutputDeviceId = "";
+        try {
+          await applySink("");
+        } catch {
+          // ignore
+        }
+      }
       return false;
     }
   }
@@ -392,6 +465,9 @@ export class AudraDesktopAudioEngine {
   public async play(): Promise<void> {
     this.ensureGraph();
     this.cancelPendingPause();
+    if (this.ctx && this.ctx.state === "suspended") {
+      await this.ctx.resume().catch(() => {});
+    }
     if (this.fadeDurationMs > 0 && this.fadeGain && this.ctx) {
       const now = this.ctx.currentTime;
       this.fadeGain.gain.cancelScheduledValues(now);
@@ -401,7 +477,16 @@ export class AudraDesktopAudioEngine {
       this.fadeGain.gain.cancelScheduledValues(this.ctx.currentTime);
       this.fadeGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
     }
-    await this.audio.play();
+    try {
+      await this.audio.play();
+    } catch (err: any) {
+      if (err?.name === "AbortError") throw err;
+      await this.setOutputDevice("default");
+      if (this.ctx && this.ctx.state === "suspended") {
+        await this.ctx.resume().catch(() => {});
+      }
+      await this.audio.play();
+    }
   }
 
   public pause(): void {

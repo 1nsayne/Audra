@@ -4,6 +4,9 @@ import http from "node:http";
 import https from "node:https";
 import path from "node:path";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeTheme, session, shell } from "electron";
+
+// Allow seamless remote Audra Connect handoff (Phone -> PC) without Chromium blocking audio.play()
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 import { AudraAuthStore } from "./authStore";
 import { AudraSupabaseCloud } from "./supabaseCloud";
 import {
@@ -681,7 +684,7 @@ function startAudioProxy(): Promise<number> {
           Range: req.headers.range || "bytes=0-",
         };
 
-        const proxyUpstream = (targetUrl: string, redirects = 0) => {
+        const proxyUpstream = (targetUrl: string, redirects = 0, retriedRefresh = false) => {
           const mod = targetUrl.startsWith("https:") ? https : http;
           const upReq = mod.get(targetUrl, { headers: upstreamHeaders }, (upRes) => {
             if (
@@ -692,7 +695,20 @@ function startAudioProxy(): Promise<number> {
               redirects < 4
             ) {
               upRes.resume();
-              proxyUpstream(upRes.headers.location, redirects + 1);
+              proxyUpstream(upRes.headers.location, redirects + 1, retriedRefresh);
+              return;
+            }
+            // Transparently refresh expired YouTube signed URLs (403/410) once before failing
+            if ((upRes.statusCode === 403 || upRes.statusCode === 410) && !retriedRefresh && !res.headersSent) {
+              upRes.resume();
+              void resolveAudioStream(videoId, true, "PH", maxBitrateKbps).then((fresh) => {
+                if (fresh?.streamUrl && !res.writableEnded) {
+                  proxyUpstream(fresh.streamUrl, 0, true);
+                } else if (!res.headersSent) {
+                  res.writeHead(502);
+                  res.end("Stream expired");
+                }
+              });
               return;
             }
             const headers: Record<string, string | string[]> = {
