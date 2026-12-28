@@ -174,7 +174,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition hover:scale-110 cursor-pointer"
                 style={{
                   backgroundColor: isFavorite ? accentHex : "transparent",
-                  color: isFavorite ? "#000000" : "#B3B3B3",
+                  color: isFavorite ? "#000000" : "var(--audra-icon)",
                 }}
                 title={isFavorite ? "Saved to Liked Songs" : "Add to Liked Songs"}
               >
@@ -195,7 +195,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <button
               onClick={onToggleShuffle}
               className="p-1 transition cursor-pointer hover:text-white"
-              style={{ color: shuffle ? accentHex : "#B3B3B3" }}
+              style={{ color: shuffle ? accentHex : "var(--audra-icon)" }}
               title="Shuffle"
             >
               <Shuffle className="w-4 h-4" />
@@ -233,7 +233,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <button
               onClick={onCycleRepeat}
               className="p-1 transition cursor-pointer hover:text-white"
-              style={{ color: repeatMode !== "OFF" ? accentHex : "#B3B3B3" }}
+              style={{ color: repeatMode !== "OFF" ? accentHex : "var(--audra-icon)" }}
               title={`Repeat: ${repeatMode}`}
             >
               {repeatMode === "ONE" ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
@@ -273,7 +273,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             onClick={onOpenStudio}
             disabled={!track}
             className="p-1.5 hover:text-white disabled:opacity-30 transition cursor-pointer"
-            style={{ color: studioOpen && studioFocus === "VISUAL" ? accentHex : "#B3B3B3" }}
+            style={{ color: studioOpen && studioFocus === "VISUAL" ? accentHex : "var(--audra-icon)" }}
             title="Audra Visualizers (Vinyl / Clear CD / Cassette / 512-pt FFT)"
           >
             <Disc3 className="w-4 h-4" />
@@ -281,7 +281,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={onOpenLyrics}
             className="p-1.5 hover:text-white transition cursor-pointer"
-            style={{ color: studioOpen && studioFocus === "LYRICS" ? accentHex : "#B3B3B3" }}
+            style={{ color: studioOpen && studioFocus === "LYRICS" ? accentHex : "var(--audra-icon)" }}
             title="Synced Lyrics"
           >
             <Mic2 className="w-4 h-4" />
@@ -289,7 +289,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={onOpenQueue}
             className="p-1.5 hover:text-white transition cursor-pointer"
-            style={{ color: queueActive ? accentHex : "#B3B3B3" }}
+            style={{ color: queueActive ? accentHex : "var(--audra-icon)" }}
             title="Queue"
           >
             <ListMusic className="w-4 h-4" />
@@ -298,7 +298,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <button
               onClick={onCycleSleepTimer}
               className="px-1.5 py-1 rounded-full hover:text-white transition cursor-pointer flex items-center gap-1 text-[10px] font-bold tabular-nums"
-              style={{ color: sleepTimerRemainingSec ? accentHex : "#B3B3B3" }}
+              style={{ color: sleepTimerRemainingSec ? accentHex : "var(--audra-icon)" }}
               title={
                 sleepTimerRemainingSec
                   ? `Sleep Timer: ${Math.ceil(sleepTimerRemainingSec / 60)}m remaining (click to change)`
@@ -312,7 +312,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={onOpenEq}
             className="p-1.5 hover:text-white transition cursor-pointer"
-            style={{ color: eqOpen ? accentHex : "#B3B3B3" }}
+            style={{ color: eqOpen ? accentHex : "var(--audra-icon)" }}
             title="10-Band DSP Equalizer"
           >
             <SlidersHorizontal className="w-4 h-4" />
@@ -344,7 +344,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={onToggleRightPanel}
             className="p-1.5 transition cursor-pointer hover:text-white"
-            style={{ color: rightPanelOpen ? accentHex : "#B3B3B3" }}
+            style={{ color: rightPanelOpen ? accentHex : "var(--audra-icon)" }}
             title="Toggle Now Playing Panel"
           >
             <PanelRight className="w-4 h-4" />

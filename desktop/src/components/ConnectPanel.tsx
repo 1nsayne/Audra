@@ -110,7 +110,7 @@ export const ConnectPanel: React.FC<ConnectPanelProps> = ({
                   style={
                     pcIsActive
                       ? { backgroundColor: accentHex, color: "#000000" }
-                      : { backgroundColor: "rgba(255,255,255,0.08)", color: "#E4E4E7" }
+                      : { backgroundColor: "var(--audra-chip)", color: "var(--audra-text)" }
                   }
                 >
                   <Laptop2 className="w-5 h-5" />
@@ -163,7 +163,7 @@ export const ConnectPanel: React.FC<ConnectPanelProps> = ({
                     style={
                       active
                         ? { backgroundColor: `${accentHex}22`, borderColor: `${accentHex}73` }
-                        : { backgroundColor: "rgba(255,255,255,0.04)", borderColor: "rgba(255,255,255,0.08)" }
+                        : { backgroundColor: "var(--audra-elevated)", borderColor: "var(--audra-border)" }
                     }
                   >
                     <div className="flex items-center gap-3.5">
@@ -172,7 +172,7 @@ export const ConnectPanel: React.FC<ConnectPanelProps> = ({
                         style={
                           active
                             ? { backgroundColor: accentHex, color: "#000000" }
-                            : { backgroundColor: "rgba(255,255,255,0.08)", color: "#E4E4E7" }
+                            : { backgroundColor: "var(--audra-chip)", color: "var(--audra-text)" }
                         }
                       >
                         {isMobilePeer ? <Smartphone className="w-5 h-5" /> : <Laptop2 className="w-5 h-5" />}

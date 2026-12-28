@@ -1211,7 +1211,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-40 rounded-xl bg-[#050507] text-white overflow-hidden flex flex-col">
+    <div className="audra-studio-stage absolute inset-0 z-40 rounded-xl bg-[#050507] text-white overflow-hidden flex flex-col">
       {/* Dynamic Player Background (Gradient, Blurred Art, Music Reactive, Spotlight, Subtle, Solid) */}
       {renderPlayerBackground()}
 

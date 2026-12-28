@@ -215,7 +215,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-1 transition hover:scale-105 cursor-pointer"
                   style={{
                     backgroundColor: isFavorite ? accentHex : "rgba(255,255,255,0.1)",
-                    color: isFavorite ? "#000000" : "#B3B3B3",
+                    color: isFavorite ? "#000000" : "var(--audra-icon)",
                   }}
                   title={isFavorite ? "Remove from Liked Songs" : "Save to Liked Songs"}
                 >
@@ -409,12 +409,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           >
             <Laptop2
               className="w-5 h-5 shrink-0"
-              style={{ color: !isControllingRemote ? accentHex : "#B3B3B3" }}
+              style={{ color: !isControllingRemote ? accentHex : "var(--audra-icon)" }}
             />
             <div className="min-w-0 flex-1">
               <div
                 className="text-[13.5px] font-bold truncate"
-                style={{ color: !isControllingRemote ? accentHex : "#FFFFFF" }}
+                style={{ color: !isControllingRemote ? accentHex : "var(--audra-text)" }}
               >
                 {connectState?.myDeviceName || "This Windows PC"}
               </div>
@@ -454,18 +454,18 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     {isMobilePeer ? (
                       <Smartphone
                         className="w-5 h-5 shrink-0"
-                        style={{ color: active ? accentHex : "#B3B3B3" }}
+                        style={{ color: active ? accentHex : "var(--audra-icon)" }}
                       />
                     ) : (
                       <Laptop2
                         className="w-5 h-5 shrink-0"
-                        style={{ color: active ? accentHex : "#B3B3B3" }}
+                        style={{ color: active ? accentHex : "var(--audra-icon)" }}
                       />
                     )}
                     <div className="min-w-0 flex-1">
                       <div
                         className="text-[13.5px] font-bold truncate"
-                        style={{ color: active ? accentHex : "#FFFFFF" }}
+                        style={{ color: active ? accentHex : "var(--audra-text)" }}
                       >
                         {peer.name}
                       </div>

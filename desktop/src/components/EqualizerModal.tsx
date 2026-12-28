@@ -76,7 +76,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                   style={
                     isSelected
                       ? { backgroundColor: accentHex, color: "#000000" }
-                      : { backgroundColor: "rgba(255,255,255,0.07)", color: "#E4E4E7" }
+                      : { backgroundColor: "var(--audra-chip)", color: "var(--audra-text)" }
                   }
                 >
                   {p.name}

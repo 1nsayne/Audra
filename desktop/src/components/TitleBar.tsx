@@ -241,7 +241,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             }}
             className="relative h-8 px-2.5 rounded-full flex items-center gap-1.5 text-xs font-semibold transition cursor-pointer hover:bg-white/[0.08]"
             style={{
-              color: isControllingRemote ? accentHex : "#D4D4D8",
+              color: isControllingRemote ? accentHex : "var(--audra-icon)",
             }}
             title={
               isControllingRemote
@@ -301,7 +301,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                   style={
                     !isControllingRemote
                       ? { backgroundColor: accentHex, color: "#000000" }
-                      : { backgroundColor: "rgba(255,255,255,0.08)", color: "#D4D4D8" }
+                      : { backgroundColor: "var(--audra-chip)", color: "var(--audra-icon)" }
                   }
                 >
                   <Laptop2 className="w-4 h-4" />
@@ -349,7 +349,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                           style={
                             active
                               ? { backgroundColor: accentHex, color: "#000000" }
-                              : { backgroundColor: "rgba(255,255,255,0.08)", color: "#D4D4D8" }
+                              : { backgroundColor: "var(--audra-chip)", color: "var(--audra-icon)" }
                           }
                         >
                           {isMobilePeer ? <Smartphone className="w-4 h-4" /> : <Laptop2 className="w-4 h-4" />}

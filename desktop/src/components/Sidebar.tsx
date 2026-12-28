@@ -128,7 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <button
           onClick={() => onSelectTab("LIKED")}
-          className={`w-12 h-12 rounded-lg bg-gradient-to-br from-indigo-600 via-violet-600 to-teal-300 flex items-center justify-center transition cursor-pointer ${
+          className={`audra-keep-white w-12 h-12 rounded-lg bg-gradient-to-br from-indigo-600 via-violet-600 to-teal-300 flex items-center justify-center transition cursor-pointer ${
             activeTab === "LIKED" ? "ring-2 ring-white" : "opacity-90 hover:opacity-100"
           }`}
           title={`Liked Songs (${likedTracks.length})`}
@@ -138,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <button
           onClick={() => onSelectTab("LOCAL")}
-          className={`w-12 h-12 rounded-lg bg-gradient-to-br from-emerald-700 to-zinc-900 border border-white/10 flex items-center justify-center transition cursor-pointer ${
+          className={`audra-keep-white w-12 h-12 rounded-lg bg-gradient-to-br from-emerald-700 to-zinc-900 border border-white/10 flex items-center justify-center transition cursor-pointer ${
             activeTab === "LOCAL" ? "ring-2 ring-white" : "opacity-90 hover:opacity-100"
           }`}
           title={`Local Hi-Res (${localTracks.length})`}
@@ -284,7 +284,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
         {/* Sign-in Promo Card — shown ONLY when signed out (no redundant Connect banner once signed in!) */}
         {!promoDismissed && !isSignedIn && filter === "ALL" && (
-          <div className="relative mx-1.5 mb-2.5 rounded-xl bg-gradient-to-br from-[#372863] via-[#261D46] to-[#1A1629] p-3.5 overflow-hidden border border-white/[0.06]">
+          <div className="audra-keep-white relative mx-1.5 mb-2.5 rounded-xl bg-gradient-to-br from-[#372863] via-[#261D46] to-[#1A1629] p-3.5 overflow-hidden border border-white/[0.06]">
             <button
               onClick={() => setPromoDismissed(true)}
               className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-black/30 cursor-pointer"
@@ -322,13 +322,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               activeTab === "LIKED" ? "bg-white/[0.11]" : "hover:bg-white/[0.06]"
             }`}
           >
-            <div className="w-12 h-12 rounded-md bg-gradient-to-br from-[#450AF5] via-[#6B3DF5] to-[#C4EFD9] flex items-center justify-center shrink-0">
+            <div className="audra-keep-white w-12 h-12 rounded-md bg-gradient-to-br from-[#450AF5] via-[#6B3DF5] to-[#C4EFD9] flex items-center justify-center shrink-0">
               <Heart className="w-5 h-5 text-white" fill="white" />
             </div>
             <div className="min-w-0 flex-1">
               <div
                 className="text-[14px] font-semibold truncate"
-                style={{ color: activeTab === "LIKED" ? accentHex : "#FFFFFF" }}
+                style={{ color: activeTab === "LIKED" ? accentHex : "var(--audra-text)" }}
               >
                 Liked Songs
               </div>
@@ -349,7 +349,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
           >
             <div
-              className="w-12 h-12 rounded-md border border-white/10 flex items-center justify-center shrink-0"
+              className="audra-keep-white w-12 h-12 rounded-md border border-white/10 flex items-center justify-center shrink-0"
               style={{ background: `linear-gradient(135deg, ${accentHex}66 0%, #18181d 100%)` }}
             >
               <HardDrive className="w-5 h-5 text-white" />
@@ -407,7 +407,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 : "hover:bg-white/[0.06]"
             }`}
           >
-            <div className="w-12 h-12 rounded-md bg-gradient-to-br from-rose-600 to-red-900 flex items-center justify-center shrink-0">
+            <div className="audra-keep-white w-12 h-12 rounded-md bg-gradient-to-br from-rose-600 to-red-900 flex items-center justify-center shrink-0">
               <Heart className="w-5 h-5 text-white" fill="white" />
             </div>
             <div className="min-w-0 flex-1">
@@ -417,7 +417,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   color:
                     activeTab === "COLLECTION" && activeCollectionId === "yt_liked_songs"
                       ? accentHex
-                      : "#FFFFFF",
+                      : "var(--audra-text)",
                 }}
               >
                 YT Music Liked Songs
@@ -445,7 +445,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <ArtworkImg src={pl.artworkUrl} alt="" className="w-full h-full object-cover" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[14px] font-semibold truncate" style={{ color: isSel ? accentHex : "#FFFFFF" }}>
+                  <div className="text-[14px] font-semibold truncate" style={{ color: isSel ? accentHex : "var(--audra-text)" }}>
                     {pl.title}
                   </div>
                   <div className="text-xs text-[#A7A7A7] truncate mt-0.5">YouTube Music · {pl.subtitle}</div>
@@ -470,7 +470,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <ArtworkImg src={pl.artworkUrl} alt="" className="w-full h-full object-cover" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[14px] font-semibold truncate" style={{ color: isSel ? accentHex : "#FFFFFF" }}>
+                  <div className="text-[14px] font-semibold truncate" style={{ color: isSel ? accentHex : "var(--audra-text)" }}>
                     {pl.title}
                   </div>
                   <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{pl.subtitle}</div>
@@ -511,7 +511,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="min-w-0 flex-1">
                   <div
                     className="text-[14px] font-semibold truncate"
-                    style={{ color: isSel ? accentHex : "#FFFFFF" }}
+                    style={{ color: isSel ? accentHex : "var(--audra-text)" }}
                   >
                     {pl.name}
                   </div>
@@ -560,7 +560,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="min-w-0 flex-1">
                   <div
                     className="text-[14px] font-semibold truncate"
-                    style={{ color: isSel ? accentHex : "#FFFFFF" }}
+                    style={{ color: isSel ? accentHex : "var(--audra-text)" }}
                   >
                     {c.title}
                   </div>
@@ -592,7 +592,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="min-w-0 flex-1">
                   <div
                     className="text-[14px] font-semibold truncate"
-                    style={{ color: isSel ? accentHex : "#FFFFFF" }}
+                    style={{ color: isSel ? accentHex : "var(--audra-text)" }}
                   >
                     {rel.title}
                   </div>

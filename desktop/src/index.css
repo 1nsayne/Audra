@@ -6,51 +6,60 @@
   color-scheme: dark;
   --audra-accent: #1ed760;
   --audra-bg: #000000;
-  --audra-surface: #0e0e11;
-  --audra-elevated: #18181d;
-  --audra-chip: #1f1f25;
+  --audra-surface: #0d0d10;
+  --audra-elevated: #17171c;
+  --audra-chip: #202027;
+  --audra-chip-hover: #2a2a33;
   --audra-text: #f6f7fb;
-  --audra-text-secondary: #9a9aa2;
-  --audra-border: rgba(255, 255, 255, 0.10);
-  --audra-divider: #222228;
+  --audra-text-secondary: #9a9aa6;
+  --audra-icon: #b3b3be;
+  --audra-border: rgba(255, 255, 255, 0.09);
+  --audra-divider: #202027;
   --audra-scroll-thumb: rgba(255, 255, 255, 0.16);
   --audra-scroll-hover: rgba(255, 255, 255, 0.34);
   --audra-slider-track: rgba(255, 255, 255, 0.22);
   --audra-slider-thumb: #ffffff;
+  --audra-panel-shadow: none;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
   --audra-accent: #1ed760;
-  --audra-bg: #121216;
-  --audra-surface: #1b1b21;
-  --audra-elevated: #25252d;
-  --audra-chip: #2b2b34;
-  --audra-text: #f6f7fb;
-  --audra-text-secondary: #a1a1aa;
-  --audra-border: rgba(255, 255, 255, 0.11);
-  --audra-divider: #2c2c35;
+  --audra-bg: #101218;
+  --audra-surface: #191c25;
+  --audra-elevated: #222633;
+  --audra-chip: #2b3040;
+  --audra-chip-hover: #353b4f;
+  --audra-text: #f4f6fb;
+  --audra-text-secondary: #9fa5ba;
+  --audra-icon: #b5bbd0;
+  --audra-border: rgba(255, 255, 255, 0.09);
+  --audra-divider: #2a2f3e;
   --audra-scroll-thumb: rgba(255, 255, 255, 0.18);
   --audra-scroll-hover: rgba(255, 255, 255, 0.36);
   --audra-slider-track: rgba(255, 255, 255, 0.24);
   --audra-slider-thumb: #ffffff;
+  --audra-panel-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
   --audra-accent: #16a34a;
-  --audra-bg: #f3f3f6;
+  --audra-bg: #efeff4;
   --audra-surface: #ffffff;
-  --audra-elevated: #eaeaf0;
-  --audra-chip: #e4e4ec;
-  --audra-text: #111114;
-  --audra-text-secondary: #5c5c66;
-  --audra-border: rgba(17, 17, 20, 0.10);
-  --audra-divider: #e0e0e7;
-  --audra-scroll-thumb: rgba(17, 17, 20, 0.18);
-  --audra-scroll-hover: rgba(17, 17, 20, 0.36);
-  --audra-slider-track: rgba(17, 17, 20, 0.18);
-  --audra-slider-thumb: #111114;
+  --audra-elevated: #f4f5f8;
+  --audra-chip: #e5e6ee;
+  --audra-chip-hover: #d8dae5;
+  --audra-text: #111218;
+  --audra-text-secondary: #585a6a;
+  --audra-icon: #474957;
+  --audra-border: rgba(17, 18, 24, 0.10);
+  --audra-divider: #e2e3ec;
+  --audra-scroll-thumb: rgba(17, 18, 24, 0.18);
+  --audra-scroll-hover: rgba(17, 18, 24, 0.36);
+  --audra-slider-track: rgba(17, 18, 24, 0.18);
+  --audra-slider-thumb: #111218;
+  --audra-panel-shadow: 0 1px 3px rgba(17, 18, 24, 0.06), 0 0 0 1px rgba(17, 18, 24, 0.06);
 }
 
 * {
@@ -98,7 +107,10 @@ body {
   font-size: 17px;
 }
 
-/* Global Light Theme contrast harmonization across Tailwind dark utility classes */
+/* =============================================================================
+   1. LIGHT MODE — Crisp Porcelain / macOS-Grade Contrast Across Every Surface
+   ============================================================================= */
+
 :root[data-theme="light"] .bg-black,
 :root[data-theme="light"] .bg-\[\#0A0A0D\],
 :root[data-theme="light"] .bg-\[\#0D0F14\] {
@@ -113,12 +125,44 @@ body {
   background-color: var(--audra-surface) !important;
 }
 
+:root[data-theme="light"] aside.bg-\[\#121212\],
+:root[data-theme="light"] main.bg-\[\#121212\] {
+  box-shadow: var(--audra-panel-shadow);
+}
+
 :root[data-theme="light"] .bg-\[\#1C1C1C\],
+:root[data-theme="light"] .bg-\[\#1D1D1D\],
 :root[data-theme="light"] .bg-\[\#1F1F1F\],
 :root[data-theme="light"] .bg-\[\#222222\],
-:root[data-theme="light"] .bg-\[\#242424\],
-:root[data-theme="light"] .bg-\[\#282828\] {
+:root[data-theme="light"] .bg-\[\#242424\] {
   background-color: var(--audra-elevated) !important;
+}
+
+:root[data-theme="light"] .bg-\[\#232323\],
+:root[data-theme="light"] .bg-\[\#282828\],
+:root[data-theme="light"] .bg-\[\#2A2A2A\] {
+  background-color: var(--audra-chip) !important;
+}
+
+:root[data-theme="light"] .hover\:bg-\[\#282828\]:hover,
+:root[data-theme="light"] .hover\:bg-\[\#2A2A2A\]:hover,
+:root[data-theme="light"] .hover\:bg-\[\#2E2E2E\]:hover,
+:root[data-theme="light"] .focus-within\:bg-\[\#2A2A2A\]:focus-within {
+  background-color: var(--audra-chip-hover) !important;
+}
+
+/* Light inputs & segmented control wells */
+:root[data-theme="light"] .bg-black\/20,
+:root[data-theme="light"] .bg-black\/25,
+:root[data-theme="light"] .bg-black\/30,
+:root[data-theme="light"] .bg-black\/40 {
+  background-color: var(--audra-chip) !important;
+}
+
+:root[data-theme="light"] .hover\:bg-black\/30:hover,
+:root[data-theme="light"] .hover\:bg-black\/35:hover,
+:root[data-theme="light"] .hover\:bg-black\/40:hover {
+  background-color: var(--audra-chip-hover) !important;
 }
 
 :root[data-theme="light"] .bg-white\/\[0\.02\],
@@ -126,40 +170,90 @@ body {
 :root[data-theme="light"] .bg-white\/\[0\.04\],
 :root[data-theme="light"] .bg-white\/\[0\.05\],
 :root[data-theme="light"] .bg-white\/\[0\.06\],
+:root[data-theme="light"] .bg-white\/\[0\.07\],
 :root[data-theme="light"] .bg-white\/\[0\.08\],
 :root[data-theme="light"] .bg-white\/\[0\.10\],
-:root[data-theme="light"] .bg-white\/10 {
-  background-color: rgba(17, 17, 20, 0.05) !important;
+:root[data-theme="light"] .bg-white\/\[0\.11\],
+:root[data-theme="light"] .bg-white\/\[0\.12\],
+:root[data-theme="light"] .bg-white\/10,
+:root[data-theme="light"] .bg-white\/12,
+:root[data-theme="light"] .bg-white\/15 {
+  background-color: rgba(17, 18, 24, 0.055) !important;
 }
 
 :root[data-theme="light"] .hover\:bg-white\/\[0\.06\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.07\]:hover,
 :root[data-theme="light"] .hover\:bg-white\/\[0\.08\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.1\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.10\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.12\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.14\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.15\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.16\]:hover,
 :root[data-theme="light"] .hover\:bg-white\/10:hover,
 :root[data-theme="light"] .hover\:bg-white\/15:hover {
-  background-color: rgba(17, 17, 20, 0.09) !important;
+  background-color: rgba(17, 18, 24, 0.10) !important;
 }
 
-:root[data-theme="light"] .text-white {
+/* Light typography & icon contrast */
+:root[data-theme="light"] .text-white,
+:root[data-theme="light"] .text-white\/90,
+:root[data-theme="light"] .text-white\/85,
+:root[data-theme="light"] .text-white\/80,
+:root[data-theme="light"] .hover\:text-white:hover {
   color: var(--audra-text) !important;
 }
 
+:root[data-theme="light"] .text-white\/70,
 :root[data-theme="light"] .text-zinc-200,
-:root[data-theme="light"] .text-zinc-300 {
-  color: #27272e !important;
+:root[data-theme="light"] .text-zinc-200\/80,
+:root[data-theme="light"] .text-zinc-300,
+:root[data-theme="light"] .hover\:text-zinc-200:hover {
+  color: #2c2e38 !important;
 }
 
 :root[data-theme="light"] .text-zinc-400,
-:root[data-theme="light"] .text-zinc-500 {
+:root[data-theme="light"] .text-zinc-500,
+:root[data-theme="light"] .text-\[\#A7A7A7\],
+:root[data-theme="light"] .text-\[\#B3B3B3\] {
   color: var(--audra-text-secondary) !important;
 }
 
+:root[data-theme="light"] .placeholder-\[\#A7A7A7\]::placeholder,
+:root[data-theme="light"] .placeholder-zinc-400::placeholder,
+:root[data-theme="light"] .placeholder-zinc-500::placeholder {
+  color: #77798a !important;
+}
+
+/* Light borders, dividers & focus rings */
 :root[data-theme="light"] .border-white\/\[0\.05\],
 :root[data-theme="light"] .border-white\/\[0\.06\],
 :root[data-theme="light"] .border-white\/\[0\.07\],
 :root[data-theme="light"] .border-white\/\[0\.08\],
+:root[data-theme="light"] .border-white\/\[0\.09\],
+:root[data-theme="light"] .border-white\/\[0\.1\],
+:root[data-theme="light"] .border-white\/\[0\.10\],
+:root[data-theme="light"] .border-white\/\[0\.12\],
 :root[data-theme="light"] .border-white\/10,
-:root[data-theme="light"] .border-white\/15 {
+:root[data-theme="light"] .border-white\/12,
+:root[data-theme="light"] .border-white\/15,
+:root[data-theme="light"] .border-white\/25 {
   border-color: var(--audra-border) !important;
+}
+
+:root[data-theme="light"] .focus\:border-white\/30:focus,
+:root[data-theme="light"] .focus\:border-white\/35:focus,
+:root[data-theme="light"] .focus\:border-white\/40:focus {
+  border-color: rgba(17, 18, 24, 0.32) !important;
+}
+
+:root[data-theme="light"] .ring-white,
+:root[data-theme="light"] .ring-white\/15,
+:root[data-theme="light"] .ring-white\/20,
+:root[data-theme="light"] .ring-white\/25,
+:root[data-theme="light"] .focus-within\:ring-white\/80:focus-within,
+:root[data-theme="light"] .focus\:ring-white\/50:focus {
+  --tw-ring-color: rgba(17, 18, 24, 0.22) !important;
 }
 
 :root[data-theme="light"] .divide-white\/\[0\.05\] > * + *,
@@ -167,13 +261,81 @@ body {
   border-color: var(--audra-divider) !important;
 }
 
+/* Primary pill buttons (Play/Pause, active filter chips, Sign In) invert cleanly in Light Mode */
 :root[data-theme="light"] .bg-white.text-black {
-  background-color: #111114 !important;
+  background-color: #111218 !important;
+  color: #ffffff !important;
+}
+:root[data-theme="light"] .bg-white.text-black svg {
   color: #ffffff !important;
 }
 
-/* Studio Dark surface harmonization */
-:root[data-theme="dark"] .bg-black {
+/* Preserve white text & icons on vivid colorful cards (Moods, Liked Songs badge, Hero Covers, Sign-In Promo) */
+:root[data-theme="light"] .audra-keep-white,
+:root[data-theme="light"] .audra-keep-white .text-white,
+:root[data-theme="light"] .audra-keep-white .text-white\/80,
+:root[data-theme="light"] .audra-keep-white .text-zinc-200\/80 {
+  color: #ffffff !important;
+}
+:root[data-theme="light"] .audra-keep-white .bg-white.text-black {
+  background-color: #ffffff !important;
+  color: #111218 !important;
+}
+
+/* Preserve dedicated Dark Theater Cinema Stage inside NowPlayingStudio even when Light theme is active */
+:root[data-theme="light"] .audra-studio-stage {
+  background-color: #050507 !important;
+  color: #ffffff !important;
+}
+:root[data-theme="light"] .audra-studio-stage .text-white {
+  color: #ffffff !important;
+}
+:root[data-theme="light"] .audra-studio-stage .text-zinc-200 {
+  color: #e4e4e7 !important;
+}
+:root[data-theme="light"] .audra-studio-stage .text-zinc-300 {
+  color: #d4d4d8 !important;
+}
+:root[data-theme="light"] .audra-studio-stage .text-zinc-400 {
+  color: #a1a1aa !important;
+}
+:root[data-theme="light"] .audra-studio-stage .text-zinc-500 {
+  color: #71717a !important;
+}
+:root[data-theme="light"] .audra-studio-stage .text-white\/35 {
+  color: rgba(255, 255, 255, 0.35) !important;
+}
+:root[data-theme="light"] .audra-studio-stage .hover\:text-white:hover {
+  color: #ffffff !important;
+}
+:root[data-theme="light"] .audra-studio-stage .hover\:text-zinc-200:hover {
+  color: #e4e4e7 !important;
+}
+:root[data-theme="light"] .audra-studio-stage .bg-white\/\[0\.03\],
+:root[data-theme="light"] .audra-studio-stage .bg-white\/\[0\.04\],
+:root[data-theme="light"] .audra-studio-stage .bg-white\/\[0\.08\] {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="light"] .audra-studio-stage .hover\:bg-white\/\[0\.07\]:hover,
+:root[data-theme="light"] .audra-studio-stage .hover\:bg-white\/\[0\.1\]:hover,
+:root[data-theme="light"] .audra-studio-stage .hover\:bg-white\/\[0\.16\]:hover {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+}
+:root[data-theme="light"] .audra-studio-stage .border-white\/\[0\.06\],
+:root[data-theme="light"] .audra-studio-stage .border-white\/\[0\.08\],
+:root[data-theme="light"] .audra-studio-stage .border-white\/\[0\.1\],
+:root[data-theme="light"] .audra-studio-stage .border-white\/\[0\.12\],
+:root[data-theme="light"] .audra-studio-stage .border-white\/15 {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+/* =============================================================================
+   2. STUDIO DARK — Cohesive Slate-Charcoal Audiophile Theme (Distinct from AMOLED)
+   ============================================================================= */
+
+:root[data-theme="dark"] .bg-black,
+:root[data-theme="dark"] .bg-\[\#0A0A0D\],
+:root[data-theme="dark"] .bg-\[\#0D0F14\] {
   background-color: var(--audra-bg) !important;
 }
 
@@ -184,13 +346,43 @@ body {
   background-color: var(--audra-surface) !important;
 }
 
+:root[data-theme="dark"] aside.bg-\[\#121212\],
+:root[data-theme="dark"] main.bg-\[\#121212\] {
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  box-shadow: var(--audra-panel-shadow);
+}
+
 :root[data-theme="dark"] .bg-\[\#181818\],
 :root[data-theme="dark"] .bg-\[\#1C1C1C\],
-:root[data-theme="dark"] .bg-\[\#1F1F1F\] {
+:root[data-theme="dark"] .bg-\[\#1D1D1D\],
+:root[data-theme="dark"] .bg-\[\#1F1F1F\],
+:root[data-theme="dark"] .bg-\[\#222222\],
+:root[data-theme="dark"] .bg-\[\#242424\] {
   background-color: var(--audra-elevated) !important;
 }
 
-/* AMOLED surface harmonization — unify fragmented grays to clean 3-tier AMOLED */
+:root[data-theme="dark"] .bg-\[\#232323\],
+:root[data-theme="dark"] .bg-\[\#282828\],
+:root[data-theme="dark"] .bg-\[\#2A2A2A\] {
+  background-color: var(--audra-chip) !important;
+}
+
+:root[data-theme="dark"] .hover\:bg-\[\#282828\]:hover,
+:root[data-theme="dark"] .hover\:bg-\[\#2A2A2A\]:hover,
+:root[data-theme="dark"] .hover\:bg-\[\#2E2E2E\]:hover,
+:root[data-theme="dark"] .focus-within\:bg-\[\#2A2A2A\]:focus-within {
+  background-color: var(--audra-chip-hover) !important;
+}
+
+:root[data-theme="dark"] .text-\[\#A7A7A7\],
+:root[data-theme="dark"] .text-\[\#B3B3B3\] {
+  color: var(--audra-text-secondary) !important;
+}
+
+/* =============================================================================
+   3. AMOLED BLACK — True 0-Nit Pure Black Surface Harmonization
+   ============================================================================= */
+
 :root[data-theme="amoled"] .bg-\[\#121212\],
 :root[data-theme="amoled"] .bg-\[\#121215\],
 :root[data-theme="amoled"] .bg-\[\#141418\],
@@ -202,7 +394,10 @@ body {
 :root[data-theme="amoled"] .bg-\[\#181818\],
 :root[data-theme="amoled"] .bg-\[\#16161A\],
 :root[data-theme="amoled"] .bg-\[\#1C1C1C\],
-:root[data-theme="amoled"] .bg-\[\#1F1F1F\] {
+:root[data-theme="amoled"] .bg-\[\#1D1D1D\],
+:root[data-theme="amoled"] .bg-\[\#1F1F1F\],
+:root[data-theme="amoled"] .bg-\[\#222222\],
+:root[data-theme="amoled"] .bg-\[\#242424\] {
   background-color: var(--audra-elevated) !important;
 }
 

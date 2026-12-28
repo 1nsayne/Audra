@@ -2359,11 +2359,11 @@ export default function App() {
                     >
                       <div className="w-14 h-14 shrink-0 flex items-center justify-center overflow-hidden bg-[#242424]">
                         {item.isLiked ? (
-                          <div className="w-full h-full bg-gradient-to-br from-[#450AF5] via-[#6B3DF5] to-[#C4EFD9] flex items-center justify-center">
+                          <div className="audra-keep-white w-full h-full bg-gradient-to-br from-[#450AF5] via-[#6B3DF5] to-[#C4EFD9] flex items-center justify-center">
                             <Heart className="w-5 h-5 text-white" fill="white" />
                           </div>
                         ) : item.isLocal ? (
-                          <div className="w-full h-full bg-gradient-to-br from-emerald-600 to-zinc-900 flex items-center justify-center">
+                          <div className="audra-keep-white w-full h-full bg-gradient-to-br from-emerald-600 to-zinc-900 flex items-center justify-center">
                             <Disc3 className="w-5 h-5 text-emerald-200" />
                           </div>
                         ) : (
@@ -2857,7 +2857,7 @@ export default function App() {
                       <button
                         key={m.id}
                         onClick={() => void openMoodCollection(m)}
-                        className="relative h-24 rounded-xl p-4 text-left overflow-hidden hover:scale-[1.02] transition cursor-pointer"
+                        className="audra-keep-white relative h-24 rounded-xl p-4 text-left overflow-hidden hover:scale-[1.02] transition cursor-pointer"
                         style={{ backgroundColor: m.color }}
                       >
                         <div className="text-base font-extrabold text-white drop-shadow">{m.label}</div>
@@ -2917,7 +2917,7 @@ export default function App() {
                         <button
                           key={m.id}
                           onClick={() => void openMoodCollection(m)}
-                          className="relative h-28 rounded-xl p-4 text-left overflow-hidden hover:scale-[1.02] transition cursor-pointer"
+                          className="audra-keep-white relative h-28 rounded-xl p-4 text-left overflow-hidden hover:scale-[1.02] transition cursor-pointer"
                           style={{ backgroundColor: m.color }}
                         >
                           <div className="text-lg font-extrabold text-white">{m.label}</div>
@@ -3027,7 +3027,7 @@ export default function App() {
                 <div
                   className={`flex items-end gap-5 pt-2 ${
                     desktopSettings.fullScreenCovers
-                      ? "relative rounded-2xl overflow-hidden p-6 min-h-[220px] border border-white/10"
+                      ? "audra-keep-white relative rounded-2xl overflow-hidden p-6 min-h-[220px] border border-white/10"
                       : ""
                   }`}
                 >
@@ -3161,7 +3161,7 @@ export default function App() {
             {activeTab === "LIKED" && (
               <div className="space-y-6 pb-8">
                 <div className="flex items-end gap-5 pt-2">
-                  <div className="w-44 h-44 rounded-lg bg-gradient-to-br from-[#450AF5] via-[#6B3DF5] to-[#C4EFD9] shadow-2xl flex items-center justify-center shrink-0">
+                  <div className="audra-keep-white w-44 h-44 rounded-lg bg-gradient-to-br from-[#450AF5] via-[#6B3DF5] to-[#C4EFD9] shadow-2xl flex items-center justify-center shrink-0">
                     <Heart className="w-16 h-16 text-white" fill="white" />
                   </div>
                   <div className="space-y-2">
@@ -3215,7 +3215,7 @@ export default function App() {
               <div className="space-y-6 pb-8">
                 <div className="flex items-end justify-between gap-4 pt-2 flex-wrap">
                   <div className="flex items-end gap-5">
-                    <div className="w-40 h-40 rounded-lg bg-gradient-to-br from-emerald-600 to-zinc-900 border border-white/10 shadow-2xl flex items-center justify-center shrink-0">
+                    <div className="audra-keep-white w-40 h-40 rounded-lg bg-gradient-to-br from-emerald-600 to-zinc-900 border border-white/10 shadow-2xl flex items-center justify-center shrink-0">
                       <Disc3 className="w-16 h-16 text-emerald-200" />
                     </div>
                     <div className="space-y-1.5">
