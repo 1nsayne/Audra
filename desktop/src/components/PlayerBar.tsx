@@ -22,7 +22,7 @@ import {
   Moon,
 } from "lucide-react";
 import type { ArtworkCornerStyle, AudraConnectSnapshot, DesktopTrack, RepeatMode, RightPanelTab } from "../types";
-import { ArtworkImg } from "./UiPrimitives";
+import { ArtistLinks, ArtworkImg } from "./UiPrimitives";
 
 interface PlayerBarProps {
   track: DesktopTrack | null;
@@ -60,6 +60,7 @@ interface PlayerBarProps {
   onOpenStudio: () => void;
   onCycleSleepTimer?: () => void;
   onToggleRightPanel: () => void;
+  onOpenArtist?: (artistName: string) => void;
   onPullToPc: () => void;
   onSwitchToPhone?: (deviceId: string) => void;
 }
@@ -107,6 +108,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onOpenStudio,
   onCycleSleepTimer,
   onToggleRightPanel,
+  onOpenArtist,
   onPullToPc,
   onSwitchToPhone,
 }) => {
@@ -167,7 +169,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 >
                   {track.title}
                 </button>
-                <div className="text-[11.5px] text-[#B3B3B3] truncate mt-0.5">{track.artist}</div>
+                <div className="text-[11.5px] text-[#B3B3B3] truncate mt-0.5">
+                  <ArtistLinks artist={track.artist} onOpenArtist={onOpenArtist} />
+                </div>
               </div>
               <button
                 onClick={onToggleFavorite}

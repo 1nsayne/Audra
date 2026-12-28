@@ -19,6 +19,8 @@ import {
   X,
 } from "lucide-react";
 import { AudraDesktopAudioEngine } from "./audio/audioEngine";
+import { AppUpdateModal, MinimizedUpdatePill } from "./components/AppUpdateOverlays";
+import { ArtistView, type ActiveArtistPage } from "./components/ArtistView";
 import { ConnectPanel } from "./components/ConnectPanel";
 import { EditProfileModal } from "./components/EditProfileModal";
 import { EqualizerModal } from "./components/EqualizerModal";
@@ -29,7 +31,7 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
 import { SignInModal } from "./components/SignInModal";
 import { TitleBar } from "./components/TitleBar";
-import { ArtworkImg, HorizontalShelf } from "./components/UiPrimitives";
+import { ArtistLinks, ArtworkImg, HorizontalShelf } from "./components/UiPrimitives";
 import { extractArtworkPalette, hexToRgba, type ExtractedPalette } from "./utils/artworkPalette";
 import {
   AUDRA_MOODS,
@@ -47,6 +49,7 @@ import {
   type DesktopReleaseCard,
   type DesktopSettings,
   type DesktopTrack,
+  type DesktopUpdateState,
   type NavTab,
   type RepeatMode,
   type RightPanelTab,
@@ -158,7 +161,11 @@ export default function App() {
   const engine = audioRef.current;
 
   const [proxyBase, setProxyBase] = useState("");
-  type NavEntry = { tab: NavTab; collection?: ActiveCollectionView | null };
+  type NavEntry = {
+    tab: NavTab;
+    collection?: ActiveCollectionView | null;
+    artistPage?: ActiveArtistPage | null;
+  };
   const [navState, setNavState] = useState<{ stack: NavEntry[]; idx: number }>({
     stack: [{ tab: "HOME" }],
     idx: 0,
@@ -166,25 +173,43 @@ export default function App() {
   const activeEntry = navState.stack[navState.idx] || { tab: "HOME" as NavTab };
   const activeTab = activeEntry.tab;
 
-  const navigateTo = useCallback((tab: NavTab, collection?: ActiveCollectionView | null) => {
-    setStudioOpen(false);
-    setConfirmDeletePlaylistId(null);
-    if (collection !== undefined) {
-      setActiveCollection(collection);
-    }
-    setNavState((prev) => {
-      const cur = prev.stack[prev.idx];
-      if (tab === "COLLECTION") {
-        if (cur?.tab === "COLLECTION" && cur.collection?.id === collection?.id) {
+  const navigateTo = useCallback(
+    (tab: NavTab, collection?: ActiveCollectionView | null, artistPage?: ActiveArtistPage | null) => {
+      setStudioOpen(false);
+      setConfirmDeletePlaylistId(null);
+      if (collection !== undefined) {
+        setActiveCollection(collection);
+      }
+      if (artistPage !== undefined) {
+        setActiveArtistPage(artistPage);
+      }
+      setNavState((prev) => {
+        const cur = prev.stack[prev.idx];
+        if (tab === "COLLECTION") {
+          if (cur?.tab === "COLLECTION" && cur.collection?.id === collection?.id) {
+            return prev;
+          }
+        } else if (tab === "ARTIST") {
+          if (
+            cur?.tab === "ARTIST" &&
+            cur.artistPage?.name.toLowerCase() === artistPage?.name.toLowerCase()
+          ) {
+            return prev;
+          }
+        } else if (cur?.tab === tab) {
           return prev;
         }
-      } else if (cur?.tab === tab) {
-        return prev;
-      }
-      const nextStack = [...prev.stack.slice(0, prev.idx + 1), { tab, collection: tab === "COLLECTION" ? collection ?? null : undefined }].slice(-30);
-      return { stack: nextStack, idx: nextStack.length - 1 };
-    });
-  }, []);
+        const entry: NavEntry = {
+          tab,
+          collection: tab === "COLLECTION" ? collection ?? null : undefined,
+          artistPage: tab === "ARTIST" ? artistPage ?? null : undefined,
+        };
+        const nextStack = [...prev.stack.slice(0, prev.idx + 1), entry].slice(-30);
+        return { stack: nextStack, idx: nextStack.length - 1 };
+      });
+    },
+    []
+  );
 
   const goBack = () => {
     setStudioOpen(false);
@@ -194,6 +219,7 @@ export default function App() {
       const nextIdx = prev.idx - 1;
       const target = prev.stack[nextIdx];
       if (target?.tab === "COLLECTION") setActiveCollection(target.collection || null);
+      if (target?.tab === "ARTIST") setActiveArtistPage(target.artistPage || null);
       return { ...prev, idx: nextIdx };
     });
   };
@@ -205,6 +231,7 @@ export default function App() {
       const nextIdx = prev.idx + 1;
       const target = prev.stack[nextIdx];
       if (target?.tab === "COLLECTION") setActiveCollection(target.collection || null);
+      if (target?.tab === "ARTIST") setActiveArtistPage(target.artistPage || null);
       return { ...prev, idx: nextIdx };
     });
   };
@@ -240,6 +267,13 @@ export default function App() {
   });
   const [loadingCharts, setLoadingCharts] = useState(true);
   const [activeCollection, setActiveCollection] = useState<ActiveCollectionView | null>(null);
+  const [activeArtistPage, setActiveArtistPage] = useState<ActiveArtistPage | null>(null);
+  const artistLoadSeqRef = useRef(0);
+
+  // In-App Software Updater (GitHub Releases 1nsayne/Audra, matching Audra Mobile)
+  const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null);
+  const [updateModalVisible, setUpdateModalVisible] = useState(false);
+  const [updateMinimized, setUpdateMinimized] = useState(false);
 
   // Per-User Accounts & Personalized Recommendations (Spotify-Style Audra Cloud Account + Optional Spotify)
   const [accounts, setAccounts] = useState<DesktopAccountsState>({
@@ -1165,6 +1199,22 @@ export default function App() {
     engine.setEq(eqEnabled, eqBands);
     engine.setNormalization(normalizationEnabled);
 
+    // Subscribe to live In-App Updater events & silently check for new GitHub Releases after launch
+    const unsubUpdate = window.audra.onUpdateState?.((st) => {
+      setUpdateState(st);
+    });
+    const updateTimer = setTimeout(() => {
+      void window.audra.checkForUpdates?.().then((st) => {
+        if (st) {
+          setUpdateState(st);
+          if (st.info && (st.status === "AVAILABLE" || st.status === "READY_TO_INSTALL")) {
+            setUpdateModalVisible(true);
+            setUpdateMinimized(false);
+          }
+        }
+      });
+    }, 3500);
+
     void window.audra
       .scanLocalFolders(localFolders, {
         filterNonMusicAudio: desktopSettingsRef.current.filterNonMusicAudio,
@@ -1177,6 +1227,11 @@ export default function App() {
           void window.audra.startPcLosslessServer?.();
         }
       });
+
+    return () => {
+      clearTimeout(updateTimer);
+      unsubUpdate?.();
+    };
   }, [syncPersonalizedFeeds]);
 
   // Persistence (including EQ, Normalization & Visualizer!)
@@ -1636,15 +1691,24 @@ export default function App() {
     showToast,
   ]);
 
-  // Global Space shortcut (ignored inside modals/inputs/buttons) + Escape for Add-to-Playlist modal
+  // Global Space shortcut (ignored inside modals/inputs/buttons) + Escape for modals
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setAddToPlaylistTrack(null);
         setConfirmDeletePlaylistId(null);
+        if (updateModalVisible) {
+          setUpdateModalVisible(false);
+          if (
+            updateState &&
+            ["DOWNLOADING", "VERIFYING", "READY_TO_INSTALL", "INSTALLING"].includes(updateState.status)
+          ) {
+            setUpdateMinimized(true);
+          }
+        }
         return;
       }
-      if (signInModalOpen || editProfileOpen || eqOpen || Boolean(addToPlaylistTrack)) return;
+      if (signInModalOpen || editProfileOpen || eqOpen || updateModalVisible || Boolean(addToPlaylistTrack)) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON" || tag === "A" || tag === "SELECT") return;
       if (e.code === "Space") {
@@ -1654,7 +1718,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePlayPause, signInModalOpen, editProfileOpen, eqOpen, addToPlaylistTrack]);
+  }, [togglePlayPause, signInModalOpen, editProfileOpen, eqOpen, updateModalVisible, updateState, addToPlaylistTrack]);
 
   // Auto-collapse RightPanel if user shrinks window near 1020px minimum so center track table stays roomy
   useEffect(() => {
@@ -1820,6 +1884,99 @@ export default function App() {
   }, [charts, customPlaylists, likedTracks, localTracks, popularRadios, navigateTo, playTrack]);
 
   // Actions
+  const handleManualCheckUpdates = async () => {
+    const st = await window.audra.checkForUpdates?.();
+    if (!st) return;
+    setUpdateState(st);
+    if (st.info && (st.status === "AVAILABLE" || st.status === "READY_TO_INSTALL")) {
+      setUpdateModalVisible(true);
+      setUpdateMinimized(false);
+    } else if (st.status === "UP_TO_DATE") {
+      showToast(`You're up to date on Audra v${st.currentVersion}`);
+    } else if (st.status === "ERROR") {
+      showToast(st.errorMessage || "Could not check for updates");
+    }
+  };
+
+  const openArtistPage = useCallback(
+    async (rawArtistName: string) => {
+      const cleanName = String(rawArtistName || "")
+        .replace(/\s*-\s*Topic$/i, "")
+        .replace(/\s*VEVO$/i, "")
+        .trim();
+      if (!cleanName || cleanName.length < 2) return;
+
+      const reqSeq = ++artistLoadSeqRef.current;
+      const seedMatches = [...likedTracks, ...recentTracks, ...localTracks, ...allChartTracks].filter((t) =>
+        t.artist.toLowerCase().includes(cleanName.toLowerCase())
+      );
+      const uniqueSeeds = Array.from(new Map(seedMatches.map((t) => [t.id, t])).values()).slice(0, 12);
+
+      const initialPage: ActiveArtistPage = {
+        name: cleanName,
+        spotlight:
+          artistSpotlight && artistSpotlight.name.toLowerCase() === cleanName.toLowerCase()
+            ? artistSpotlight
+            : null,
+        tracks: uniqueSeeds,
+        loading: true,
+      };
+      navigateTo("ARTIST", undefined, initialPage);
+
+      try {
+        const [spotlight, searched] = await Promise.all([
+          window.audra
+            .fetchArtistSpotlight(cleanName, desktopSettingsRef.current.lastFmApiKey)
+            .catch(() => null),
+          window.audra.searchMusic(cleanName, true).catch(() => [] as DesktopTrack[]),
+        ]);
+        if (artistLoadSeqRef.current !== reqSeq) return;
+
+        const normArtist = cleanName.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const artistMatchedSearch = searched.filter((t) => {
+          const ta = t.artist.toLowerCase().replace(/[^a-z0-9]/g, "");
+          const tt = t.title.toLowerCase().replace(/[^a-z0-9]/g, "");
+          return ta.includes(normArtist) || normArtist.includes(ta) || tt.includes(normArtist);
+        });
+        const mergedRaw = [
+          ...(spotlight?.topTracks || []),
+          ...artistMatchedSearch,
+          ...searched,
+          ...uniqueSeeds,
+        ];
+        const deduped: DesktopTrack[] = [];
+        const seenKeys = new Set<string>();
+        for (const t of mergedRaw) {
+          const k = `${t.title.toLowerCase().replace(/[^a-z0-9]/g, "")}|${t.artist.toLowerCase().split(/,|&|feat\./i)[0].replace(/[^a-z0-9]/g, "")}`;
+          if (seenKeys.has(k)) continue;
+          seenKeys.add(k);
+          deduped.push(t);
+          if (deduped.length >= 25) break;
+        }
+
+        const resolvedPage: ActiveArtistPage = {
+          name: spotlight?.name || cleanName,
+          spotlight,
+          tracks: deduped,
+          loading: false,
+        };
+        setActiveArtistPage(resolvedPage);
+        setNavState((prev) => ({
+          ...prev,
+          stack: prev.stack.map((entry, idx) =>
+            idx === prev.idx && entry.tab === "ARTIST"
+              ? { ...entry, artistPage: resolvedPage }
+              : entry
+          ),
+        }));
+      } catch {
+        if (artistLoadSeqRef.current !== reqSeq) return;
+        setActiveArtistPage((cur) => (cur ? { ...cur, loading: false } : cur));
+      }
+    },
+    [likedTracks, recentTracks, localTracks, allChartTracks, artistSpotlight, navigateTo]
+  );
+
   const runSearch = async (q: string) => {
     setSearchQuery(q);
     if (!q.trim()) {
@@ -2171,8 +2328,16 @@ export default function App() {
           <Play className="w-3.5 h-3.5 hidden group-hover:block text-white" fill="currentColor" />
         </button>
 
-        <button
+        <div
+          role="button"
+          tabIndex={0}
           onClick={() => void playTrack(track, list, label)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              void playTrack(track, list, label);
+            }
+          }}
           className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
         >
           <ArtworkImg
@@ -2182,14 +2347,16 @@ export default function App() {
           />
           <div className="min-w-0 flex-1">
             <div
-              className="text-[14px] font-medium truncate"
-              style={{ color: active ? accent.hex : "#FFFFFF" }}
+              className="text-[14px] font-medium text-white truncate"
+              style={{ color: active ? accent.hex : undefined }}
             >
               {track.title}
             </div>
-            <div className="text-xs text-[#B3B3B3] truncate">{track.artist}</div>
+            <div className="text-xs text-[#B3B3B3] truncate">
+              <ArtistLinks artist={track.artist} onOpenArtist={(name) => void openArtistPage(name)} />
+            </div>
           </div>
-        </button>
+        </div>
 
         <div className="text-xs text-[#A7A7A7] truncate hidden @lg:block">{track.album}</div>
 
@@ -2275,6 +2442,11 @@ export default function App() {
         accounts={accounts}
         accentHex={accent.hex}
         appLanguage={desktopSettings.appLanguage}
+        updateState={updateState}
+        onOpenUpdateModal={() => {
+          setUpdateModalVisible(true);
+          setUpdateMinimized(false);
+        }}
         onGoBack={goBack}
         onGoForward={goForward}
         onGoHome={() => navigateTo("HOME")}
@@ -2334,7 +2506,7 @@ export default function App() {
           onOpenCollection={(col) => navigateTo("COLLECTION", col)}
           onOpenRelease={(rel) => void openReleaseCollection(rel)}
           onOpenSpotifyPlaylist={(pl) => void openSpotifyPlaylistCollection(pl)}
-          onOpenArtistSearch={(artist) => void runSearch(artist)}
+          onOpenArtistSearch={(artist) => void openArtistPage(artist)}
           onCreatePlaylist={createPlaylist}
           onOpenSignIn={() => void handleOpenSignIn()}
         />
@@ -2945,7 +3117,9 @@ export default function App() {
                                 </button>
                               </div>
                               <div className="text-sm font-bold text-white truncate">{t.title}</div>
-                              <div className="text-xs text-[#A7A7A7] truncate mt-0.5">{t.artist}</div>
+                              <div className="text-xs text-[#A7A7A7] truncate mt-0.5">
+                                <ArtistLinks artist={t.artist} onOpenArtist={(name) => void openArtistPage(name)} />
+                              </div>
                             </div>
                           ))}
                         </HorizontalShelf>
@@ -3152,9 +3326,15 @@ export default function App() {
                               {searchResults[0].title}
                             </div>
                             <div className="text-sm text-[#B3B3B3] mt-1 flex items-center gap-2">
-                              <span>{searchResults[0].isVideo ? "Video" : "Song"} · {searchResults[0].artist}</span>
+                              <span className="truncate">
+                                {searchResults[0].isVideo ? "Video" : "Song"} ·{" "}
+                                <ArtistLinks
+                                  artist={searchResults[0].artist}
+                                  onOpenArtist={(name) => void openArtistPage(name)}
+                                />
+                              </span>
                               {desktopSettings.showStatsForNerds && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-zinc-200">
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 shrink-0">
                                   {searchResults[0].codecLabel}
                                 </span>
                               )}
@@ -3188,12 +3368,14 @@ export default function App() {
                                 />
                                 <div className="min-w-0 flex-1">
                                   <div
-                                    className="text-sm font-semibold truncate"
-                                    style={{ color: active ? accent.hex : "#FFFFFF" }}
+                                    className="text-sm font-semibold text-white truncate"
+                                    style={{ color: active ? accent.hex : undefined }}
                                   >
                                     {t.title}
                                   </div>
-                                  <div className="text-xs text-[#A7A7A7] truncate">{t.artist}</div>
+                                  <div className="text-xs text-[#A7A7A7] truncate">
+                                    <ArtistLinks artist={t.artist} onOpenArtist={(name) => void openArtistPage(name)} />
+                                  </div>
                                 </div>
                                 <span className="text-xs tabular-nums text-[#A7A7A7]">
                                   {formatDuration(t.durationSec)}
@@ -3215,6 +3397,29 @@ export default function App() {
                   </>
                 )}
               </div>
+            )}
+
+            {/* ==================== ARTIST PROFILE PAGE ==================== */}
+            {activeTab === "ARTIST" && activeArtistPage && (
+              <ArtistView
+                artistPage={activeArtistPage}
+                accentHex={accent.hex}
+                onPlayAll={(tracks, lbl) => {
+                  if (!tracks[0]) return;
+                  if (desktopSettings.playResetsShuffle && shuffle) setShuffle(false);
+                  void playTrack(tracks[0], tracks, lbl);
+                }}
+                onShuffleAll={(tracks, lbl) => {
+                  if (tracks.length === 0) return;
+                  const shuffled = [...tracks].sort(() => Math.random() - 0.5);
+                  setShuffle(true);
+                  void playTrack(shuffled[0], shuffled, lbl);
+                }}
+                onStartRadio={(artistName, seed) => void openRadioCollection(artistName, seed)}
+                onSearchAll={(artistName) => void runSearch(artistName)}
+                onOpenArtist={(artistName) => void openArtistPage(artistName)}
+                renderTrackRow={(t, list, lbl, idx) => renderTableRow(t, list, lbl, idx)}
+              />
             )}
 
             {/* ==================== COLLECTION / PLAYLIST VIEW ==================== */}
@@ -3529,6 +3734,13 @@ export default function App() {
                 spotifyLinkInput={spotifyLinkInput}
                 importingSpotify={importingSpotify}
                 appVersion={appVersion}
+                updateState={updateState}
+                onCheckForUpdates={handleManualCheckUpdates}
+                onOpenUpdateModal={() => {
+                  setUpdateModalVisible(true);
+                  setUpdateMinimized(false);
+                }}
+                onOpenArtist={(artistName) => void openArtistPage(artistName)}
                 onUpdateSettings={updateDesktopSettings}
                 onChangeAccent={setAccentKey}
                 onChangeVisualMode={setVisualMode}
@@ -3745,7 +3957,7 @@ export default function App() {
                 setStudioOpen(true);
               }
             }}
-            onSearchArtist={(artistName) => void runSearch(artistName)}
+            onSearchArtist={(artistName) => void openArtistPage(artistName)}
             onOpenConnectFull={() => navigateTo("CONNECT")}
             onTransferToDevice={(id) => void handleTransferToDevice(id)}
             onPullToPc={() => void handlePullToPc()}
@@ -3798,6 +4010,10 @@ export default function App() {
             onOpenConnect={() => {
               setStudioOpen(false);
               navigateTo("CONNECT");
+            }}
+            onOpenArtist={(artistName) => {
+              setStudioOpen(false);
+              void openArtistPage(artistName);
             }}
             onSeek={(sec) => handleSeek(sec)}
           />
@@ -3852,6 +4068,43 @@ export default function App() {
           </div>
         )}
       </div>
+
+      {/* In-App Software Updater Modal & Minimized Background Pill (matching Audra Mobile) */}
+      {updateState && (
+        <>
+          <AppUpdateModal
+            state={updateState}
+            visible={updateModalVisible}
+            accentHex={accent.hex}
+            onStartDownload={() => void window.audra.downloadUpdate?.()}
+            onRetryUpdate={() => void window.audra.downloadUpdate?.()}
+            onMinimize={() => {
+              setUpdateModalVisible(false);
+              setUpdateMinimized(true);
+            }}
+            onCancelDownload={() => {
+              void window.audra.cancelUpdateDownload?.();
+              setUpdateModalVisible(false);
+              setUpdateMinimized(false);
+            }}
+            onInstallNow={() => void window.audra.installUpdate?.()}
+            onDismissLater={() => {
+              setUpdateModalVisible(false);
+              setUpdateMinimized(false);
+            }}
+            onOpenReleasePage={() => void window.audra.openUpdateReleasePage?.()}
+          />
+          <MinimizedUpdatePill
+            state={updateState}
+            visible={updateMinimized && !updateModalVisible}
+            accentHex={accent.hex}
+            onExpandOrInstall={() => {
+              setUpdateModalVisible(true);
+              setUpdateMinimized(false);
+            }}
+          />
+        </>
+      )}
 
       {/* Spotify-Style Audra Cloud Log In / Sign Up Modal */}
       <SignInModal
@@ -4002,6 +4255,7 @@ export default function App() {
           }
         }}
         onToggleRightPanel={() => setRightPanelOpen((v) => !v)}
+        onOpenArtist={(artistName) => void openArtistPage(artistName)}
         onPullToPc={() => void handlePullToPc()}
         onSwitchToPhone={(deviceId) => void handleTransferToDevice(deviceId)}
       />

@@ -105,3 +105,87 @@ export const HorizontalShelf: React.FC<HorizontalShelfProps> = ({ children, clas
     </div>
   );
 };
+
+const NON_CLICKABLE_ARTISTS = new Set([
+  "",
+  "unknown artist",
+  "local artist",
+  "unknown",
+  "various artists",
+]);
+
+/** Splits multi-artist credits ("Curse One, Ms. Yumi", "A & B", "A feat. B") while keeping "Ben&Ben" intact. */
+function splitArtistTokens(raw: string): Array<{ text: string; clickable: boolean; query: string }> {
+  const input = String(raw || "").trim();
+  if (!input) return [];
+  const sepRegex = /(\s*,\s*|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring)\s+|\s+[x×]\s+|\s*[•·]\s*)/i;
+  const parts = input.split(sepRegex).filter((p) => p.length > 0);
+  return parts.map((part, idx) => {
+    const isSep = idx % 2 === 1;
+    if (isSep) return { text: part, clickable: false, query: "" };
+    const cleanQuery = part
+      .replace(/\s*-\s*Topic$/i, "")
+      .replace(/\s*VEVO$/i, "")
+      .trim();
+    const clickable = cleanQuery.length >= 2 && !NON_CLICKABLE_ARTISTS.has(cleanQuery.toLowerCase());
+    return { text: part, clickable, query: cleanQuery };
+  });
+}
+
+interface ArtistLinksProps {
+  artist: string;
+  onOpenArtist?: (artistName: string) => void;
+  className?: string;
+  linkClassName?: string;
+  stopPropagation?: boolean;
+}
+
+/**
+ * Renders an artist credit string where every individual artist name is clickable
+ * to open that artist's dedicated Artist Page (never accidentally playing the parent track).
+ */
+export const ArtistLinks: React.FC<ArtistLinksProps> = ({
+  artist,
+  onOpenArtist,
+  className = "",
+  linkClassName = "hover:underline hover:text-white transition cursor-pointer",
+  stopPropagation = true,
+}) => {
+  if (!onOpenArtist) {
+    return <span className={className}>{artist}</span>;
+  }
+  const tokens = splitArtistTokens(artist);
+  if (tokens.length === 0) {
+    return <span className={className}>{artist}</span>;
+  }
+  return (
+    <span className={className}>
+      {tokens.map((tok, i) =>
+        tok.clickable ? (
+          <span
+            key={`${tok.query}-${i}`}
+            role="link"
+            tabIndex={0}
+            title={`Open ${tok.query}`}
+            onClick={(e) => {
+              if (stopPropagation) e.stopPropagation();
+              onOpenArtist(tok.query);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                if (stopPropagation) e.stopPropagation();
+                onOpenArtist(tok.query);
+              }
+            }}
+            className={linkClassName}
+          >
+            {tok.text}
+          </span>
+        ) : (
+          <React.Fragment key={`sep-${i}`}>{tok.text}</React.Fragment>
+        )
+      )}
+    </span>
+  );
+};

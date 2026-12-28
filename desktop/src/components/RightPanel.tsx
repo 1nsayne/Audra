@@ -21,7 +21,7 @@ import type {
   RightPanelTab,
 } from "../types";
 import type { AudraDesktopAudioEngine } from "../audio/audioEngine";
-import { ArtworkImg } from "./UiPrimitives";
+import { ArtistLinks, ArtworkImg } from "./UiPrimitives";
 import { romanizeLyricsLine, tr } from "../utils/i18n";
 
 interface RightPanelProps {
@@ -203,7 +203,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   >
                     {currentTrack.title}
                   </button>
-                  <div className="text-[13.5px] text-[#B3B3B3] truncate mt-0.5">{currentTrack.artist}</div>
+                  <div className="text-[13.5px] text-[#B3B3B3] truncate mt-0.5">
+                    <ArtistLinks artist={currentTrack.artist} onOpenArtist={onSearchArtist} />
+                  </div>
                   {showStatsForNerds && (
                     <div className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/[0.08] text-[10px] font-bold tracking-wide text-zinc-300">
                       <span>{currentTrack.codecLabel}</span>
@@ -251,7 +253,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
                 {previewLyrics.length === 0 ? (
                   <div className="text-xs text-zinc-400 py-2">
-                    Lyrics will appear automatically when available on LRCLIB.
+                    Lyrics will appear automatically when available.
                   </div>
                 ) : (
                   <div className="space-y-1.5">
@@ -285,11 +287,23 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
               {/* About the Artist Card */}
               <div className="rounded-xl overflow-hidden bg-[#1F1F1F] border border-white/[0.06]">
-                <div className="relative h-44 bg-[#282828]">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onSearchArtist?.(artistSpotlight?.name || currentTrack.artist.split(/,|&|feat\./i)[0].trim())}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSearchArtist?.(artistSpotlight?.name || currentTrack.artist.split(/,|&|feat\./i)[0].trim());
+                    }
+                  }}
+                  className="relative h-44 bg-[#282828] cursor-pointer group/artistcard"
+                  title={`Open ${artistSpotlight?.name || currentTrack.artist} artist page`}
+                >
                   <ArtworkImg
                     src={artistSpotlight?.avatarUrl || currentTrack.artworkUrl}
                     alt={artistSpotlight?.name || currentTrack.artist}
-                    className="w-full h-full object-cover object-top"
+                    className="w-full h-full object-cover object-top transition duration-300 group-hover/artistcard:scale-[1.03]"
                   />
                   <div
                     className="absolute inset-0"
@@ -304,9 +318,18 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 </div>
                 <div className="px-3.5 pb-3.5 pt-1 space-y-1.5">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[15px] font-bold text-white truncate">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSearchArtist?.(
+                          artistSpotlight?.name || currentTrack.artist.split(/,|&|feat\./i)[0].trim()
+                        )
+                      }
+                      className="text-[15px] font-bold text-white hover:underline truncate cursor-pointer text-left"
+                      title={`Open ${artistSpotlight?.name || currentTrack.artist}`}
+                    >
                       {artistSpotlight?.name || currentTrack.artist}
-                    </span>
+                    </button>
                     <BadgeCheck className="w-4 h-4 shrink-0" style={{ color: accentHex }} />
                   </div>
                   <div className="text-xs text-[#A7A7A7]">
@@ -387,17 +410,27 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               <div className="text-xs font-bold text-[#B3B3B3] px-2 mb-2">Previously played</div>
               <div className="space-y-0.5 opacity-80">
                 {backStack.slice(0, 10).map((t) => (
-                  <button
+                  <div
                     key={`hist_${t.id}`}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onPlayTrack(t, undefined, queueLabel)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onPlayTrack(t, undefined, queueLabel);
+                      }
+                    }}
                     className="w-full flex items-center gap-2.5 p-2 rounded-lg hover:bg-white/[0.06] text-left cursor-pointer"
                   >
                     <ArtworkImg src={t.artworkUrl} alt="" className="w-9 h-9 rounded object-cover shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div className="text-[12.5px] font-medium text-zinc-200 truncate">{t.title}</div>
-                      <div className="text-[11px] text-[#A7A7A7] truncate">{t.artist}</div>
+                      <div className="text-[11px] text-[#A7A7A7] truncate">
+                        <ArtistLinks artist={t.artist} onOpenArtist={onSearchArtist} />
+                      </div>
                     </div>
-                  </button>
+                  </div>
                 ))}
               </div>
             </div>
@@ -416,7 +449,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   <div className="text-[13px] font-semibold truncate" style={{ color: accentHex }}>
                     {currentTrack.title}
                   </div>
-                  <div className="text-xs text-[#A7A7A7] truncate">{currentTrack.artist}</div>
+                  <div className="text-xs text-[#A7A7A7] truncate">
+                    <ArtistLinks artist={currentTrack.artist} onOpenArtist={onSearchArtist} />
+                  </div>
                 </div>
               </div>
             </div>
@@ -430,8 +465,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               <div className="space-y-0.5">
                 {queue.map((t) => (
                   <div key={t.id} className="group flex items-center gap-2.5 p-2 rounded-lg hover:bg-white/[0.06]">
-                    <button
+                    <div
+                      role="button"
+                      tabIndex={0}
                       onClick={() => onPlayTrack(t, queue, queueLabel)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onPlayTrack(t, queue, queueLabel);
+                        }
+                      }}
                       className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                     >
                       <img
@@ -441,9 +484,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       />
                       <div className="min-w-0 flex-1">
                         <div className="text-[13px] font-medium text-white truncate">{t.title}</div>
-                        <div className="text-xs text-[#A7A7A7] truncate">{t.artist}</div>
+                        <div className="text-xs text-[#A7A7A7] truncate">
+                          <ArtistLinks artist={t.artist} onOpenArtist={onSearchArtist} />
+                        </div>
                       </div>
-                    </button>
+                    </div>
                     <button
                       onClick={() => onRemoveFromQueue(t.id)}
                       className="opacity-0 group-hover:opacity-100 p-1.5 text-zinc-400 hover:text-red-400 cursor-pointer"

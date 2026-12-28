@@ -68,6 +68,7 @@ import {
   fetchLastFmSimilarTracks,
   fetchMultiSourceLyrics,
 } from "./metadataHub";
+import { DesktopAppUpdater } from "./appUpdater";
 
 // Cache for taste-seeded Local PC Profile mixes so clicking any card loads instantaneously
 const localProfileMixCache = new Map<string, DesktopTrack[]>();
@@ -481,6 +482,7 @@ async function buildLocalProfilePersonalizedHome(
 let mainWindow: BrowserWindow | null = null;
 let cloudClient: AudraSupabaseCloud | null = null;
 let authStore: AudraAuthStore | null = null;
+let appUpdater: DesktopAppUpdater | null = null;
 const pcLosslessServer = new PcLosslessLanServer();
 let cachedSpotifyToken: { token: string; fetchedAt: number } | null = null;
 let proxyServer: http.Server | null = null;
@@ -990,6 +992,11 @@ async function createWindow(): Promise<void> {
     onRecentsSynced: (tracks) => sendToRenderer("connect:recentsSynced", tracks),
   });
 
+  // Initialize Desktop In-App Updater (checks GitHub Releases 1nsayne/Audra just like Android)
+  appUpdater = new DesktopAppUpdater(app.getPath("userData"), (state) => {
+    sendToRenderer("update:state", state);
+  });
+
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {
     await mainWindow.loadURL(devUrl);
@@ -1027,6 +1034,16 @@ ipcMain.handle("window:setTheme", (_, mode: string) => {
 });
 ipcMain.handle("app:getVersion", () => app.getVersion());
 ipcMain.handle("audio:proxyBase", () => `http://127.0.0.1:${proxyPort}`);
+
+// In-App Updater IPC (GitHub Releases -> Download -> SHA-256 Verify -> Install)
+ipcMain.handle("update:getState", () => appUpdater?.getState() || null);
+ipcMain.handle("update:check", () => appUpdater?.checkForUpdates() || null);
+ipcMain.handle("update:download", () => appUpdater?.downloadUpdate() || null);
+ipcMain.handle("update:cancel", () => appUpdater?.cancelDownload() || null);
+ipcMain.handle("update:install", () =>
+  appUpdater ? appUpdater.installDownloadedUpdate() : { ok: false, error: "Updater not ready" }
+);
+ipcMain.handle("update:openReleasePage", () => appUpdater?.openReleasePage());
 
 ipcMain.handle("ytm:search", (_, query: string, preferMusicOnly = true) =>
   searchYouTubeMusic(query, "PH", 20, preferMusicOnly)

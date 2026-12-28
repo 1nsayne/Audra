@@ -153,7 +153,59 @@ export interface AudraConnectSnapshot {
 
 export type RepeatMode = "OFF" | "ALL" | "ONE";
 export type VisualMode = "VINYL" | "CLASSIC_VINYL" | "CD" | "CASSETTE" | "SPECTRUM" | "ARTWORK";
-export type NavTab = "HOME" | "SEARCH" | "EXPLORE" | "COLLECTION" | "LOCAL" | "LIKED" | "CONNECT" | "SETTINGS";
+export type NavTab =
+  | "HOME"
+  | "SEARCH"
+  | "EXPLORE"
+  | "COLLECTION"
+  | "ARTIST"
+  | "LOCAL"
+  | "LIKED"
+  | "CONNECT"
+  | "SETTINGS";
+
+export type DesktopUpdateStatus =
+  | "IDLE"
+  | "CHECKING"
+  | "UP_TO_DATE"
+  | "AVAILABLE"
+  | "DOWNLOADING"
+  | "VERIFYING"
+  | "READY_TO_INSTALL"
+  | "INSTALLING"
+  | "ERROR";
+
+export interface DesktopWhatsNewItem {
+  title: string;
+  detail: string;
+}
+
+export interface DesktopUpdateInfo {
+  latestVersion: string;
+  tagName: string;
+  releaseTitle: string;
+  downloadUrl: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256Url: string | null;
+  releaseHtmlUrl: string;
+  summaryHeadline: string;
+  whatsNewItems: DesktopWhatsNewItem[];
+  combinedReleaseCount: number;
+  isPortableBuild: boolean;
+}
+
+export interface DesktopUpdateState {
+  status: DesktopUpdateStatus;
+  currentVersion: string;
+  info: DesktopUpdateInfo | null;
+  downloadedBytes: number;
+  totalBytes: number;
+  progress: number;
+  downloadedFilePath: string | null;
+  errorMessage: string | null;
+  lastCheckedAt: number | null;
+}
 export type RightPanelTab = "NOW_PLAYING" | "QUEUE" | "DEVICES";
 export type DesktopAccentKey =
   | "DYNAMIC"
@@ -401,6 +453,12 @@ declare global {
       setTheme: (mode: string) => Promise<void>;
       getAppVersion: () => Promise<string>;
       getProxyBaseUrl: () => Promise<string>;
+      getUpdateState: () => Promise<DesktopUpdateState | null>;
+      checkForUpdates: () => Promise<DesktopUpdateState | null>;
+      downloadUpdate: () => Promise<DesktopUpdateState | null>;
+      cancelUpdateDownload: () => Promise<DesktopUpdateState | null>;
+      installUpdate: () => Promise<{ ok: boolean; error?: string }>;
+      openUpdateReleasePage: () => Promise<void>;
       searchMusic: (query: string, preferMusicOnly?: boolean) => Promise<DesktopTrack[]>;
       findVerifiedTrack: (title: string, artist: string, durationSec: number) => Promise<DesktopTrack | null>;
       fetchTopCharts: () => Promise<ChartSection[]>;
@@ -607,6 +665,7 @@ declare global {
       onCloudLibraryLoaded: (cb: (bundle: { liked: any[]; playlists: any[]; recents: any[] }) => void) => () => void;
       onAccountLoginDenied: (cb: (payload: { fromDeviceName: string }) => void) => () => void;
       onMediaKey: (cb: (key: string) => void) => () => void;
+      onUpdateState: (cb: (state: DesktopUpdateState) => void) => () => void;
     };
   }
 }

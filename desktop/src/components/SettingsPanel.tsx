@@ -44,6 +44,7 @@ import {
   type DesktopThemeMode,
   type DesktopTrack,
   type DesktopUiDensity,
+  type DesktopUpdateState,
   type LyricsHighlightStyle,
   type LyricsTextSize,
   type PlayerBgStyle,
@@ -53,7 +54,7 @@ import {
   type TonearmStyle,
   type VisualMode,
 } from "../types";
-import { ArtworkImg } from "./UiPrimitives";
+import { ArtistLinks, ArtworkImg } from "./UiPrimitives";
 import { inferGenresFromTracks, tr } from "../utils/i18n";
 
 type SettingsSectionId =
@@ -92,6 +93,10 @@ interface SettingsPanelProps {
   spotifyLinkInput: string;
   importingSpotify: boolean;
   appVersion: string;
+  updateState?: DesktopUpdateState | null;
+  onCheckForUpdates?: () => Promise<void>;
+  onOpenUpdateModal?: () => void;
+  onOpenArtist?: (artistName: string) => void;
   onUpdateSettings: (patch: Partial<DesktopSettings>) => void;
   onChangeAccent: (key: DesktopAccentKey) => void;
   onChangeVisualMode: (mode: VisualMode) => void;
@@ -224,6 +229,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   spotifyLinkInput,
   importingSpotify,
   appVersion,
+  updateState = null,
+  onCheckForUpdates,
+  onOpenUpdateModal,
+  onOpenArtist,
   onUpdateSettings,
   onChangeAccent,
   onChangeVisualMode,
@@ -1847,7 +1856,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         {recapData.topArtists.map(([artist, cnt], i) => (
                           <div key={artist} className="flex items-center justify-between text-xs">
                             <span className="text-white font-semibold truncate">
-                              {i + 1}. {artist}
+                              {i + 1}.{" "}
+                              <ArtistLinks
+                                artist={artist}
+                                onOpenArtist={onOpenArtist}
+                                linkClassName="hover:underline cursor-pointer"
+                              />
                             </span>
                             <span className="text-zinc-400 tabular-nums ml-2">{cnt}</span>
                           </div>
@@ -1856,16 +1870,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       <div className="space-y-1.5">
                         <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Top Tracks</div>
                         {recapData.topTracks.map((t, i) => (
-                          <button
+                          <div
                             key={t.id}
-                            onClick={() => onPlayTrack?.(t, recapData.topTracks, "Audra Recap")}
-                            className="w-full flex items-center justify-between text-xs text-left hover:underline cursor-pointer"
+                            className="w-full flex items-center justify-between text-xs text-left"
                           >
-                            <span className="text-white font-semibold truncate">
+                            <button
+                              type="button"
+                              onClick={() => onPlayTrack?.(t, recapData.topTracks, "Audra Recap")}
+                              className="text-white font-semibold truncate hover:underline cursor-pointer text-left"
+                            >
                               {i + 1}. {t.title}
+                            </button>
+                            <span className="text-zinc-400 truncate ml-2 max-w-[90px]">
+                              <ArtistLinks artist={t.artist} onOpenArtist={onOpenArtist} />
                             </span>
-                            <span className="text-zinc-400 truncate ml-2 max-w-[90px]">{t.artist}</span>
-                          </button>
+                          </div>
                         ))}
                       </div>
                     </div>
@@ -2062,8 +2081,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </div>
             )}
 
-            {/* 13. ABOUT AUDRA (Matches Android AboutScreen!) */}
-            {currentSection === "ABOUT" && rowMatch("about audra version build developer") && (
+            {/* 13. ABOUT AUDRA (Matches Android AboutScreen + In-App Updates!) */}
+            {currentSection === "ABOUT" && rowMatch("about audra version build developer update check release") && (
               <div className="space-y-4">
                 <div className="flex items-center gap-4">
                   <img
@@ -2078,6 +2097,68 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* In-App Software Updates Card (matching Audra Mobile) */}
+                <div className="rounded-xl bg-black/25 border border-white/[0.08] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white">App updates</div>
+                      <div className="text-xs text-zinc-400 mt-0.5">
+                        {updateState?.status === "CHECKING"
+                          ? "Checking GitHub Releases…"
+                          : updateState?.status === "DOWNLOADING" && updateState.info
+                            ? `Downloading v${updateState.info.latestVersion} (${Math.round((updateState.progress || 0) * 100)}%)…`
+                            : updateState?.status === "VERIFYING" && updateState.info
+                              ? `Verifying v${updateState.info.latestVersion} package integrity…`
+                              : updateState?.status === "READY_TO_INSTALL" && updateState.info
+                                ? `Audra v${updateState.info.latestVersion} is ready to install`
+                                : updateState?.info
+                                  ? `Audra v${updateState.info.latestVersion} is available (installed: v${appVersion})`
+                                  : updateState?.status === "UP_TO_DATE"
+                                    ? `You're up to date on v${appVersion}`
+                                    : updateState?.status === "ERROR"
+                                      ? updateState.errorMessage || "Could not check for updates"
+                                      : `Installed version v${appVersion} · Checks GitHub Releases automatically`}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {updateState?.info && onOpenUpdateModal && (
+                        <button
+                          type="button"
+                          onClick={onOpenUpdateModal}
+                          className="px-3.5 py-1.5 rounded-full text-black text-xs font-bold flex items-center gap-1.5 hover:scale-[1.02] transition cursor-pointer"
+                          style={{ backgroundColor: accentHex }}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          {updateState.status === "READY_TO_INSTALL"
+                            ? "Install update"
+                            : updateState.status === "DOWNLOADING"
+                              ? "View progress"
+                              : `Update to v${updateState.info.latestVersion}`}
+                        </button>
+                      )}
+                      {onCheckForUpdates && (
+                        <button
+                          type="button"
+                          disabled={
+                            updateState?.status === "CHECKING" ||
+                            updateState?.status === "DOWNLOADING" ||
+                            updateState?.status === "VERIFYING"
+                          }
+                          onClick={() => void onCheckForUpdates()}
+                          className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] disabled:opacity-50 text-xs font-bold text-white flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${updateState?.status === "CHECKING" ? "animate-spin" : ""}`}
+                          />
+                          {updateState?.status === "CHECKING" ? "Checking…" : "Check for updates"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="rounded-xl bg-black/25 border border-white/[0.06] p-4 space-y-2 text-xs text-zinc-300">
                   <div className="flex justify-between">
                     <span className="text-zinc-400">Audio Engine</span>

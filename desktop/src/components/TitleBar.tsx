@@ -18,8 +18,9 @@ import {
   LogIn,
   LogOut,
   Pencil,
+  ArrowDownCircle,
 } from "lucide-react";
-import type { AudraConnectSnapshot, DesktopAccountsState, NavTab } from "../types";
+import type { AudraConnectSnapshot, DesktopAccountsState, DesktopUpdateState, NavTab } from "../types";
 import { ArtworkImg } from "./UiPrimitives";
 import { tr } from "../utils/i18n";
 
@@ -32,6 +33,8 @@ interface TitleBarProps {
   accounts: DesktopAccountsState;
   accentHex: string;
   appLanguage?: string;
+  updateState?: DesktopUpdateState | null;
+  onOpenUpdateModal?: () => void;
   onGoBack: () => void;
   onGoForward: () => void;
   onGoHome: () => void;
@@ -57,6 +60,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   accounts,
   accentHex,
   appLanguage = "English",
+  updateState = null,
+  onOpenUpdateModal,
   onGoBack,
   onGoForward,
   onGoHome,
@@ -230,8 +235,33 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </div>
       </div>
 
-      {/* Right: Output Speaker Switcher, Account Avatar/Menu, Settings & Native Window Controls */}
+      {/* Right: Update Pill (when available), Output Speaker Switcher, Account Avatar/Menu, Settings & Native Window Controls */}
       <div className="no-drag flex items-center gap-1.5 shrink-0">
+        {updateState?.info &&
+          onOpenUpdateModal &&
+          ["AVAILABLE", "DOWNLOADING", "VERIFYING", "READY_TO_INSTALL", "ERROR"].includes(updateState.status) && (
+            <button
+              type="button"
+              onClick={onOpenUpdateModal}
+              className="h-7 px-2.5 rounded-full flex items-center gap-1.5 text-[11px] font-bold transition cursor-pointer hover:scale-[1.03]"
+              style={{
+                backgroundColor: `${accentHex}24`,
+                color: accentHex,
+                border: `1px solid ${accentHex}55`,
+              }}
+              title={`Update available: Audra v${updateState.info.latestVersion}`}
+            >
+              <ArrowDownCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">
+                {updateState.status === "READY_TO_INSTALL"
+                  ? `Install v${updateState.info.latestVersion}`
+                  : updateState.status === "DOWNLOADING"
+                    ? `${Math.round((updateState.progress || 0) * 100)}%`
+                    : `Update v${updateState.info.latestVersion}`}
+              </span>
+            </button>
+          )}
+
         {/* Top Speaker / Output Switcher (Output to PC or Mobile) */}
         <div className="relative" ref={outputMenuRef}>
           <button

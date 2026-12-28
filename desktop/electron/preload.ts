@@ -10,6 +10,14 @@ export const audraApi = {
   getAppVersion: (): Promise<string> => ipcRenderer.invoke("app:getVersion"),
   getProxyBaseUrl: (): Promise<string> => ipcRenderer.invoke("audio:proxyBase"),
 
+  // In-App Updates (matching Audra Mobile)
+  getUpdateState: () => ipcRenderer.invoke("update:getState"),
+  checkForUpdates: () => ipcRenderer.invoke("update:check"),
+  downloadUpdate: () => ipcRenderer.invoke("update:download"),
+  cancelUpdateDownload: () => ipcRenderer.invoke("update:cancel"),
+  installUpdate: () => ipcRenderer.invoke("update:install"),
+  openUpdateReleasePage: () => ipcRenderer.invoke("update:openReleasePage"),
+
   // YouTube Music & Lyrics
   searchMusic: (query: string, preferMusicOnly = true) =>
     ipcRenderer.invoke("ytm:search", query, preferMusicOnly),
@@ -217,6 +225,11 @@ export const audraApi = {
     const handler = (_: any, key: string) => cb(key);
     ipcRenderer.on("media:key", handler);
     return () => ipcRenderer.removeListener("media:key", handler);
+  },
+  onUpdateState: (cb: (state: any) => void) => {
+    const handler = (_: any, state: any) => cb(state);
+    ipcRenderer.on("update:state", handler);
+    return () => ipcRenderer.removeListener("update:state", handler);
   },
 };
 

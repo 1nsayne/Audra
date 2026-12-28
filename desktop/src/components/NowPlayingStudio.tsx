@@ -13,7 +13,7 @@ import type {
   VisualMode,
 } from "../types";
 import type { AudraDesktopAudioEngine } from "../audio/audioEngine";
-import { ArtworkImg } from "./UiPrimitives";
+import { ArtistLinks, ArtworkImg } from "./UiPrimitives";
 import { romanizeLyricsLine, tr } from "../utils/i18n";
 
 interface NowPlayingStudioProps {
@@ -57,6 +57,7 @@ interface NowPlayingStudioProps {
   onToggleRomanize?: (enabled: boolean) => void;
   onClose: () => void;
   onOpenConnect: () => void;
+  onOpenArtist?: (artistName: string) => void;
   onSeek: (sec: number) => void;
 }
 
@@ -592,6 +593,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
   onToggleRomanize,
   onClose,
   onOpenConnect,
+  onOpenArtist,
   onSeek,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1351,7 +1353,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             <div className="min-w-0">
               <div className="text-sm font-bold text-white truncate">{track.title}</div>
               <div className="text-xs text-zinc-400 truncate">
-                {track.artist}
+                <ArtistLinks artist={track.artist} onOpenArtist={onOpenArtist} />
                 {track.album ? <span className="text-zinc-500"> · {track.album}</span> : null}
               </div>
             </div>
@@ -1524,7 +1526,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                   {track.title}
                 </h1>
                 <p className="text-sm text-zinc-400 mt-1 truncate">
-                  {track.artist}
+                  <ArtistLinks artist={track.artist} onOpenArtist={onOpenArtist} />
                   {track.album ? <span className="text-zinc-500"> · {track.album}</span> : null}
                 </p>
               </div>

@@ -119,6 +119,7 @@ body {
 
 :root[data-theme="light"] .bg-\[\#121212\],
 :root[data-theme="light"] .bg-\[\#121215\],
+:root[data-theme="light"] .bg-\[\#141417\],
 :root[data-theme="light"] .bg-\[\#141418\],
 :root[data-theme="light"] .bg-\[\#16161A\],
 :root[data-theme="light"] .bg-\[\#181818\] {
@@ -154,11 +155,17 @@ body {
 }
 
 :root[data-theme="light"] .bg-\[\#1C1C1C\],
+:root[data-theme="light"] .bg-\[\#1C1C20\],
+:root[data-theme="light"] .bg-\[\#1C1C21\]\/95,
 :root[data-theme="light"] .bg-\[\#1D1D1D\],
 :root[data-theme="light"] .bg-\[\#1F1F1F\],
 :root[data-theme="light"] .bg-\[\#222222\],
 :root[data-theme="light"] .bg-\[\#242424\] {
   background-color: var(--audra-elevated) !important;
+}
+:root[data-theme="light"] .bg-\[\#1C1C21\]\/95 {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+  box-shadow: 0 12px 32px rgba(17, 18, 24, 0.14), 0 0 0 1px rgba(17, 18, 24, 0.09) !important;
 }
 
 :root[data-theme="light"] .bg-\[\#232323\],
@@ -233,6 +240,7 @@ body {
 :root[data-theme="light"] .text-zinc-200,
 :root[data-theme="light"] .text-zinc-200\/80,
 :root[data-theme="light"] .text-zinc-300,
+:root[data-theme="light"] .text-\[\#D4D4D8\],
 :root[data-theme="light"] .hover\:text-zinc-200:hover {
   color: #2c2e38 !important;
 }
@@ -321,6 +329,7 @@ body {
 
 :root[data-theme="dark"] .bg-\[\#121212\],
 :root[data-theme="dark"] .bg-\[\#121215\],
+:root[data-theme="dark"] .bg-\[\#141417\],
 :root[data-theme="dark"] .bg-\[\#141418\],
 :root[data-theme="dark"] .bg-\[\#16161A\] {
   background-color: var(--audra-surface) !important;
@@ -335,6 +344,7 @@ body {
 :root[data-theme="dark"] .bg-\[\#181818\],
 :root[data-theme="dark"] .bg-\[\#181818\]\/75,
 :root[data-theme="dark"] .bg-\[\#1C1C1C\],
+:root[data-theme="dark"] .bg-\[\#1C1C20\],
 :root[data-theme="dark"] .bg-\[\#1D1D1D\],
 :root[data-theme="dark"] .bg-\[\#1F1F1F\],
 :root[data-theme="dark"] .bg-\[\#222222\],
