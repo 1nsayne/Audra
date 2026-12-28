@@ -449,7 +449,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
           className={`absolute inset-0 bg-cover bg-center pointer-events-none ${
             reduceDynamicBlur ? "opacity-10 scale-105" : "opacity-20 blur-[110px] scale-125"
           }`}
-          style={{ backgroundImage: `url(${track.artworkUrl})` }}
+          style={{ backgroundImage: `url("${track.artworkUrl.replace(/"/g, "%22")}")` }}
         />
       )}
       {!disableBlendEffects && (

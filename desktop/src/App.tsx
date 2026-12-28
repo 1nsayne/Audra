@@ -122,6 +122,32 @@ function formatDuration(sec: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+/** Ensures every local audio track always points to the live localhost `/local-art` proxy port (even across restarts). */
+function withLiveLocalArt(track: DesktopTrack, base: string): DesktopTrack {
+  if (track.source !== "LOCAL" || !track.localPath || !base) return track;
+  const needsRewrite =
+    !track.artworkUrl || /^http:\/\/127\.0\.0\.1:\d+\/local-art\?/i.test(track.artworkUrl);
+  if (!needsRewrite) return track;
+  let versionTag = "";
+  if (track.artworkUrl) {
+    try {
+      versionTag = new URL(track.artworkUrl).searchParams.get("v") || "";
+    } catch {
+      // ignore
+    }
+  }
+  const qs = new URLSearchParams({
+    path: track.localPath,
+    title: track.title || "",
+    artist: track.artist || "",
+  });
+  if (versionTag) qs.set("v", versionTag);
+  return {
+    ...track,
+    artworkUrl: `${base}/local-art?${qs.toString()}`,
+  };
+}
+
 export default function App() {
   const audioRef = useRef<AudraDesktopAudioEngine | null>(null);
   if (!audioRef.current) {
@@ -452,11 +478,12 @@ export default function App() {
     ) => {
       const s = stateRef.current;
       const bypass = opts?.bypassRemoteForward ?? false;
+      const trackWithArt = withLiveLocalArt(track, s.proxyBase);
 
       // Record in Recents & session played set (for "Don't repeat songs in current session")
-      sessionPlayedIdsRef.current.add(track.id);
-      if (track.youtubeVideoId) sessionPlayedIdsRef.current.add(track.youtubeVideoId);
-      setRecentTracks((prev) => [track, ...prev.filter((x) => x.id !== track.id)].slice(0, 50));
+      sessionPlayedIdsRef.current.add(trackWithArt.id);
+      if (trackWithArt.youtubeVideoId) sessionPlayedIdsRef.current.add(trackWithArt.youtubeVideoId);
+      setRecentTracks((prev) => [trackWithArt, ...prev.filter((x) => x.id !== trackWithArt.id)].slice(0, 50));
 
       const remoteSelectedAndOnline = Boolean(
         s.isControllingRemote &&
@@ -497,21 +524,27 @@ export default function App() {
       }
       if (label) setQueueLabel(label);
 
-      setCurrentTrack(track);
+      setCurrentTrack(trackWithArt);
       setPositionSec(opts?.startPosSec || 0);
-      setDurationSec(track.durationSec || 0);
+      setDurationSec(trackWithArt.durationSec || 0);
       setIsLoadingStream(true);
-      hydrateTrackExtras(track);
+      hydrateTrackExtras(trackWithArt);
 
       const base = s.proxyBase || (await window.audra.getProxyBaseUrl());
-      let resolvedTrack = track;
+      let resolvedTrack = withLiveLocalArt(trackWithArt, base);
+      if (resolvedTrack.artworkUrl !== trackWithArt.artworkUrl) {
+        setCurrentTrack(resolvedTrack);
+        setRecentTracks((prev) =>
+          prev.map((x) => (x.id === resolvedTrack.id ? resolvedTrack : x))
+        );
+      }
       let playUrl = "";
       let loudnessDb: number | null = null;
 
-      if (track.source === "LOCAL" && track.localPath) {
-        playUrl = `${base}/local?path=${encodeURIComponent(track.localPath)}`;
-      } else if (track.streamUrl && /^https?:\/\//i.test(track.streamUrl)) {
-        playUrl = `${base}/lossless-stream?url=${encodeURIComponent(track.streamUrl)}`;
+      if (resolvedTrack.source === "LOCAL" && resolvedTrack.localPath) {
+        playUrl = `${base}/local?path=${encodeURIComponent(resolvedTrack.localPath)}`;
+      } else if (resolvedTrack.streamUrl && /^https?:\/\//i.test(resolvedTrack.streamUrl)) {
+        playUrl = `${base}/lossless-stream?url=${encodeURIComponent(resolvedTrack.streamUrl)}`;
       } else {
         const cfgNow = desktopSettingsRef.current;
         const maxBitrate = streamingMaxBitrate(cfgNow.streamingQuality);
@@ -960,7 +993,18 @@ export default function App() {
 
   // Initial Data Load
   useEffect(() => {
-    void window.audra.getProxyBaseUrl().then(setProxyBase);
+    void window.audra.getProxyBaseUrl().then((base) => {
+      setProxyBase(base);
+      if (!base) return;
+      const fixList = (list: DesktopTrack[]) => list.map((t) => withLiveLocalArt(t, base));
+      setLikedTracks((prev) => fixList(prev));
+      setRecentTracks((prev) => fixList(prev));
+      setLocalTracks((prev) => fixList(prev));
+      setDownloadedTracks((prev) => fixList(prev));
+      setQueue((prev) => fixList(prev));
+      setCustomPlaylists((prev) => prev.map((pl) => ({ ...pl, tracks: fixList(pl.tracks) })));
+      setCurrentTrack((prev) => (prev ? withLiveLocalArt(prev, base) : prev));
+    });
     void window.audra.getConnectState().then(setConnectState);
     void window.audra.getAccountsState().then((st) => {
       setAccounts(st);
@@ -2871,7 +2915,7 @@ export default function App() {
                     <>
                       <div
                         className="absolute inset-0 bg-cover bg-center opacity-45 scale-105 pointer-events-none"
-                        style={{ backgroundImage: `url(${activeCollection.artworkUrl})` }}
+                        style={{ backgroundImage: `url("${activeCollection.artworkUrl.replace(/"/g, "%22")}")` }}
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
                     </>

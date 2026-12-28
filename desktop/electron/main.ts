@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -5,7 +6,14 @@ import path from "node:path";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeTheme, session, shell } from "electron";
 import { AudraAuthStore } from "./authStore";
 import { AudraSupabaseCloud } from "./supabaseCloud";
-import { scanLocalAudioFolder, type LocalScanOptions } from "./localMusic";
+import {
+  detectImageMime,
+  extractEmbeddedArtwork,
+  findSidecarOrFolderArtwork,
+  scanLocalAudioFolder,
+  type ExtractedArtwork,
+  type LocalScanOptions,
+} from "./localMusic";
 import {
   authenticateJellyfin,
   buildRadioParadiseFlacTrack,
@@ -62,6 +70,238 @@ function getDownloadsRootDir(): string {
   const dir = path.join(app.getPath("music"), "Audra");
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+function getLocalArtCacheDir(): string {
+  const dir = path.join(app.getPath("userData"), "audra-local-art-cache");
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+function getDownloadCoversDir(): string {
+  const dir = path.join(app.getPath("userData"), "audra-download-covers");
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+const localArtMissCache = new Set<string>();
+const inFlightLocalArt = new Map<string, Promise<ExtractedArtwork | null>>();
+const GENERIC_ART_ARTISTS = new Set([
+  "",
+  "local artist",
+  "unknown artist",
+  "unknown",
+  "local library",
+  "audra",
+  "downloads",
+  "download",
+  "music",
+  "songs",
+  "singles",
+]);
+
+function hashKey(input: string): string {
+  return crypto.createHash("sha1").update(input).digest("hex");
+}
+
+function readCachedArtwork(dir: string, key: string): ExtractedArtwork | null {
+  try {
+    const binPath = path.join(dir, `${key}.bin`);
+    const mimePath = path.join(dir, `${key}.mime`);
+    if (!fs.existsSync(binPath)) return null;
+    const data = fs.readFileSync(binPath);
+    if (data.length < 32) return null;
+    const mime =
+      (fs.existsSync(mimePath) ? fs.readFileSync(mimePath, "utf8").trim() : "") ||
+      detectImageMime(data) ||
+      "image/jpeg";
+    return { data, mime };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedArtwork(dir: string, key: string, art: ExtractedArtwork): void {
+  try {
+    fs.writeFileSync(path.join(dir, `${key}.bin`), art.data);
+    fs.writeFileSync(path.join(dir, `${key}.mime`), art.mime, "utf8");
+  } catch {
+    // ignore disk cache write errors
+  }
+}
+
+async function fetchImageBuffer(url: string, timeoutMs = 5000): Promise<ExtractedArtwork | null> {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { "User-Agent": "AudraDesktop/1.3" },
+    });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 64 || buf.length > 10 * 1024 * 1024) return null;
+    const mime = detectImageMime(buf);
+    if (!mime) return null;
+    return { data: buf, mime };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function normalizeArtToken(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isStrictTrackMatch(
+  wantTitle: string,
+  wantArtist: string,
+  gotTitle: string,
+  gotArtist: string
+): boolean {
+  const wt = normalizeArtToken(wantTitle);
+  const wa = normalizeArtToken(wantArtist);
+  const gt = normalizeArtToken(gotTitle);
+  const ga = normalizeArtToken(gotArtist);
+  if (wt.length < 2 || gt.length < 2 || wa.length < 2 || ga.length < 2) return false;
+  const titleOk = gt === wt || gt.includes(wt) || wt.includes(gt);
+  const artistOk = ga === wa || ga.includes(wa) || wa.includes(ga);
+  return titleOk && artistOk;
+}
+
+async function lookupOnlineCoverArtwork(title: string, artist: string): Promise<ExtractedArtwork | null> {
+  const cleanTitle = normalizeArtToken(title);
+  const cleanArtist = normalizeArtToken(artist);
+  if (cleanTitle.length < 2 || cleanArtist.length < 2) return null;
+  if (GENERIC_ART_ARTISTS.has(cleanArtist)) return null;
+  const query = `${cleanArtist} ${cleanTitle}`;
+
+  // 1) Try iTunes Search API for crisp square 600x600 album art (strict title+artist match only)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=5`,
+        { signal: controller.signal }
+      );
+      if (res.ok) {
+        const json: any = await res.json();
+        const items: any[] = json?.results || [];
+        const best = items.find(
+          (it) =>
+            Boolean(it?.artworkUrl100) &&
+            isStrictTrackMatch(title, artist, String(it?.trackName || ""), String(it?.artistName || ""))
+        );
+        if (best?.artworkUrl100) {
+          const hiResUrl = String(best.artworkUrl100).replace(/100x100bb/i, "600x600bb");
+          const img = await fetchImageBuffer(hiResUrl, 5000);
+          if (img) return img;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // ignore and fall through
+  }
+
+  // 2) Fallback: YouTube Music track artwork lookup (strict title+artist match only)
+  try {
+    const ytFound = await searchYouTubeMusic(query, "PH", 4, true);
+    const matched = ytFound.find(
+      (t) => Boolean(t.artworkUrl) && isStrictTrackMatch(title, artist, t.title, t.artist)
+    );
+    if (matched?.artworkUrl) {
+      const img = await fetchImageBuffer(matched.artworkUrl, 5000);
+      if (img) return img;
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+async function resolveLocalTrackArtwork(
+  filePath: string,
+  title: string,
+  artist: string
+): Promise<ExtractedArtwork | null> {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+    if (!stat.isFile()) return null;
+  } catch {
+    return null;
+  }
+
+  const cacheKey = hashKey(`${filePath.toLowerCase()}|${stat.size}|${Math.round(stat.mtimeMs)}`);
+  if (localArtMissCache.has(cacheKey)) return null;
+
+  const existingPromise = inFlightLocalArt.get(cacheKey);
+  if (existingPromise) return existingPromise;
+
+  const task = (async (): Promise<ExtractedArtwork | null> => {
+    const cacheDir = getLocalArtCacheDir();
+
+    // 1) Disk cache hit (0ms)
+    const cached = readCachedArtwork(cacheDir, cacheKey);
+    if (cached) return cached;
+
+    // 2) Authentic embedded artwork inside the audio file (MP3 ID3v2, FLAC, M4A/MP4, OGG/Opus, WAV)
+    const embedded = extractEmbeddedArtwork(filePath);
+    if (embedded) {
+      writeCachedArtwork(cacheDir, cacheKey, embedded);
+      return embedded;
+    }
+
+    // 3) Saved cover from Audra Desktop downloads (offline-ready!)
+    const dlCover = readCachedArtwork(getDownloadCoversDir(), hashKey(filePath.toLowerCase()));
+    if (dlCover) return dlCover;
+
+    // 4) Sidecar `<track>.jpg/png/webp` or album folder `cover.jpg` / `folder.jpg`
+    const sidecar = findSidecarOrFolderArtwork(filePath);
+    if (sidecar) {
+      writeCachedArtwork(cacheDir, cacheKey, sidecar);
+      return sidecar;
+    }
+
+    // 5) Optional cached online cover art fallback for untagged local/downloaded tracks
+    const normTitle = title.trim();
+    const normArtist = artist.trim();
+    if (normTitle.length >= 2) {
+      const qKey = `q_${hashKey(`${normArtist.toLowerCase()}|${normTitle.toLowerCase()}`)}`;
+      const qCached = readCachedArtwork(cacheDir, qKey);
+      if (qCached) {
+        writeCachedArtwork(cacheDir, cacheKey, qCached);
+        return qCached;
+      }
+      const online = await lookupOnlineCoverArtwork(normTitle, normArtist);
+      if (online) {
+        writeCachedArtwork(cacheDir, qKey, online);
+        writeCachedArtwork(cacheDir, cacheKey, online);
+        return online;
+      }
+    }
+
+    localArtMissCache.add(cacheKey);
+    return null;
+  })();
+
+  inFlightLocalArt.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inFlightLocalArt.delete(cacheKey);
+  }
 }
 function sanitizeFilePart(raw: string, fallback: string): string {
   const cleaned = String(raw || "")
@@ -317,6 +557,36 @@ function startAudioProxy(): Promise<number> {
             "Content-Type": mime,
           });
           pipeFileSafe(filePath);
+        }
+        return;
+      }
+
+      // 1b) Local embedded / sidecar / cached album artwork endpoint
+      if (urlObj.pathname === "/local-art") {
+        const filePath = urlObj.searchParams.get("path") || "";
+        const title = urlObj.searchParams.get("title") || "";
+        const artist = urlObj.searchParams.get("artist") || "";
+        if (!filePath) {
+          res.writeHead(400);
+          res.end("Missing path");
+          return;
+        }
+        try {
+          const art = await resolveLocalTrackArtwork(filePath, title, artist);
+          if (!art) {
+            res.writeHead(404);
+            res.end("No artwork");
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": art.mime,
+            "Content-Length": art.data.length,
+            "Cache-Control": "public, max-age=86400",
+          });
+          res.end(art.data);
+        } catch {
+          if (!res.headersSent) res.writeHead(404);
+          if (!res.writableEnded) res.end();
         }
         return;
       }
@@ -778,6 +1048,15 @@ ipcMain.handle("auth:cloudRemoveAvatar", async () => {
 ipcMain.handle("storage:clearImageCache", async () => {
   try {
     await session.defaultSession.clearCache();
+    localArtMissCache.clear();
+    const artDir = getLocalArtCacheDir();
+    for (const f of fs.readdirSync(artDir)) {
+      try {
+        fs.unlinkSync(path.join(artDir, f));
+      } catch {
+        // ignore
+      }
+    }
     return { ok: true };
   } catch (err: any) {
     return { ok: false, error: err?.message || "Could not clear cache" };
@@ -958,6 +1237,15 @@ ipcMain.handle(
       }
       const buf = Buffer.from(await resp.arrayBuffer());
       fs.writeFileSync(destPath, buf);
+      // Save cover art alongside download metadata cache so downloaded songs always show art on the Vinyl offline
+      if (track.artworkUrl && /^https?:\/\//i.test(track.artworkUrl)) {
+        void fetchImageBuffer(track.artworkUrl, 6000).then((art) => {
+          if (art) {
+            writeCachedArtwork(getDownloadCoversDir(), hashKey(destPath.toLowerCase()), art);
+            localArtMissCache.clear();
+          }
+        });
+      }
       return { ok: true, filePath: destPath, sizeBytes: buf.length };
     } catch (err: any) {
       return { ok: false, error: err?.message || "Network error during download." };
@@ -1004,11 +1292,17 @@ ipcMain.handle(
 ipcMain.handle("lossless:radioTrack", (_, channelIndex = 0) => buildRadioParadiseFlacTrack(channelIndex));
 
 ipcMain.handle("downloads:list", () => {
-  return scanLocalAudioFolder(getDownloadsRootDir(), {
-    filterNonMusicAudio: false,
-    ignoreShortAudioSec: 0,
-    skipNomediaFolders: false,
-  });
+  const artBase = proxyPort > 0 ? `http://127.0.0.1:${proxyPort}` : "";
+  return scanLocalAudioFolder(
+    getDownloadsRootDir(),
+    {
+      filterNonMusicAudio: false,
+      ignoreShortAudioSec: 0,
+      skipNomediaFolders: false,
+    },
+    1500,
+    artBase
+  );
 });
 
 ipcMain.handle("downloads:openFolder", async () => {
@@ -1240,11 +1534,12 @@ ipcMain.handle("local:scan", (_, folders: string[], options?: LocalScanOptions) 
   const seen = new Set<string>();
   const all = [];
   const downloadsDir = getDownloadsRootDir();
+  const artBase = proxyPort > 0 ? `http://127.0.0.1:${proxyPort}` : "";
   const effectiveFolders = Array.from(
     new Set([...(Array.isArray(folders) ? folders : []), downloadsDir])
   );
   for (const f of effectiveFolders) {
-    for (const track of scanLocalAudioFolder(f, options || {})) {
+    for (const track of scanLocalAudioFolder(f, options || {}, 1500, artBase)) {
       if (!seen.has(track.id)) {
         seen.add(track.id);
         all.push(track);
