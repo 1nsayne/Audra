@@ -282,8 +282,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Scrollable Library Content */}
       <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
-        {/* Signature Promo Card — Sign in for Personalized Mixes OR Sync with Audra Mobile */}
-        {!promoDismissed && filter === "ALL" && (
+        {/* Sign-in Promo Card — shown ONLY when signed out (no redundant Connect banner once signed in!) */}
+        {!promoDismissed && !isSignedIn && filter === "ALL" && (
           <div className="relative mx-1.5 mb-2.5 rounded-xl bg-gradient-to-br from-[#372863] via-[#261D46] to-[#1A1629] p-3.5 overflow-hidden border border-white/[0.06]">
             <button
               onClick={() => setPromoDismissed(true)}
@@ -293,25 +293,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
             <div className="text-[13px] font-bold text-white pr-5 leading-snug">
-              {!isSignedIn
-                ? "Sign in with Google"
-                : connectState?.devices.length
-                  ? `Connected to ${connectState.devices[0].name}`
-                  : "Sync with Audra Mobile"}
+              Sign in with Google
             </div>
             <div className="text-[11.5px] text-zinc-200/80 mt-1 leading-relaxed pr-10">
-              {!isSignedIn
-                ? "Sync your likes, playlists, personalized mixes, and live playback between Phone & PC."
-                : connectState?.devices.length
-                  ? "Switch audio output & control volume seamlessly between your phone and PC."
-                  : "Open Audra on your phone with the same Google account to switch sound seamlessly."}
+              Sync your likes, playlists, personalized mixes, and live playback between Phone &amp; PC.
             </div>
             <div className="mt-3 flex items-center justify-between">
               <button
-                onClick={() => (!isSignedIn ? onOpenSignIn() : onSelectTab("CONNECT"))}
+                onClick={onOpenSignIn}
                 className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 transition cursor-pointer"
               >
-                {!isSignedIn ? "Sign in" : connectState?.devices.length ? "Switch output" : "Open Connect"}
+                Sign in
               </button>
             </div>
             <img
@@ -450,7 +442,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               >
                 <div className="w-12 h-12 rounded-md overflow-hidden bg-[#282828] shrink-0">
-                  <img src={pl.artworkUrl || "./audra-logo.jpg"} alt="" className="w-full h-full object-cover" />
+                  <ArtworkImg src={pl.artworkUrl} alt="" className="w-full h-full object-cover" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-[14px] font-semibold truncate" style={{ color: isSel ? accentHex : "#FFFFFF" }}>
@@ -475,7 +467,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               >
                 <div className="w-12 h-12 rounded-md overflow-hidden bg-[#1DB954]/20 shrink-0">
-                  <img src={pl.artworkUrl || "./audra-logo.jpg"} alt="" className="w-full h-full object-cover" />
+                  <ArtworkImg src={pl.artworkUrl} alt="" className="w-full h-full object-cover" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-[14px] font-semibold truncate" style={{ color: isSel ? accentHex : "#FFFFFF" }}>
@@ -555,7 +547,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <div className="w-12 h-12 rounded-md overflow-hidden bg-[#282828] shrink-0 relative">
                   {c.tracks[0]?.artworkUrl ? (
-                    <img src={c.tracks[0].artworkUrl} alt="" className="w-full h-full object-cover" />
+                    <ArtworkImg src={c.tracks[0].artworkUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <Radio className="w-5 h-5 text-zinc-400 m-3.5" />
                   )}
@@ -592,7 +584,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <div className="w-12 h-12 rounded-md overflow-hidden bg-[#282828] shrink-0 flex items-center justify-center">
                   {rel.artworkUrl ? (
-                    <img src={rel.artworkUrl} alt="" className="w-full h-full object-cover" />
+                    <ArtworkImg src={rel.artworkUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <Disc3 className="w-5 h-5 text-zinc-400" />
                   )}
@@ -620,7 +612,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <div className="w-12 h-12 rounded-full overflow-hidden bg-[#282828] shrink-0 flex items-center justify-center">
                 {artist.artworkUrl ? (
-                  <img src={artist.artworkUrl} alt="" className="w-full h-full object-cover" />
+                  <ArtworkImg src={artist.artworkUrl} alt="" className="w-full h-full object-cover" />
                 ) : (
                   <span className="text-sm font-bold text-zinc-300">{artist.name.slice(0, 2).toUpperCase()}</span>
                 )}

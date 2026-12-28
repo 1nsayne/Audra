@@ -17,7 +17,6 @@ import {
   Settings,
   LogIn,
   LogOut,
-  ArrowRightLeft,
   Pencil,
 } from "lucide-react";
 import type { AudraConnectSnapshot, DesktopAccountsState, NavTab } from "../types";
@@ -481,26 +480,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                   Edit profile
                 </button>
               )}
-              <button
-                onClick={() => {
-                  setAccountMenuOpen(false);
-                  onOpenConnect();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-zinc-200 hover:bg-white/[0.08] transition cursor-pointer"
-              >
-                <ArrowRightLeft className="w-3.5 h-3.5 text-zinc-400" />
-                Audra Connect
-              </button>
-              <button
-                onClick={() => {
-                  setAccountMenuOpen(false);
-                  onOpenSettings();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-zinc-200 hover:bg-white/[0.08] transition cursor-pointer"
-              >
-                <Settings className="w-3.5 h-3.5 text-zinc-400" />
-                Settings &amp; Personalize
-              </button>
               {accounts.audra && (
                 <button
                   onClick={() => {

@@ -1,13 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import {
   X,
   Check,
   Heart,
   Maximize2,
   Trash2,
-  Disc3,
-  AudioWaveform,
-  Image as ImageIcon,
   Laptop2,
   Smartphone,
   Volume2,
@@ -104,46 +101,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onPullToPc,
   onSetRemoteVolume,
 }) => {
-  const [deckMode, setDeckMode] = useState<"ART" | "VINYL" | "FFT">("ART");
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    if (tab !== "NOW_PLAYING" || deckMode !== "FFT") return;
-    const drawOnce = () => {
-      const c = canvasRef.current;
-      if (!c) return;
-      const ctx = c.getContext("2d");
-      if (!ctx) return;
-      ctx.clearRect(0, 0, c.width, c.height);
-      const bars = isPlaying && !reduceAnimation ? audioEngine.sampleSpectrum64() : new Array(64).fill(0.05);
-      const bw = c.width / 32;
-      for (let i = 0; i < 32; i++) {
-        const val = isPlaying && !reduceAnimation ? Math.max(0.05, bars[i * 2]) : 0.05;
-        const h = val * (c.height * 0.85);
-        ctx.fillStyle = accentHex;
-        ctx.beginPath();
-        ctx.roundRect(i * bw + 1.5, c.height - h, Math.max(2, bw - 3), h, 2);
-        ctx.fill();
-      }
-    };
-
-    drawOnce();
-    if (!isPlaying || reduceAnimation) return;
-
-    let raf = 0;
-    let lastMs = 0;
-    const minFrameMs = highPerformanceMode ? 16 : 33;
-    const loop = (now: number) => {
-      if (now - lastMs >= minFrameMs) {
-        lastMs = now;
-        drawOnce();
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [tab, deckMode, isPlaying, reduceAnimation, highPerformanceMode, audioEngine, accentHex]);
-
   const activeLyricIdx = syncedLyricsEnabled
     ? lyrics.reduce((acc, l, idx) => (l.timeSec <= positionSec ? idx : acc), -1)
     : 0;
@@ -186,15 +143,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             <ListMusic className="w-3.5 h-3.5" />
           </button>
           <button
-            onClick={() => onSelectTab("DEVICES")}
-            className={`p-1.5 rounded-full transition cursor-pointer ${
-              tab === "DEVICES" ? "bg-white/12 text-white" : "text-zinc-400 hover:text-white"
-            }`}
-            title="Devices"
-          >
-            <Laptop2 className="w-3.5 h-3.5" />
-          </button>
-          <button
             onClick={onClose}
             className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
             title="Hide side panel"
@@ -221,80 +169,28 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             </div>
           ) : (
             <>
-              {/* Interactive Artwork / Audra Vinyl / 512-pt FFT Deck */}
-              <div
-                className={`relative group ${
+              {/* Clean Gallery-Grade Hero Album Artwork (click to open Audra Visualizers) */}
+              <button
+                type="button"
+                onClick={onOpenStudio}
+                className={`relative group w-full ${
                   artworkCornerStyle === "SQUARE"
                     ? "rounded-md"
                     : artworkCornerStyle === "CIRCULAR"
                       ? "rounded-full"
                       : "rounded-xl"
-                } overflow-hidden bg-[#1D1D1D] aspect-square flex items-center justify-center`}
+                } overflow-hidden bg-[#1D1D1D] aspect-square flex items-center justify-center cursor-pointer`}
+                title="Open Audra Visualizers"
               >
-                {deckMode === "ART" && (
-                  <ArtworkImg
-                    src={currentTrack.artworkUrl}
-                    alt={currentTrack.title}
-                    className="w-full h-full object-cover"
-                  />
-                )}
-
-                {deckMode === "VINYL" && (
-                  <div className="w-full h-full bg-gradient-to-br from-[#1B1D24] to-[#0B0C0F] flex items-center justify-center p-5 relative">
-                    <div
-                      className={`w-56 h-56 rounded-full bg-[radial-gradient(circle,#20232b_0%,#090a0d_35%,#15171e_37%,#090a0d_58%,#171a22_60%,#08090c_80%,#1f222a_100%)] border border-white/15 shadow-2xl flex items-center justify-center ${
-                        isPlaying && !reduceAnimation ? "animate-vinyl" : "animate-vinyl-paused"
-                      }`}
-                    >
-                      <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-zinc-900 relative">
-                        <ArtworkImg src={currentTrack.artworkUrl} alt="" className="w-full h-full object-cover" />
-                        <div className="absolute inset-0 m-auto w-3.5 h-3.5 rounded-full bg-black border border-zinc-400" />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {deckMode === "FFT" && (
-                  <div className="w-full h-full bg-gradient-to-b from-[#161922] to-[#0A0B0F] p-4 flex flex-col items-center justify-between">
-                    <div className="w-32 h-32 rounded-xl overflow-hidden shadow-lg mt-2 border border-white/10">
-                      <ArtworkImg src={currentTrack.artworkUrl} alt="" className="w-full h-full object-cover" />
-                    </div>
-                    <canvas ref={canvasRef} width={250} height={88} className="w-full h-[88px]" />
-                  </div>
-                )}
-
-                {/* Quick Audra Visualizer Mode Switcher */}
-                <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-75 group-hover:opacity-100 transition bg-black/75 backdrop-blur-md p-1 rounded-full border border-white/15">
-                  <button
-                    onClick={() => setDeckMode("ART")}
-                    className={`p-1.5 rounded-full cursor-pointer ${deckMode === "ART" ? "bg-white text-black" : "text-zinc-300"}`}
-                    title="Album Artwork"
-                  >
-                    <ImageIcon className="w-3 h-3" />
-                  </button>
-                  <button
-                    onClick={() => setDeckMode("VINYL")}
-                    className={`p-1.5 rounded-full cursor-pointer ${deckMode === "VINYL" ? "bg-white text-black" : "text-zinc-300"}`}
-                    title="Audra Vinyl Deck"
-                  >
-                    <Disc3 className="w-3 h-3" />
-                  </button>
-                  <button
-                    onClick={() => setDeckMode("FFT")}
-                    className={`p-1.5 rounded-full cursor-pointer ${deckMode === "FFT" ? "bg-white text-black" : "text-zinc-300"}`}
-                    title="Live 512-pt FFT"
-                  >
-                    <AudioWaveform className="w-3 h-3" />
-                  </button>
-                  <button
-                    onClick={onOpenStudio}
-                    className="p-1.5 rounded-full text-zinc-300 hover:text-white cursor-pointer"
-                    title="Open Full-Screen Audra Studio"
-                  >
-                    <Maximize2 className="w-3 h-3" />
-                  </button>
+                <ArtworkImg
+                  src={currentTrack.artworkUrl}
+                  alt={currentTrack.title}
+                  className="w-full h-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                />
+                <div className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition bg-black/75 backdrop-blur-md p-2 rounded-full border border-white/15 text-white">
+                  <Maximize2 className="w-3.5 h-3.5" />
                 </div>
-              </div>
+              </button>
 
               {/* Title + Artist + Green Checkmark Like Button */}
               <div className="flex items-start justify-between gap-2.5">

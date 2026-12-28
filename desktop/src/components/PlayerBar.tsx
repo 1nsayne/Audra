@@ -317,22 +317,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
-          <button
-            onClick={onOpenDevices}
-            className="p-1.5 transition cursor-pointer relative hover:text-white"
-            style={{
-              color: isControllingRemote || devicesActive ? accentHex : "#B3B3B3",
-            }}
-            title="Audra Connect — Switch Device (Phone ↔ PC)"
-          >
-            <Laptop2 className="w-4 h-4" />
-            {!isControllingRemote && connectedPeer && (
-              <span
-                className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full"
-                style={{ backgroundColor: accentHex }}
-              />
-            )}
-          </button>
 
           <div className="flex items-center gap-1.5 w-20 xl:w-28">
             <button
@@ -383,22 +367,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             className="px-2.5 py-0.5 rounded-full bg-black/20 hover:bg-black/35 text-black text-[11px] font-bold transition cursor-pointer"
           >
             Output to PC
-          </button>
-        </div>
-      )}
-
-      {/* Subtle 1-Click Sound Switch Strip when PC is Actively Playing and Phone is Online */}
-      {!isControllingRemote && isPlaying && track && connectedPeer && onSwitchToPhone && (
-        <div className="px-4 py-0.5 bg-[#121212] border-t border-white/[0.06] flex items-center justify-end gap-2.5 text-[11px] text-[#A7A7A7]">
-          <span className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: accentHex }} />
-            Playing on This PC · {connectedPeer.name} online
-          </span>
-          <button
-            onClick={() => onSwitchToPhone(connectedPeer.deviceId)}
-            className="px-2.5 py-0.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white font-semibold transition cursor-pointer"
-          >
-            Output to {connectedPeer.name}
           </button>
         </div>
       )}

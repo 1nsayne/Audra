@@ -1,14 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ChevronDown,
-  Disc3,
-  Download,
-  Heart,
-  Laptop2,
-  Maximize2,
-  Mic2,
-  Sliders,
-} from "lucide-react";
+import { Download, X } from "lucide-react";
 import type {
   ArtworkCornerStyle,
   DesktopLyricLine,
@@ -1234,7 +1225,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
         highPerformanceMode={highPerformanceMode}
       />
 
-      {/* Minimal Studio Top Bar (Visualizer deck choice lives cleanly in Settings -> Appearance) */}
+      {/* Minimal Studio Top Bar — single clean (X) close button; bottom PlayerBar handles Visualizer/Lyrics/EQ/Like */}
       <div className="relative z-30 flex items-center justify-between px-7 pt-4 pb-2 gap-3 shrink-0">
         {isFullLyrics ? (
           <div className="flex items-center gap-3 min-w-0">
@@ -1267,44 +1258,14 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
           </div>
         )}
 
-        <div className="flex items-center gap-2 shrink-0">
-          {onChangeFocus && (
-            <button
-              onClick={() => onChangeFocus(isFullLyrics ? "VISUAL" : "LYRICS")}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold transition cursor-pointer bg-white/[0.06] hover:bg-white/[0.13] border border-white/[0.09] text-zinc-200"
-              title={isFullLyrics ? "Return to Vinyl Visualizer view" : "Expand Lyrics Full Screen"}
-            >
-              {isFullLyrics ? (
-                <>
-                  <Disc3 className="w-3.5 h-3.5" style={{ color: accentHex }} />
-                  <span>Visualizer</span>
-                </>
-              ) : (
-                <>
-                  <Mic2 className="w-3.5 h-3.5" style={{ color: accentHex }} />
-                  <span>Full Lyrics</span>
-                </>
-              )}
-            </button>
-          )}
-          <button
-            onClick={onOpenConnect}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold transition cursor-pointer bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08]"
-            style={{ color: remoteDeviceName ? accentHex : "#E4E4E7" }}
-          >
-            <Laptop2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">
-              {remoteDeviceName ? remoteDeviceName : "Devices"}
-            </span>
-          </button>
-          <button
-            onClick={onClose}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.09] text-[11.5px] font-bold text-white transition cursor-pointer"
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-            Back
-          </button>
-        </div>
+        <button
+          onClick={onClose}
+          className="w-9 h-9 rounded-full flex items-center justify-center bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.1] text-zinc-200 hover:text-white transition cursor-pointer shrink-0"
+          title="Close (Esc)"
+          aria-label="Close Studio"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
 
       {/* ===================================================================== */}
@@ -1379,72 +1340,52 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
             )}
           </div>
 
-          <div className="relative z-20 shrink-0 flex items-center justify-center gap-2 pb-4 pt-2">
-            {onToggleSyncedLyrics && (
-              <button
-                onClick={() => onToggleSyncedLyrics(!syncedLyricsEnabled)}
-                className="px-3 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer backdrop-blur-md"
-                style={
-                  syncedLyricsEnabled
-                    ? {
-                        backgroundColor: `${accentHex}24`,
-                        borderColor: `${accentHex}66`,
-                        color: accentHex,
-                      }
-                    : {
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        borderColor: "rgba(255,255,255,0.12)",
-                        color: "#A1A1AA",
-                      }
-                }
-              >
-                Synced
-              </button>
-            )}
-            {onToggleRomanize && (
-              <button
-                onClick={() => onToggleRomanize(!autoRomanizeLyrics)}
-                className="px-3 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer backdrop-blur-md"
-                style={
-                  autoRomanizeLyrics
-                    ? {
-                        backgroundColor: `${accentHex}24`,
-                        borderColor: `${accentHex}66`,
-                        color: accentHex,
-                      }
-                    : {
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        borderColor: "rgba(255,255,255,0.12)",
-                        color: "#A1A1AA",
-                      }
-                }
-              >
-                Romanized
-              </button>
-            )}
-            {onToggleFavorite && (
-              <button
-                onClick={onToggleFavorite}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer backdrop-blur-md"
-                style={
-                  isFavorite
-                    ? {
-                        backgroundColor: `${accentHex}24`,
-                        borderColor: `${accentHex}66`,
-                        color: accentHex,
-                      }
-                    : {
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        borderColor: "rgba(255,255,255,0.12)",
-                        color: "#D4D4D8",
-                      }
-                }
-              >
-                <Heart className={`w-3 h-3 ${isFavorite ? "fill-current" : ""}`} />
-                {isFavorite ? "Liked" : "Like"}
-              </button>
-            )}
-          </div>
+          {lyrics.length > 0 && (onToggleSyncedLyrics || onToggleRomanize) && (
+            <div className="relative z-20 shrink-0 flex items-center justify-center gap-2 pb-4 pt-2">
+              {onToggleSyncedLyrics && (
+                <button
+                  onClick={() => onToggleSyncedLyrics(!syncedLyricsEnabled)}
+                  className="px-3 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer backdrop-blur-md"
+                  style={
+                    syncedLyricsEnabled
+                      ? {
+                          backgroundColor: `${accentHex}24`,
+                          borderColor: `${accentHex}66`,
+                          color: accentHex,
+                        }
+                      : {
+                          backgroundColor: "rgba(255,255,255,0.04)",
+                          borderColor: "rgba(255,255,255,0.12)",
+                          color: "#A1A1AA",
+                        }
+                  }
+                >
+                  Synced
+                </button>
+              )}
+              {onToggleRomanize && (
+                <button
+                  onClick={() => onToggleRomanize(!autoRomanizeLyrics)}
+                  className="px-3 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer backdrop-blur-md"
+                  style={
+                    autoRomanizeLyrics
+                      ? {
+                          backgroundColor: `${accentHex}24`,
+                          borderColor: `${accentHex}66`,
+                          color: accentHex,
+                        }
+                      : {
+                          backgroundColor: "rgba(255,255,255,0.04)",
+                          borderColor: "rgba(255,255,255,0.12)",
+                          color: "#A1A1AA",
+                        }
+                  }
+                >
+                  Romanized
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         /* ===================================================================== */
@@ -1493,67 +1434,26 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                {onToggleFavorite && (
-                  <button
-                    onClick={onToggleFavorite}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border transition cursor-pointer"
-                    style={
-                      isFavorite
-                        ? {
-                            backgroundColor: `${accentHex}22`,
-                            borderColor: `${accentHex}66`,
-                            color: accentHex,
-                          }
-                        : {
-                            backgroundColor: "rgba(255,255,255,0.04)",
-                            borderColor: "rgba(255,255,255,0.12)",
-                            color: "#D4D4D8",
-                          }
-                    }
-                  >
-                    <Heart className={`w-3 h-3 ${isFavorite ? "fill-current" : ""}`} />
-                    {isFavorite ? "Liked" : "Like"}
-                  </button>
-                )}
-                {onOpenEq && (
-                  <button
-                    onClick={onOpenEq}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.12] text-zinc-300 transition cursor-pointer"
-                  >
-                    <Sliders className="w-3 h-3" />
-                    DSP / EQ
-                  </button>
-                )}
-                {onDownloadTrack &&
-                  (track.youtubeVideoId || (track.streamUrl && !track.id.startsWith("rp_flac_"))) && (
+              {onDownloadTrack &&
+                (track.youtubeVideoId || (track.streamUrl && !track.id.startsWith("rp_flac_"))) && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     <button
                       onClick={onDownloadTrack}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.12] text-zinc-300 transition cursor-pointer"
                     >
                       <Download className="w-3 h-3" />
-                      Save
+                      Save offline
                     </button>
-                  )}
-              </div>
+                  </div>
+                )}
 
-              <div className="flex items-center gap-2 max-w-md">
+              <div className="max-w-md">
                 <button
                   onClick={() => setLyricsVisible((v) => !v)}
-                  className="flex-1 text-left px-3 py-1.5 rounded-md bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-[11.5px] font-medium text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
+                  className="w-full text-left px-3 py-1.5 rounded-md bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-[11.5px] font-medium text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
                 >
                   {lyricsVisible ? `Hide ${tr(appLanguage, "lyrics")}` : `Show ${tr(appLanguage, "lyrics")}`}
                 </button>
-                {onChangeFocus && (
-                  <button
-                    onClick={() => onChangeFocus("LYRICS")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.09] text-[11.5px] font-semibold text-zinc-300 hover:text-white transition cursor-pointer shrink-0"
-                    title="Open Full-Screen Centered Lyrics"
-                  >
-                    <Maximize2 className="w-3 h-3" />
-                    <span>Full Screen</span>
-                  </button>
-                )}
               </div>
             </div>
 
@@ -1589,20 +1489,7 @@ export const NowPlayingStudio: React.FC<NowPlayingStudioProps> = ({
                           }`}
                           style={active ? activeLyricStyle(false) : undefined}
                         >
-                          <div>
-                            {active && lyricsHighlightStyle === "BRIGHT" ? (
-                              <span style={{ color: "#FFFFFF" }}>
-                                <span style={{ color: accentHex }}>
-                                  {line.text.split(" ").slice(0, 2).join(" ")}
-                                </span>
-                                {line.text.split(" ").length > 2
-                                  ? ` ${line.text.split(" ").slice(2).join(" ")}`
-                                  : ""}
-                              </span>
-                            ) : (
-                              line.text
-                            )}
-                          </div>
+                          <div>{line.text}</div>
                           {romanized && (
                             <div
                               className={`text-xs font-medium mt-0.5 ${active ? "opacity-90" : "opacity-55"}`}
