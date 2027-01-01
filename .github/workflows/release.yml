@@ -10,6 +10,11 @@ on:
         description: 'Optional release version override (leave blank to publish exact version from version.properties)'
         required: false
         default: ''
+      include_desktop:
+        description: 'Also build and attach Windows Desktop installers (leave unchecked for mobile-only releases)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -167,6 +172,7 @@ jobs:
   build-windows-desktop:
     name: Build Windows Desktop Installer & Attach to Release
     needs: build-and-release
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_desktop == true }}
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -190,14 +196,16 @@ jobs:
         working-directory: desktop
         run: npm run pack:win
 
-      - name: Generate SHA-256 checksums for Windows installers
+      - name: Generate Windows SHA-256 checksums (kept as .txt so legacy Android v1.2.x .sha256 parsers never collide)
         working-directory: desktop/release
         shell: pwsh
         run: |
-          Get-ChildItem -Filter "Audra-Windows-*.exe" | ForEach-Object {
+          $tag = "${{ needs.build-and-release.outputs.tag }}"
+          $lines = Get-ChildItem -Filter "Audra-Windows-*.exe" | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($_.Name)" | Out-File -FilePath "$($_.FullName).sha256" -Encoding ascii
+            "$hash  $($_.Name)"
           }
+          $lines | Out-File -FilePath "Audra-Windows-$tag-checksums.txt" -Encoding ascii
           Get-ChildItem -Filter "Audra-Windows-*"
 
       - name: Attach Windows installers to GitHub Release
@@ -206,6 +214,6 @@ jobs:
           tag_name: ${{ needs.build-and-release.outputs.tag }}
           files: |
             desktop/release/Audra-Windows-*.exe
-            desktop/release/Audra-Windows-*.exe.sha256
+            desktop/release/Audra-Windows-*-checksums.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

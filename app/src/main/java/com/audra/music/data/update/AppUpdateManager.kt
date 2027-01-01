@@ -367,7 +367,7 @@ class AppUpdateManager(
         var apkUrl: String? = null
         var apkName: String? = null
         var apkSize = 0L
-        var sha256Url: String? = null
+        val shaCandidates = mutableListOf<Pair<String, String>>()
 
         if (assets != null) {
             for (i in 0 until assets.length()) {
@@ -382,10 +382,18 @@ class AppUpdateManager(
                         apkSize = asset.optLong("size", 0L)
                     }
                     name.endsWith(".sha256", ignoreCase = true) -> {
-                        sha256Url = dlUrl
+                        shaCandidates.add(name to dlUrl)
                     }
                 }
             }
+        }
+
+        // Strictly match the APK's own .sha256 checksum (never pick a Windows .exe.sha256 asset!)
+        val sha256Url: String? = if (!apkName.isNullOrBlank()) {
+            shaCandidates.firstOrNull { (n, _) -> n.equals("${apkName}.sha256", ignoreCase = true) }?.second
+                ?: shaCandidates.firstOrNull { (n, _) -> n.endsWith(".apk.sha256", ignoreCase = true) }?.second
+        } else {
+            null
         }
 
         val rawName = json.optString("name").ifBlank { "Audra $tagName" }
@@ -690,7 +698,16 @@ class AppUpdateManager(
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                resp.body?.string()?.trim()?.split(Regex("\\s+"))?.firstOrNull()
+                val rawBody = resp.body?.string().orEmpty()
+                val lines = rawBody.lines().map { it.trim() }.filter { it.isNotBlank() }
+                // Prefer the line whose filename matches our APK or ends with .apk; ignore non-APK checksums
+                val matchingLine = lines.firstOrNull { it.contains(file.name, ignoreCase = true) }
+                    ?: lines.firstOrNull { it.contains(".apk", ignoreCase = true) }
+                    ?: lines.firstOrNull { line ->
+                        val parts = line.split(Regex("\\s+"))
+                        parts.size == 1 && parts[0].matches(Regex("[0-9a-fA-F]{64}"))
+                    }
+                matchingLine?.split(Regex("\\s+"))?.firstOrNull()
                     ?.takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
             }
         }.getOrNull() ?: return true
@@ -876,11 +893,20 @@ class AppUpdateManager(
 
     private fun truncateSentence(text: String, maxChars: Int): String {
         if (text.length <= maxChars) return text
-        val firstPeriod = text.indexOf(". ")
-        if (firstPeriod in 20..maxChars) {
-            return text.substring(0, firstPeriod + 1)
+        var searchFrom = 20
+        while (searchFrom < maxChars) {
+            val idx = text.indexOf(". ", startIndex = searchFrom)
+            if (idx !in 20..maxChars) break
+            val prefix = text.substring(0, idx + 1)
+            val isAbbrev = prefix.endsWith("e.g.", ignoreCase = true) ||
+                prefix.endsWith("i.e.", ignoreCase = true) ||
+                prefix.endsWith("vs.", ignoreCase = true)
+            if (!isAbbrev) {
+                return prefix
+            }
+            searchFrom = idx + 2
         }
-        val cut = text.take(maxChars).substringBeforeLast(' ').trimEnd(',', ';', '—', '-')
+        val cut = text.take(maxChars).substringBeforeLast(' ').trimEnd(',', ';', '—', '-', '(')
         return "$cut…"
     }
 }

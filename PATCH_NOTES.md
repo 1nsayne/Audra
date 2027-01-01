@@ -6,6 +6,23 @@ All notable updates, new features, performance buffs, UI/UX refinements, bugfixe
 
 ---
 
+## Patch 1.3.19 — *In-App Update Integrity Fix, Multi-Source Synced Lyrics & Mobile Cloud Sync*
+**Date:** January 1, 2027
+
+> **Patch Highlights:** Fixed the in-app update **"Integrity check failed"** error so Android users updating from `v1.2.09` and earlier can install smoothly, upgraded Mobile lyrics with a multi-source **LRCLIB + YouTube Music timed Musixmatch/LyricFind + Lyrics.ovh** waterfall, fixed Bit-Perfect DSP volume safety, redirected offline downloads to **`Music/Audra`**, and added seamless Google Cloud Sync, Edit Profile, and Lossless Audio sources.
+
+### New Features (`NEW`)
+- **Multi-Source Synced Lyrics Waterfall:** Upgraded Android lyrics with strict artist/duration matching on **LRCLIB** (with Filipino apostrophe normalization for classic OPM & Curse One tracks), **YouTube Music native millisecond-synced Musixmatch & LyricFind lyrics**, and **Lyrics.ovh** fallback.
+- **Seamless Google Sign-In, Cloud Sync & Edit Profile:** Sign in with Google on Android to automatically detect your devices, sync Liked Songs, Playlists, and Recent History, edit your display name and compressed profile photo in **Settings**, and switch audio output from the top speaker icon.
+- **Lossless Audio Sources & `Music/Audra` Offline Downloads:** Connect your own Qobuz, TIDAL, Jellyfin, Navidrome/OpenSubsonic, or PC Wi-Fi Lossless library in **Settings → Audio & Quality**, and save offline downloads directly to **`Music/Audra`** so your local library scan picks them up automatically.
+
+### Bugfixes (`BUGFIX`)
+- **Fixed In-App Update "Integrity check failed" Error:** Android's updater now strictly matches the `.apk.sha256` checksum for the downloaded APK instead of picking unrelated checksum files, and validates checksum filenames cleanly — fixing blocked updates from `v1.2.09` and preventing future collisions.
+- **Fixed Bit-Perfect / Direct Mode Volume Spike:** Added safe gain ramp and headroom limits in **DSP / EQ → Advanced** so enabling Bit-Perfect Direct Mode never causes loud bursts.
+- **Fixed Bluetooth Playback Handoff & What's New Formatting:** Stabilized mobile-to-PC audio switching while connected to Bluetooth and fixed sentence truncation around abbreviations like `e.g.` inside the What's New update sheet.
+
+---
+
 ## Patch 1.3.02 — *Camera QR Pairing, Full Bidirectional Library Sync & 1-Click Sound Switching*
 **Date:** December 27, 2026
 

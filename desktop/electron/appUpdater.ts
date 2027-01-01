@@ -283,7 +283,7 @@ export class DesktopAppUpdater {
       if (!name || !isTrustedReleaseUrl(dlUrl)) continue;
       if (/\.exe$/i.test(name) && !/uninstaller/i.test(name)) {
         exeAssets.push({ name, url: dlUrl, size: Number(a?.size) || 0 });
-      } else if (/\.exe\.sha256$/i.test(name) || /\.sha256$/i.test(name)) {
+      } else if (/\.exe\.sha256$/i.test(name) || /windows.*checksums\.txt$/i.test(name)) {
         shaAssets.push({ name, url: dlUrl });
       }
     }
@@ -305,6 +305,7 @@ export class DesktopAppUpdater {
 
     const pickedSha = pickedExe
       ? shaAssets.find((s) => s.name.toLowerCase() === `${pickedExe!.name.toLowerCase()}.sha256`) ||
+        shaAssets.find((s) => /windows.*checksums\.txt$/i.test(s.name)) ||
         shaAssets.find((s) => /\.exe\.sha256$/i.test(s.name)) ||
         null
       : null;
@@ -470,13 +471,24 @@ export class DesktopAppUpdater {
     }
   }
 
-  private async verifySha256IfAvailable(filePath: string, sha256Url: string | null): Promise<boolean> {
+  private async verifySha256IfAvailable(
+    filePath: string,
+    expectedFileName: string,
+    sha256Url: string | null
+  ): Promise<boolean> {
     if (!sha256Url || !isTrustedReleaseUrl(sha256Url)) return true;
     try {
       const res = await fetch(sha256Url, { headers: { "User-Agent": this.getUserAgent() } });
       if (!res.ok) return true;
-      const text = (await res.text()).trim();
-      const expectedHex = text.split(/\s+/)[0];
+      const lines = (await res.text())
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const matchedLine =
+        lines.find((l) => l.toLowerCase().includes(expectedFileName.toLowerCase())) ||
+        lines.find((l) => /\.exe\b/i.test(l)) ||
+        lines.find((l) => /^[0-9a-fA-F]{64}$/.test(l));
+      const expectedHex = matchedLine?.split(/\s+/)[0];
       if (!expectedHex || !/^[0-9a-fA-F]{64}$/.test(expectedHex)) return true;
 
       const actualHex = await new Promise<string>((resolve, reject) => {
@@ -509,7 +521,7 @@ export class DesktopAppUpdater {
     const cached = this.getCachedInstaller(info);
     if (cached) {
       this.emit({ status: "VERIFYING", progress: 1, errorMessage: null });
-      const ok = await this.verifySha256IfAvailable(cached, info.sha256Url);
+      const ok = await this.verifySha256IfAvailable(cached, info.fileName, info.sha256Url);
       if (ok) {
         return this.emit({
           status: "READY_TO_INSTALL",
@@ -610,7 +622,7 @@ export class DesktopAppUpdater {
         progress: 1,
       });
 
-      const hashOk = await this.verifySha256IfAvailable(partPath, info.sha256Url);
+      const hashOk = await this.verifySha256IfAvailable(partPath, info.fileName, info.sha256Url);
       if (!hashOk) {
         try {
           fs.unlinkSync(partPath);

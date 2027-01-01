@@ -38,9 +38,38 @@ object AudraPatchNotes {
         get() = listOf(
             PatchNoteRelease(
                 version = BuildConfig.VERSION_NAME,
+                title = "In-App Update Fix, Multi-Source Lyrics & Cloud Sync",
+                date = "January 1, 2027",
+                isLatest = true,
+                summary = "Fixed the in-app update integrity check error, upgraded synced lyrics with LRCLIB + YouTube Music timed Musixmatch/LyricFind + Lyrics.ovh, added seamless Google Cloud Sync & Lossless sources, redirected downloads to Music/Audra, and fixed Bit-Perfect DSP volume safety.",
+                changes = listOf(
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
+                        title = "Fixed In-App Update Integrity Check Error",
+                        details = "Android's updater now strictly verifies the APK against its exact .apk.sha256 checksum so in-app updates download and verify cleanly every time."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Multi-Source Synced Lyrics Engine",
+                        details = "Added apostrophe-tolerant LRCLIB matching with strict artist/duration verification, native YouTube Music timed Musixmatch/LyricFind lyrics, and Lyrics.ovh fallback."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.NEW,
+                        title = "Seamless Google Cloud Sync, Edit Profile & Lossless Sources",
+                        details = "Sync likes, playlists, recents, and profile photos across devices, switch output from the top speaker icon, connect Qobuz/TIDAL/Jellyfin/Subsonic/PC Wi-Fi FLAC sources, and save offline downloads to Music/Audra."
+                    ),
+                    PatchChangeItem(
+                        type = PatchChangeType.BUGFIX,
+                        title = "Fixed Bit-Perfect DSP Volume Safety & Bluetooth Handoff",
+                        details = "Protected Bit-Perfect / Direct Mode against sudden volume spikes and stabilized output switching while connected to Bluetooth."
+                    )
+                )
+            ),
+            PatchNoteRelease(
+                version = "1.3.02",
                 title = "Camera QR Pairing, Full Library Sync & Sound Switching",
                 date = "December 27, 2026",
-                isLatest = true,
+                isLatest = false,
                 summary = "Native Camera QR scanner & Settings → Devices screen to pair with Windows PC in 1 second, automatic bidirectional Liked Songs/Playlists/History sync, 1-tap PC account sign-in, multi-user PC Profiles, and hardened live Play/Pause/Volume/Sound switching.",
                 changes = listOf(
                     PatchChangeItem(
